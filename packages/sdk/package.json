@@ -1,0 +1,13 @@
+{
+  "name": "@powcket/sdk",
+  "version": "0.0.0",
+  "description": "Typed client for powcket",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@powcket/schema": "workspace:*"
+  }
+}

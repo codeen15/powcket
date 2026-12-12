@@ -1,0 +1,171 @@
+import { readdirSync, readFileSync } from "node:fs"
+import { afterEach, beforeEach, expect, test } from "vitest"
+import { createApp } from "../../server/src/api/app.ts"
+import { createStore } from "../../server/src/content/store.ts"
+import { openDatabase, type Db } from "../../server/src/db/open.ts"
+import { createTables } from "../../server/src/db/tables.ts"
+import { blog, blogSchema } from "../../server/test/fixtures.ts"
+import { createClient, PowcketError } from "../src/index.ts"
+
+type Schema = typeof blogSchema
+
+let db: Db
+let requests: Request[]
+let cms: ReturnType<typeof createClient<Schema>>
+let send: typeof fetch
+
+beforeEach(async () => {
+  db = openDatabase(":memory:")
+  await createTables(db, blog)
+  const app = createApp(createStore(db, blog), blog)
+  requests = []
+  send = async (input, init) => {
+    const request = new Request(input, init)
+    requests.push(request.clone())
+    return app.request(request)
+  }
+  cms = createClient<Schema>({ url: "http://cms.test", fetch: send })
+})
+afterEach(() => db.close())
+
+const failure = (promise: Promise<unknown>): Promise<any> =>
+  promise.then(
+    () => undefined,
+    (error) => error,
+  )
+
+test("runs a collection entry's whole life", async () => {
+  const ann = await cms.authors.create({ name: "Ann" })
+  await cms.authors.publish(ann.id)
+  const draft = await cms.posts.create({ title: "Hi", author: ann })
+  expect(draft).toMatchObject({ title: "Hi", slug: "hi", publishedAt: null })
+  expect(await cms.posts.find()).toEqual([])
+  await cms.posts.publish(draft.id)
+  const query = { where: { author: { name: "Ann" } }, include: { author: true }, limit: 5 } as const
+  expect((await cms.posts.find(query))[0]?.author?.name).toBe("Ann")
+  expect((await cms.posts.findOne(query))?.title).toBe("Hi")
+  expect(await cms.posts.findOne({ where: { title: "No" } })).toBeNull()
+  expect(await cms.posts.count()).toBe(1)
+  expect(await cms.posts.count({ where: { title: "No" } })).toBe(0)
+  expect((await cms.posts.update(draft.id, { title: "Yo" })).title).toBe("Yo")
+  expect((await cms.posts.unpublish(draft.id)).publishedAt).toBeNull()
+  expect(await cms.posts.delete(draft.id)).toBeUndefined()
+  expect(await cms.posts.count({ stage: "draft" })).toBe(0)
+})
+
+test("runs a singleton's whole life", async () => {
+  expect(await cms.siteSettings.get()).toBeNull()
+  expect((await cms.siteSettings.update({ name: "Bakery" })).name).toBe("Bakery")
+  expect(await cms.siteSettings.get()).toBeNull()
+  expect((await cms.siteSettings.get({ stage: "draft" }))?.name).toBe("Bakery")
+  expect((await cms.siteSettings.publish()).name).toBe("Bakery")
+  expect((await cms.siteSettings.get())?.name).toBe("Bakery")
+  expect((await cms.siteSettings.unpublish()).publishedAt).toBeNull()
+})
+
+test("accepts Date values in data and filters", async () => {
+  const day = new Date("2026-01-02T03:04:05Z")
+  const post = await cms.posts.create({ title: "Hi", day })
+  expect(post.day).toBe(day.toISOString())
+  expect(await cms.posts.count({ where: { day }, stage: "draft" })).toBe(1)
+  expect(await cms.posts.count({ where: { day: { gt: day } }, stage: "draft" })).toBe(0)
+})
+
+test.each<[string, object]>([
+  ["where.slug", { slug: undefined }],
+  ["where.title.contains", { title: { contains: undefined } }],
+  ["where.author.name", { author: { name: undefined } }],
+  ["where.OR.1.slug", { OR: [{ slug: "x" }, { slug: undefined }] }],
+  ["where.rating", { rating: NaN }],
+  ["where.day.lt", { day: { lt: new Date("nonsense") } }],
+])("refuses a filter with no usable value at %s", async (path, where) => {
+  for (const call of [cms.posts.findOne({ where }), cms.posts.find({ where }), cms.posts.count({ where })]) {
+    const error = await failure(call)
+    expect(error).toBeInstanceOf(TypeError)
+    expect(error.message).toContain(`"${path}"`)
+  }
+  expect(requests).toHaveLength(0)
+})
+
+test("leaves out undefined data, and refuses values JSON would turn into null", async () => {
+  const post = await cms.posts.create({ title: "Hi", rating: undefined })
+  expect((await cms.posts.update(post.id, { title: undefined, rating: 3 })).title).toBe("Hi")
+  const before = requests.length
+  expect(await failure(cms.posts.update(post.id, { rating: NaN }))).toBeInstanceOf(TypeError)
+  expect(await failure(cms.posts.update(post.id, { day: new Date("nonsense") }))).toBeInstanceOf(TypeError)
+  expect(requests).toHaveLength(before)
+})
+
+test("sends long queries in the body, so hundreds of ids work", async () => {
+  const post = await cms.posts.create({ title: "Hi" })
+  const ids = [...Array.from({ length: 499 }, () => crypto.randomUUID()), post.id]
+  const query = { where: { id: { in: ids } }, stage: "draft" } as const
+  requests.length = 0
+  expect(await cms.posts.find(query)).toHaveLength(1)
+  expect(await cms.posts.count(query)).toBe(1)
+  expect((await cms.posts.findOne(query))?.id).toBe(post.id)
+  await cms.posts.find({ stage: "draft" })
+  expect(requests.map((request) => request.method)).toEqual(["POST", "POST", "POST", "GET"])
+})
+
+test("refuses a missing id instead of changing something else", async () => {
+  for (const id of [undefined, null, "", {}] as any[])
+    for (const call of [
+      cms.posts.update(id, { title: "x" }),
+      cms.posts.delete(id),
+      cms.posts.publish(id),
+      cms.posts.unpublish(id),
+    ])
+      expect(await failure(call)).toBeInstanceOf(TypeError)
+  expect(await failure((cms.posts as any).delete())).toBeInstanceOf(TypeError)
+  expect(requests).toHaveLength(0)
+})
+
+test("turns API errors into a PowcketError", async () => {
+  const error = await failure(cms.posts.create({ titel: "x" } as any))
+  expect(error).toBeInstanceOf(PowcketError)
+  expect(error).toMatchObject({ status: 422, code: "invalid", issues: [{ path: "titel" }] })
+  expect(error.message).toContain("titel")
+})
+
+test("turns a response that isn't from powcket into a PowcketError", async () => {
+  for (const [body, status] of [["<h1>Bad gateway</h1>", 502], ["<h1>Hello</h1>", 200], ["null", 200], ["5", 200], ["{}", 500]] as const) {
+    const other = createClient<Schema>({ url: "http://cms.test", fetch: async () => new Response(body, { status }) })
+    expect(await failure(other.posts.find())).toMatchObject({ name: "PowcketError", status, code: "bad_response" })
+  }
+})
+
+test("can be returned from an async function", async () => {
+  expect(await Promise.resolve(cms)).toBe(cms)
+  expect(cms.posts).toBe(cms.posts)
+})
+
+test("accepts an address with or without a path and trailing slash", async () => {
+  for (const url of ["http://cms.test", "http://cms.test/", "http://cms.test/cms", "http://cms.test/cms/"]) {
+    let called = ""
+    const fake: typeof fetch = async (input) => {
+      called = String(input)
+      return Response.json({ data: 0 })
+    }
+    await createClient<Schema>({ url, fetch: fake }).posts.count()
+    expect(called).toBe(`${url.replace(/\/$/, "")}/api/content/posts/count`)
+  }
+})
+
+test("sends the token only when there is one", async () => {
+  await cms.posts.find()
+  await createClient<Schema>({ url: "http://cms.test", token: "secret", fetch: send }).posts.find()
+  expect(requests.map((request) => request.headers.get("authorization"))).toEqual([null, "Bearer secret"])
+})
+
+test("has no runtime dependencies", () => {
+  const folder = new URL("../src/", import.meta.url)
+  const imports = readdirSync(folder).flatMap((file) =>
+    [...readFileSync(new URL(file, folder), "utf8").matchAll(/^(import|export) (type )?.*from "(.+)"/gm)].map((m) => ({
+      typeOnly: m[2] !== undefined,
+      from: m[3]!,
+    })),
+  )
+  expect(imports.length).toBeGreaterThan(0)
+  expect(imports.filter(({ typeOnly, from }) => !typeOnly && !from.startsWith("./"))).toEqual([])
+})

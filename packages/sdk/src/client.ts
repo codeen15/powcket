@@ -1,0 +1,101 @@
+import type { SchemaDef } from "@powcket/schema"
+import { PowcketError } from "./errors.ts"
+import type { Client } from "./types.ts"
+
+export type ClientOptions = {
+  /** Where powcket runs, such as "http://localhost:4400". */
+  url: string
+  token?: string
+  /** Replaces the global `fetch`, for example to set caching options. */
+  fetch?: typeof fetch
+}
+
+type Send = (method: string, path: string, body?: unknown) => Promise<any>
+type Query = Record<string, unknown>
+
+// Servers and proxies limit the length of an address, so longer queries go in the body.
+const MAX_QUERY = 2000
+
+/** Creates a client. All names and types come from `S`, the type of your schema. */
+export function createClient<S extends SchemaDef>(options: ClientOptions): Client<S> {
+  const send = sender(options)
+  const entities = new Map<string, object>()
+  return new Proxy({} as Client<S>, {
+    get(_target, name) {
+      // Without this, `await cms` would treat the client as a promise that never finishes.
+      if (typeof name === "symbol" || name === "then") return undefined
+      if (!entities.has(name)) entities.set(name, entityMethods(send, name))
+      return entities.get(name)
+    },
+  })
+}
+
+/** The types only show the methods that fit. At runtime nothing says if a name is a collection or a singleton. */
+function entityMethods(send: Send, name: string) {
+  const collection = `content/${encodeURIComponent(name)}`
+  const singleton = `singletons/${encodeURIComponent(name)}`
+
+  const read = (path: string, query: Query = {}) => {
+    checkValues(query.where, "where", false)
+    const text = encodeURIComponent(JSON.stringify(query))
+    if (text.length > MAX_QUERY) return send("POST", path.replace(collection, `${collection}/query`), query)
+    return send("GET", Object.keys(query).length > 0 ? `${path}?q=${text}` : path)
+  }
+  const write = (method: string, path: string, data: unknown) => {
+    checkValues(data, "data", true)
+    return send(method, path, data)
+  }
+  const entry = (id: unknown) => {
+    if (typeof id !== "string" || id === "") throw new TypeError(`"${name}" needs the id of an entry, but got ${id}`)
+    return `${collection}/${encodeURIComponent(id)}`
+  }
+  const collectionOrSingleton = (args: unknown[]) => (args.length === 0 ? singleton : entry(args[0]))
+
+  return {
+    find: async (query?: Query) => read(collection, query),
+    findOne: async (query?: Query) => (await read(collection, { ...query, limit: 1 }))[0] ?? null,
+    count: async (query?: Query) => read(`${collection}/count`, query),
+    get: async (query?: Query) => read(singleton, query),
+    create: async (data: unknown) => write("POST", collection, data),
+    update: async (...args: unknown[]) =>
+      args.length > 1 ? write("PATCH", entry(args[0]), args[1]) : write("PATCH", singleton, args[0]),
+    delete: async (id: unknown) => void (await send("DELETE", entry(id))),
+    publish: async (...args: unknown[]) => send("POST", `${collectionOrSingleton(args)}/publish`),
+    unpublish: async (...args: unknown[]) => send("POST", `${collectionOrSingleton(args)}/unpublish`),
+  }
+}
+
+function sender(options: ClientOptions): Send {
+  const base = options.url.replace(/\/+$/, "")
+  const request = options.fetch ?? ((input, init) => fetch(input, init))
+  return async (method, path, body) => {
+    const headers: Record<string, string> = { accept: "application/json" }
+    if (options.token) headers.authorization = `Bearer ${options.token}`
+    if (method !== "GET") headers["content-type"] = "application/json"
+    const init: RequestInit = { method, headers }
+    if (body !== undefined) init.body = JSON.stringify(body)
+    const response = await request(`${base}/api/${path}`, init)
+
+    const answer = await response.json().catch(() => undefined)
+    if (response.ok && answer?.data !== undefined) return answer.data
+    const error = answer?.error
+    if (!response.ok && error?.code) throw new PowcketError(response.status, error.code, error.message, error.issues)
+    const message = `The answer from ${base} (status ${response.status}) wasn't from powcket. Check the url.`
+    throw new PowcketError(response.status, "bad_response", message)
+  }
+}
+
+/**
+ * JSON silently drops undefined and turns NaN and invalid dates into null. In a filter that would match
+ * other entries than you asked for, and in data it would clear the field, so both are refused.
+ */
+function checkValues(value: unknown, path: string, allowUndefined: boolean): void {
+  if (value instanceof Date || typeof value === "number") {
+    if (!Number.isFinite(Number(value))) throw new TypeError(`"${path}" is not a usable value: ${value}`)
+  } else if (typeof value === "object" && value !== null) {
+    for (const [key, item] of Object.entries(value)) {
+      if (item === undefined && !allowUndefined) throw new TypeError(`"${path}.${key}" is undefined`)
+      checkValues(item, `${path}.${key}`, allowUndefined)
+    }
+  }
+}
