@@ -7,6 +7,9 @@ import { SchemaFileError } from "../schema-file/read.ts"
 /** An expected problem. Its message is all there is to say. */
 export class CliError extends Error {}
 
+/** A command that was called wrongly. */
+export class UsageError extends Error {}
+
 /** Lists what a plan does, or did if it has been `applied`. */
 export function formatPlan({ changes, losses, blocked, warnings }: MigrationPlan, applied = false): string {
   const section = (title: string, lines: string[]) =>

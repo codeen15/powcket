@@ -1,11 +1,14 @@
 import { readFileSync } from "node:fs"
 import { parseArgs, type ParseArgsOptionsConfig } from "node:util"
+import type { Role, Scope } from "./auth/permissions.ts"
 import { apply } from "./cli/apply.ts"
 import { check } from "./cli/check.ts"
 import { dev } from "./cli/dev.ts"
-import { describeError } from "./cli/output.ts"
+import { invite } from "./cli/invite.ts"
+import { describeError, UsageError } from "./cli/output.ts"
 import { pull } from "./cli/pull.ts"
 import { start } from "./cli/start.ts"
+import { token } from "./cli/token.ts"
 import { defaultDatabaseUrl } from "./db/open.ts"
 import { parsePublicUrl } from "./server.ts"
 
@@ -27,8 +30,17 @@ export type Settings = {
   trustProxy: boolean
   prefer: "live" | "local" | undefined
   allowDestructive: boolean
+  scope: Scope | undefined
+  role: Role | undefined
+  /** What was given besides options. */
+  words: string[]
 }
-type Command = { run(settings: Settings, io: Io): Promise<number>; options?: ParseArgsOptionsConfig }
+type Command = {
+  run(settings: Settings, io: Io): Promise<number>
+  options?: ParseArgsOptionsConfig
+  /** How many words it takes besides options. None unless it says so. */
+  positionals?: number
+}
 
 const SERVER_OPTIONS = {
   port: { type: "string" },
@@ -43,6 +55,8 @@ const COMMANDS: Record<string, Command> = {
   check: { run: check },
   apply: { run: apply, options: { "allow-destructive": { type: "boolean" } } },
   pull: { run: pull, options: { prefer: { type: "string" } } },
+  token: { run: token, options: { scope: { type: "string" } }, positionals: 2 },
+  invite: { run: invite, options: { role: { type: "string" } } },
 }
 
 const USAGE = `Usage: powcket <command> [options]
@@ -53,6 +67,8 @@ Commands
   powcket check   Show what applying the schema file would do, without changing anything
   powcket apply   Apply the schema file to the database
   powcket pull    Add schema edits made in production to the schema file
+  powcket token   Manage API tokens: create <name>, list, or remove <id>
+  powcket invite  Make a code that creates an account
 
 Options
   --schema <path>           The schema file (default: ./powcket.schema.ts)
@@ -67,9 +83,10 @@ Options
                             behind a proxy that sets it (or POWCKET_TRUST_PROXY=1)
   --allow-destructive       apply: delete content the schema has no place for
   --prefer <live|local>     pull: which side wins where both changed the same thing
+  --scope <name>            token create: read for published content, drafts to include
+                            drafts, or write to change content (default: read)
+  --role <owner|editor>     invite: what the account can do (default: editor)
   --help, --version`
-
-class UsageError extends Error {}
 
 /** Runs one command and returns its exit code: 0 for success, 1 if it failed, 2 if it was called wrongly. */
 export async function runCli(args: string[], io: Io): Promise<number> {
@@ -86,7 +103,7 @@ export async function runCli(args: string[], io: Io): Promise<number> {
   try {
     const command = Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : undefined
     if (!command) throw new UsageError(`There is no command "${name}".`)
-    const settings = readSettings(rest, command.options)
+    const settings = readSettings(rest, command)
     return await command.run(settings, io)
   } catch (error) {
     if (error instanceof UsageError) {
@@ -98,19 +115,27 @@ export async function runCli(args: string[], io: Io): Promise<number> {
   }
 }
 
-function readSettings(args: string[], options: ParseArgsOptionsConfig = {}): Settings {
+function readSettings(args: string[], { options = {}, positionals = 0 }: Command): Settings {
   let values: Record<string, unknown>
+  let words: string[]
   try {
     const shared = { schema: { type: "string" }, database: { type: "string" } } as const
-    values = parseArgs({ args, options: { ...shared, ...options } }).values
+    const parsed = parseArgs({ args, options: { ...shared, ...options }, allowPositionals: positionals > 0 })
+    values = parsed.values
+    words = parsed.positionals
   } catch (error) {
     throw new UsageError((error as Error).message)
   }
-  const { schema, database, port, prefer, "allow-destructive": allowDestructive } = values
+  if (words.length > positionals) throw new UsageError(`"${words[positionals]}" is one word too many. Use quotes around a name with spaces.`)
+  const { schema, database, port, prefer, scope, role, "allow-destructive": allowDestructive } = values
   if (port !== undefined && !(/^\d{1,5}$/.test(port as string) && Number(port) <= 65535))
     throw new UsageError("--port must be a number from 0 to 65535.")
   if (prefer !== undefined && prefer !== "live" && prefer !== "local")
     throw new UsageError('--prefer must be "live" or "local".')
+  if (scope !== undefined && scope !== "read" && scope !== "drafts" && scope !== "write")
+    throw new UsageError('--scope must be "read", "drafts" or "write".')
+  if (role !== undefined && role !== "owner" && role !== "editor")
+    throw new UsageError('--role must be "owner" or "editor".')
   // Only commands that run a server look at its environment variables.
   const isServer = "host" in options
   const fromEnv = (name: string) => (isServer ? process.env[name] : undefined)
@@ -124,6 +149,9 @@ function readSettings(args: string[], options: ParseArgsOptionsConfig = {}): Set
     trustProxy: values["trust-proxy"] === true || fromEnv("POWCKET_TRUST_PROXY") === "1",
     prefer,
     allowDestructive: allowDestructive === true,
+    scope,
+    role,
+    words,
   }
 }
 

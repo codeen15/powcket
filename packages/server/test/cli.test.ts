@@ -56,9 +56,14 @@ async function cli(...args: string[]) {
 }
 async function raw(...args: string[]) {
   let output = ""
-  const write = (text: string) => void (output += `${text}\n`)
-  const code = await runCli(args, { out: write, error: write, signal: new AbortController().signal })
-  return { code, output }
+  let out = "" // only what goes to standard output
+  const error = (text: string) => void (output += `${text}\n`)
+  const write = (text: string) => {
+    error(text)
+    out += `${text}\n`
+  }
+  const code = await runCli(args, { out: write, error, signal: new AbortController().signal })
+  return { code, output, out }
 }
 async function withDb<T>(work: (db: Db) => Promise<T>): Promise<T> {
   const db = openDatabase(database)
@@ -274,10 +279,101 @@ test("with --trust-proxy or POWCKET_TRUST_PROXY=1 visitors behind a proxy are co
   expect(await refusals((await startCli()).url)).toBe(0)
 })
 
+test("a token made on the command line works over HTTP until it is removed", async () => {
+  const { url } = await startCli()
+  const { code, out } = await cli("token", "create", "My site", "--scope", "write")
+  expect(code).toBe(0)
+  const call = async (method: string, path: string, body?: string) => {
+    const headers = { "content-type": "application/json", authorization: `Bearer ${out.trim()}` }
+    return (await fetch(`${url}/api/${path}`, { method, headers, ...(body && { body }) })).status
+  }
+  expect(await call("POST", "content/posts", "{}")).toBe(201)
+  const id = /[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/.exec((await cli("token", "list")).out)![0]
+  expect((await cli("token", "remove", id)).code).toBe(0)
+  expect(await call("GET", "content/posts")).toBe(401)
+  expect(await cli("token", "remove", id)).toMatchObject({ code: 1, output: expect.stringMatching(/no token with this id/) })
+})
+
+test("token create prints nothing but the token to standard output", async () => {
+  await cli("apply")
+  const { code, out, output } = await cli("token", "create", "site")
+  expect(code).toBe(0)
+  expect(out).toMatch(/^powcket_[\w-]{43}\n$/)
+  expect(output).toMatch(/"site".*published content/)
+  expect(await cli("token", "create", " ")).toMatchObject({ code: 1, out: "", output: expect.stringContaining("1 to 100") })
+})
+
+test("token list never shows a token", async () => {
+  await cli("apply")
+  expect((await cli("token", "list")).output).toMatch(/no tokens/i)
+  const secret = (await cli("token", "create", "site", "--scope", "drafts")).out.trim()
+  const { output } = await cli("token", "list")
+  expect(output).toMatch(new RegExp(`site.*drafts.*${secret.slice(-4)}.*never`))
+  expect(output).not.toContain(secret)
+})
+
+test("an owner who lost their password gets back in with an invite", async () => {
+  const { url, output } = await startCli()
+  let cookie = ""
+  const call = async (method: string, path: string, body?: object) => {
+    const headers = { "content-type": "application/json", origin: url, cookie }
+    const response = await fetch(`${url}/api/${path}`, { method, headers, ...(body && { body: JSON.stringify(body) }) })
+    cookie = response.headers.get("set-cookie")?.split(";")[0] ?? cookie
+    return { status: response.status, data: ((await response.json()) as any).data }
+  }
+  const account = { name: "Ann", password: PASSWORD }
+  const first = await call("POST", "auth/join", { ...account, code: SETUP.exec(output())![1], email: "ann@example.com" })
+  cookie = ""
+  const invited = await cli("invite", "--role", "owner")
+  expect(invited).toMatchObject({ code: 0, output: expect.stringMatching(/owner[\s\S]*7 days/) })
+  const code = /(\w{5}-){3}\w{5}/.exec(invited.out)![0]
+  expect(await call("POST", "auth/join", { ...account, code, email: "ann2@example.com" })).toMatchObject({
+    status: 201,
+    data: { role: "owner" },
+  })
+  expect((await call("DELETE", `users/${first.data.id}`)).status).toBe(200)
+  expect((await call("GET", "users")).data).toMatchObject([{ email: "ann2@example.com" }])
+  expect((await cli("invite")).output).toContain("editor")
+})
+
+test("a mistyped database path is reported, and nothing is created", async () => {
+  for (const args of [["token", "create", "site"], ["token", "list"], ["token", "remove", "x"], ["invite"]])
+    expect(await cli(...args)).toMatchObject({ code: 1, output: expect.stringMatching(/no database/i) })
+  expect(existsSync(join(folder, "data"))).toBe(false)
+})
+
+test("token and invite need no schema file, and work before the server has ever started", async () => {
+  await cli("apply")
+  await rm(schemaPath)
+  expect((await cli("token", "create", "site")).code).toBe(0)
+  expect((await cli("invite")).code).toBe(0)
+})
+
+test("unknown scopes, roles and subcommands exit 2", async () => {
+  for (const args of [
+    ["token"],
+    ["token", "make"],
+    ["token", "create"],
+    ["token", "create", "my", "site"],
+    ["token", "create", "site", "--scope", "admin"],
+    ["token", "list", "extra"],
+    ["token", "list", "--scope", "read"],
+    ["token", "remove"],
+    ["token", "create", "site", "--role", "owner"],
+    ["invite", "ann"],
+    ["invite", "--role", "admin"],
+    ["invite", "--scope", "read"],
+  ]) {
+    const { code, output } = await raw(...args)
+    expect([args, code]).toEqual([args, 2])
+    expect(output).toContain("powcket --help")
+  }
+})
+
 test("help, version and mistakes", async () => {
   for (const args of [[], ["--help"], ["check", "--help"], ["help"]])
     expect(await raw(...args)).toMatchObject({ code: 0, output: expect.stringContaining("powcket check") })
-  expect(await raw("--version")).toEqual({ code: 0, output: "0.0.0\n" })
+  expect(await raw("--version")).toMatchObject({ code: 0, output: "0.0.0\n" })
   for (const args of [
     ["deploy"],
     ["check", "--force"],
@@ -299,7 +395,7 @@ test("help, version and mistakes", async () => {
 
 test("messages never contain the database address", async () => {
   for (const address of ["postgres://user:secret@127.0.0.1:1/x", "postgres://user:secret@[bad/x", "mysql://user:secret@host/x"])
-    for (const command of ["check", "apply", "pull", "start"]) {
+    for (const command of ["check", "apply", "pull", "start", "invite"]) {
       const { code, output } = await raw(command, "--schema", schemaPath, "--database", address)
       expect([address, code]).toEqual([address, 1])
       expect(output).toMatch(/database/i)
@@ -311,7 +407,7 @@ test("messages never contain the database address", async () => {
 test("a file that isn't a database is reported", async () => {
   await writeFile(join(folder, "notes.txt"), "just some text ".repeat(100))
   database = join(folder, "notes.txt")
-  for (const command of ["check", "apply", "pull", "start"])
+  for (const command of ["check", "apply", "pull", "start", "invite"])
     expect(await cli(command)).toMatchObject({ code: 1, output: expect.stringMatching(/not a database/) })
 })
 

@@ -1,5 +1,7 @@
 import { sql } from "kysely"
-import { openDatabase, openExisting, type Db } from "../db/open.ts"
+import { createAuth, type Auth } from "../auth/auth.ts"
+import { createAuthTables } from "../auth/tables.ts"
+import { databaseExists, openDatabase, openExisting, type Db } from "../db/open.ts"
 import { CliError, describeError } from "./output.ts"
 
 /** Runs `work` with a database, after checking that it can be used, and closes it afterwards. */
@@ -18,6 +20,15 @@ export async function withDatabase<T>(open: () => Db, work: (db: Db) => Promise<
   } finally {
     await db.close()
   }
+}
+
+/** Runs `work` with the accounts and tokens of an existing database. */
+export async function withAuth<T>(databaseUrl: string, work: (auth: Auth) => Promise<T>): Promise<T> {
+  if (!databaseExists(databaseUrl)) throw new CliError(`There is no database at ${databaseUrl}.`)
+  return withDatabase(forWriting(databaseUrl), async (db) => {
+    await createAuthTables(db)
+    return work(createAuth(db))
+  })
 }
 
 export const forWriting = (url: string) => () => openDatabase(url)
