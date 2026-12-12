@@ -16,6 +16,8 @@ export type ServerOptions = {
   databaseUrl?: string
   port?: number | undefined
   host?: string
+  /** Deletes content the schema has no place for, instead of refusing to start. */
+  allowDestructive?: boolean
 }
 export type RunningServer = {
   url: string
@@ -38,7 +40,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       const schema = parseSchema(def)
       return createApp(createStore(db, schema), schema)
     }
-    const applied = await applySchema(db, options.schema, { source: "file" })
+    const applied = await applySchema(db, options.schema, { source: "file", allowDestructive: options.allowDestructive })
     let current = appFor(options.schema)
     const app = new Hono()
     // Stops a website from reaching this server by pointing its own domain at 127.0.0.1.

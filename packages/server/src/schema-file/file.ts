@@ -14,19 +14,20 @@ export type SchemaFile = {
 
 /** Reads and checks a schema file. Throws a SchemaFileError or SchemaError describing any problem. */
 export async function loadSchemaFile(path: string): Promise<SchemaFile> {
-  return parseFile(path, await readText(path))
+  return parseSchemaFile(path, await readSchemaText(path))
 }
 
 /** Writes a new schema into the file, unless someone else changed the file since it was loaded. */
 export async function saveSchemaFile(file: SchemaFile, schema: SchemaDef): Promise<SchemaFile> {
-  if ((await readText(file.path)) !== file.text)
+  if ((await readSchemaText(file.path)) !== file.text)
     throw new SchemaFileError(`${file.path} changed while powcket was updating it, so it was left alone. Try again.`)
   const text = replaceSchema(file.text, schema)
   await writeFile(file.path, text)
-  return parseFile(file.path, text)
+  return parseSchemaFile(file.path, text)
 }
 
-async function readText(path: string): Promise<string> {
+/** Reads the file's text without checking it. */
+export async function readSchemaText(path: string): Promise<string> {
   try {
     return await readFile(path, "utf8")
   } catch (error) {
@@ -35,7 +36,8 @@ async function readText(path: string): Promise<string> {
   }
 }
 
-function parseFile(path: string, text: string): SchemaFile {
+/** Checks text that was read from a schema file. Throws like `loadSchemaFile`. */
+export function parseSchemaFile(path: string, text: string): SchemaFile {
   let source: unknown
   try {
     source = readSchemaSource(text).schema

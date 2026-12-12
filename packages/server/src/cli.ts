@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs"
 import { parseArgs, type ParseArgsOptionsConfig } from "node:util"
 import { apply } from "./cli/apply.ts"
 import { check } from "./cli/check.ts"
+import { dev } from "./cli/dev.ts"
 import { describeError } from "./cli/output.ts"
 import { pull } from "./cli/pull.ts"
 import { start } from "./cli/start.ts"
@@ -26,6 +27,7 @@ export type Settings = {
 type Command = { run(settings: Settings, io: Io): Promise<number>; options?: ParseArgsOptionsConfig }
 
 const COMMANDS: Record<string, Command> = {
+  dev: { run: dev, options: { port: { type: "string" } } },
   start: { run: start, options: { port: { type: "string" } } },
   check: { run: check },
   apply: { run: apply, options: { "allow-destructive": { type: "boolean" } } },
@@ -35,6 +37,7 @@ const COMMANDS: Record<string, Command> = {
 const USAGE = `Usage: powcket <command> [options]
 
 Commands
+  powcket dev     Run the server and apply the schema file whenever you save it
   powcket start   Apply the schema file to the database, then run the server
   powcket check   Show what applying the schema file would do, without changing anything
   powcket apply   Apply the schema file to the database
@@ -44,7 +47,7 @@ Options
   --schema <path>           The schema file (default: ./powcket.schema.ts)
   --database <address>      A postgres:// address or a SQLite file
                             (default: DATABASE_URL, then ./powcket-data/data.db)
-  --port <number>           start: the port to listen on (default: 4400)
+  --port <number>           dev, start: the port to listen on (default: 4400)
   --allow-destructive       apply: delete content the schema has no place for
   --prefer <live|local>     pull: which side wins where both changed the same thing
   --help, --version`

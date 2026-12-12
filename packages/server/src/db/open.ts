@@ -27,14 +27,17 @@ export function openExisting(url: string): Db {
   return openDatabase(url, { readOnly: true })
 }
 
+export function isPostgres(url: string): boolean {
+  return ["postgres", "postgresql"].includes(schemeOf(url) ?? "")
+}
+
 function schemeOf(url: string): string | undefined {
   return /^([a-z][a-z0-9+.-]*):\/\//i.exec(url)?.[1]?.toLowerCase()
 }
 
 /** Opens Postgres for a postgres:// address. Anything else is a SQLite file path or ":memory:". */
 export function openDatabase(url: string, options: OpenOptions = {}): Db {
-  const scheme = schemeOf(url)
-  if (scheme === "postgres" || scheme === "postgresql") {
+  if (isPostgres(url)) {
     const pool = new pg.Pool({ connectionString: url })
     // Without listeners, losing a connection would stop the whole process. The pool only reports idle
     // ones, so connections in use need their own. The query that was running still fails as usual.
@@ -44,6 +47,7 @@ export function openDatabase(url: string, options: OpenOptions = {}): Db {
     const kysely = new Kysely<any>({ dialect: new PostgresDialect({ pool }), log: options.log })
     return { kysely, kind: "postgres", close: () => kysely.destroy() }
   }
+  const scheme = schemeOf(url)
   if (scheme) throw new Error(`Unsupported database address "${scheme}://". Use postgres:// or a SQLite file path.`)
 
   const dialect = sqliteDialect(url, options.readOnly)
