@@ -1,4 +1,5 @@
 import type { SchemaDef } from "@powcket/schema"
+import type { ParsedSchema } from "@powcket/schema/validate"
 import { sql, type Kysely } from "kysely"
 import type { Db } from "../db/open.ts"
 import { tableExists } from "../db/tables.ts"
@@ -51,4 +52,14 @@ export async function lockSchema(trx: Kysely<any>, kind: Db["kind"]): Promise<vo
   if (kind === "postgres") await sql`select pg_advisory_xact_lock(${sql.lit(POSTGRES_LOCK)})`.execute(trx)
   // Any write takes SQLite's only write lock. Reading first could fail instead of waiting.
   else await sql`pragma user_version = ${sql.lit(STORAGE_VERSION)}`.execute(trx)
+}
+
+/**
+ * Stops other connections from writing entries until this transaction ends, so that nothing is added after
+ * checking what a migration would delete. Reading still works. Links are only written along with their entry.
+ */
+export async function lockContent(trx: Kysely<any>, kind: Db["kind"], schema: ParsedSchema): Promise<void> {
+  if (kind === "sqlite" || schema.entities.size === 0) return // `lockSchema` already stops every writer in SQLite
+  const tables = [...schema.entities.keys()].map((name) => sql.table(name))
+  await sql`lock table ${sql.join(tables)} in exclusive mode`.execute(trx)
 }

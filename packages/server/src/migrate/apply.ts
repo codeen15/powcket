@@ -5,7 +5,7 @@ import type { Db } from "../db/open.ts"
 import { tableExists } from "../db/tables.ts"
 import { executeMigration } from "./execute.ts"
 import { planMigration, type Loss, type MigrationPlan } from "./plan.ts"
-import { addRevision, listRevisions, lockSchema, type Revision } from "./revisions.ts"
+import { addRevision, listRevisions, lockContent, lockSchema, type Revision } from "./revisions.ts"
 
 export type ApplyOptions = {
   source: Revision["source"]
@@ -35,7 +35,7 @@ export class MigrationError extends Error {
 /** Shows what applying a schema file would do, without changing anything. Throws if it couldn't even be tried. */
 export async function checkSchema(db: Db, next: SchemaDef): Promise<MigrationPlan> {
   const to = parseSchema(next)
-  return db.kysely.transaction().execute(async (trx) => (await inspect(trx, db.kind, next, to, "file")).plan)
+  return db.kysely.transaction().execute(async (trx) => (await inspect(trx, db.kind, next, to, { source: "file" })).plan)
 }
 
 /**
@@ -46,7 +46,7 @@ export async function applySchema(db: Db, next: SchemaDef, options: ApplyOptions
   const to = parseSchema(next)
   return db.kysely.transaction().execute(async (trx) => {
     await lockSchema(trx, db.kind)
-    const { from, plan, isCurrent } = await inspect(trx, db.kind, next, to, options.source)
+    const { from, plan, isCurrent } = await inspect(trx, db.kind, next, to, { source: options.source, lock: true })
     if (isCurrent) return plan
     if (plan.blocked.length > 0)
       throw new MigrationError("blocked", withList("Some content has to be fixed first:", plan.blocked), plan)
@@ -72,7 +72,7 @@ async function inspect(
   kind: Db["kind"],
   next: SchemaDef,
   to: ParsedSchema,
-  source: Revision["source"],
+  { source, lock = false }: { source: Revision["source"]; lock?: boolean },
 ): Promise<{ from: ParsedSchema; plan: MigrationPlan; isCurrent: boolean }> {
   const revisions = await listRevisions(trx, kind)
   const current = revisions.at(-1)
@@ -91,6 +91,7 @@ async function inspect(
         "unsupported",
         `This database already has a table named "${name}" that powcket has no record of. Use another database.`,
       )
+  if (lock) await lockContent(trx, kind, from)
   return { from, plan: await planMigration(trx, from, to), isCurrent: false }
 }
 

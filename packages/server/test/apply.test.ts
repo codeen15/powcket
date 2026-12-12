@@ -4,6 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { SchemaDef } from "@powcket/schema"
 import { parseSchema } from "@powcket/schema/validate"
+import { sql } from "kysely"
 import { describe, expect, test } from "vitest"
 import { createStore } from "../src/content/store.ts"
 import { openDatabase, type Db } from "../src/db/open.ts"
@@ -176,6 +177,18 @@ describeEachDb("apply", (open) => {
     expect((await file(db, { collections: { poSts: posts! } })).changes).toHaveLength(1)
   })
 
+  test("content can't change between looking for losses and deleting it", async () => {
+    const queries: string[] = []
+    const db = await open({ log: (event) => void queries.push(event.query.sql) })
+    if (db.kind === "sqlite") return // the schema lock already stops every other writer
+    await file(db, base)
+    queries.length = 0
+    await file(db, edited((posts) => delete posts.fields.note))
+    const locked = queries.findIndex((query) => query.startsWith('lock table "posts"'))
+    expect(locked).toBeGreaterThan(-1)
+    expect(locked).toBeLessThan(queries.findIndex((query) => query.includes('from "posts"')))
+  })
+
   test("checking an empty database leaves it empty", async () => {
     const db = await open()
     expect((await checkSchema(db, base)).changes).toHaveLength(1)
@@ -211,4 +224,29 @@ describe("several processes starting together", () => {
     await startTogether(url)
     await drop()
   })
+})
+
+test.runIf(process.env.TEST_DATABASE_URL)("an entry being written during a deploy is not lost", async () => {
+  const { url, drop } = await createPostgresSchema(process.env.TEST_DATABASE_URL!)
+  const [db, other] = [openDatabase(url), openDatabase(url)]
+  await file(db, base)
+
+  const now = new Date().toISOString()
+  const writing = await other.kysely.startTransaction().execute()
+  const row = { id: "1", stage: "draft", version: 1, createdAt: now, updatedAt: now, note: "Keep me" }
+  await writing.insertInto("posts").values(row).execute()
+  const deploy = file(db, edited((posts) => delete posts.fields.note)).catch((error: unknown) => error)
+  await expect
+    .poll(async () => {
+      const waiting = sql`select 1 from pg_locks where not granted and relation = 'posts'::regclass`
+      return (await waiting.execute(other.kysely)).rows.length
+    })
+    .toBe(1)
+  await writing.commit().execute()
+
+  expect(await deploy).toMatchObject({ reason: "destructive" })
+  expect(await other.kysely.selectFrom("posts").select("note").execute()).toEqual([{ note: "Keep me" }])
+  await other.close()
+  await db.close()
+  await drop()
 })

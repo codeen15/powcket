@@ -8,7 +8,11 @@ import { slugify } from "./values.ts"
 export function convertValue(from: ParsedField, to: ParsedField, value: unknown): { value: unknown; lost: boolean } {
   const isList = to.type === "blocks" || (to.type === "relation" && to.many === true)
   const cleared = isList ? [] : null
-  if (!hasContent(value)) return { value: cleared, lost: false }
+  if (!hasContent(value)) {
+    // Empty text and lists stay as they are, except that a unique field could hold empty text only once.
+    const isKept = from.type === to.type && from.type !== "relation" && !("unique" in to && to.unique)
+    return { value: isKept ? value : cleared, lost: false }
+  }
 
   if (from.type === "relation" && to.type === "relation") {
     if (from.targetId !== to.targetId) return { value: cleared, lost: true }

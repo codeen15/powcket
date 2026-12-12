@@ -81,6 +81,9 @@ const relation = (targetId: string, many = false) => field("relation", { to: tar
 
 test.each<[string, ParsedField, ParsedField, unknown, unknown, boolean]>([
   ["the same type", field("number"), field("number", { required: true }), 5, 5, false],
+  ["empty text that stays text", field("text"), field("text", { required: true }), "", "", false],
+  ["an empty list that stays json", field("json"), field("json", { required: true }), [], [], false],
+  ["empty text that becomes unique", field("text"), field("text", { unique: true }), "", null, false],
   ["slug to text", field("slug"), field("text"), "a-b", "a-b", false],
   ["select to text", select("A b"), field("text"), "A b", "A b", false],
   ["date to text", field("date"), field("text"), "2026-01-01T00:00:00.000Z", "2026-01-01T00:00:00.000Z", false],
