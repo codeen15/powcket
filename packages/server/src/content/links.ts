@@ -47,12 +47,20 @@ export async function saveLinks(
   id: string,
   values: Map<string, string[]>,
 ): Promise<void> {
-  for (const [name, targets] of values) {
-    const table = joinTable(entity, entity.fields.get(name)!)
-    await db.deleteFrom(table).where("source_id", "=", id).where("stage", "=", stage).execute()
-    const rows = targets.map((target, position) => ({ source_id: id, stage, target_id: target, position }))
-    for (const batch of inBatches(rows)) await db.insertInto(table).values(batch).execute()
-  }
+  for (const [name, targets] of values)
+    await replaceLinks(db, joinTable(entity, entity.fields.get(name)!), stage, id, targets)
+}
+
+export async function replaceLinks(
+  db: Kysely<any>,
+  table: string,
+  stage: Stage,
+  id: string,
+  targets: readonly string[],
+): Promise<void> {
+  await db.deleteFrom(table).where("source_id", "=", id).where("stage", "=", stage).execute()
+  const rows = targets.map((target, position) => ({ source_id: id, stage, target_id: target, position }))
+  for (const batch of inBatches(rows)) await db.insertInto(table).values(batch).execute()
 }
 
 type Reference = { to: string; id: string; path: string }

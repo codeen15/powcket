@@ -5,7 +5,7 @@ export type StoredBlock = { i: string; b: string; f: Record<string, unknown> }
 
 const MAX_SLUG = 80
 // Postgres can't index much longer values, so unique text is limited on both databases.
-const MAX_UNIQUE_TEXT = 500
+export const MAX_UNIQUE_TEXT = 500
 const DATE = /^(\d{4})-(\d{2})-(\d{2})(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2}))?$/
 
 /** Turns text into a URL-friendly slug, keeping letters from every script. Returns "" if nothing is left. */
@@ -139,17 +139,18 @@ export function missingRequired(schema: ParsedSchema, entity: ParsedEntity, data
   const issues: Issue[] = []
   for (const field of entity.fields.values()) {
     const value = data[field.name]
-    if (field.required && isEmpty(value)) issues.push({ path: field.name, message: "is required" })
+    if (field.required && isBlank(value)) issues.push({ path: field.name, message: "is required" })
     if (field.type !== "blocks") continue
     for (const [n, item] of ((value ?? []) as StoredBlock[]).entries())
       for (const inner of schema.blocksById.get(item.b)?.fields.values() ?? [])
-        if (inner.required && isEmpty(item.f[inner.id]))
+        if (inner.required && isBlank(item.f[inner.id]))
           issues.push({ path: `${field.name}.${n}.${inner.name}`, message: "is required" })
   }
   return issues
 }
 
-function isEmpty(value: unknown): boolean {
+/** True if a required field with this value counts as not filled in. */
+export function isBlank(value: unknown): boolean {
   if (typeof value === "string") return value.trim() === ""
   return value === null || value === undefined || (Array.isArray(value) && value.length === 0)
 }

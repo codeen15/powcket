@@ -15,12 +15,14 @@ export function toColumns(
   const columns: Record<string, unknown> = {}
   for (const [name, value] of Object.entries(data)) {
     const field = entity.fields.get(name)!
-    if (isManyRelation(field)) continue
-    if (value !== null && JSON_TYPES.has(field.type)) columns[name] = JSON.stringify(value)
-    else if (typeof value === "boolean" && kind === "sqlite") columns[name] = value ? 1 : 0
-    else columns[name] = value
+    if (!isManyRelation(field)) columns[name] = toColumn(field, value, kind)
   }
   return columns
+}
+
+export function toColumn(field: ParsedField, value: unknown, kind: Db["kind"]): unknown {
+  if (value !== null && JSON_TYPES.has(field.type)) return JSON.stringify(value)
+  return typeof value === "boolean" && kind === "sqlite" ? Number(value) : value
 }
 
 /** The reverse of `toColumns`, giving values in the form `validateEntry` returns. */

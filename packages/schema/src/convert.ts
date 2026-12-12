@@ -8,7 +8,7 @@ import { slugify } from "./values.ts"
 export function convertValue(from: ParsedField, to: ParsedField, value: unknown): { value: unknown; lost: boolean } {
   const isList = to.type === "blocks" || (to.type === "relation" && to.many === true)
   const cleared = isList ? [] : null
-  if (isEmpty(value)) return { value: cleared, lost: false }
+  if (!hasContent(value)) return { value: cleared, lost: false }
 
   if (from.type === "relation" && to.type === "relation") {
     if (from.targetId !== to.targetId) return { value: cleared, lost: true }
@@ -27,6 +27,7 @@ function fits(from: ParsedField, to: ParsedField, value: unknown): boolean {
   return from.type === "richtext" && to.type === "json"
 }
 
-function isEmpty(value: unknown): boolean {
-  return value === null || value === undefined || value === "" || (Array.isArray(value) && value.length === 0)
+/** True if removing this value would lose something. */
+export function hasContent(value: unknown): boolean {
+  return value !== null && value !== undefined && value !== "" && !(Array.isArray(value) && value.length === 0)
 }
