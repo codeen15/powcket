@@ -273,7 +273,7 @@ test("with --trust-proxy or POWCKET_TRUST_PROXY=1 visitors behind a proxy are co
     const statuses: number[] = []
     for (let n = 0; n < 11; n++) {
       const headers = { "content-type": "application/json", "x-forwarded-for": `203.0.113.${n}` }
-      const body = JSON.stringify({ email: "ann@example.com", password: PASSWORD })
+      const body = JSON.stringify({ email: "ann@example.com" }) // counts as a try, without hashing a password
       statuses.push((await fetch(`${url}/api/auth/login`, { method: "POST", headers, body })).status)
     }
     return statuses.filter((status) => status === 429).length
