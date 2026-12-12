@@ -10,8 +10,11 @@ export function openDatabase(url: string, options: { log?: LogConfig } = {}): Db
   const scheme = /^([a-z][a-z0-9+.-]*):\/\//i.exec(url)?.[1]?.toLowerCase()
   if (scheme === "postgres" || scheme === "postgresql") {
     const pool = new pg.Pool({ connectionString: url })
-    // Without a listener, losing an idle connection would stop the whole process.
-    pool.on("error", (error) => console.error("Lost a Postgres connection:", error.message))
+    // Without listeners, losing a connection would stop the whole process. The pool only reports idle
+    // ones, so connections in use need their own. The query that was running still fails as usual.
+    const report = (error: Error) => console.error("Lost a Postgres connection:", error.message)
+    pool.on("error", report)
+    pool.on("connect", (client) => client.on("error", report))
     const kysely = new Kysely<any>({ dialect: new PostgresDialect({ pool }), log: options.log })
     return { kysely, kind: "postgres", close: () => kysely.destroy() }
   }

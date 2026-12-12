@@ -135,6 +135,29 @@ describeEachDb("include", (open) => {
     expect(await countFor(20)).toBe(single)
   })
 
+  test("refuses nested includes that would return an enormous answer", async () => {
+    const { store } = await setUp(open)
+    // Every author likes every post and every post has an author, so each level multiplies.
+    const ids: string[] = []
+    const author = await store.create("authors", { name: "Ann" })
+    for (let n = 0; n < 150; n++) ids.push((await store.create("posts", { title: `${n}`, author: author.id })).id)
+    await store.update("authors", author.id, { favourites: ids })
+    const include = { author: { include: { favourites: { include: { author: true } } } } }
+    const find = (limit: number) => store.find("posts", { include, limit, stage: "draft" })
+    expect(await find(50)).toHaveLength(50) // 50 x (1 + 150 x 2) = 15,050 included entries
+    expect(await failure(find(100))).toEqual({ code: "bad_query", paths: ["include"] }) // 30,100
+  })
+
+  test("counts entries included inside blocks too", async () => {
+    const { store } = await setUp(open)
+    const ids: string[] = []
+    for (let n = 0; n < 150; n++) ids.push((await store.create("posts", { title: `${n}` })).id)
+    const body = Array.from({ length: 140 }, () => ({ type: "quote", related: ids }))
+    await store.create("pages", { body })
+    const query = { include: { body: true }, stage: "draft" }
+    expect(await failure(store.find("pages", query))).toEqual({ code: "bad_query", paths: ["include"] })
+  })
+
   test("rejects mistakes with the path", async () => {
     const { store } = await setUp(open)
     const tooDeep = {

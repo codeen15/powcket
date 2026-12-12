@@ -29,11 +29,20 @@ type ScalarOut<F> = F extends SelectField
 
 type SubInclude<I> = I extends { include: infer X } ? X : {}
 
-type Related<S extends SchemaDef, F extends RelationField, St extends Stage, I> = F["to"] extends keyof S["collections"]
-  ? Entry<S, S["collections"][F["to"]], St, SubInclude<I>>
+/** One result per possible include, for includes that are only sometimes asked for. */
+type EntryFor<S extends SchemaDef, E extends EntityDef, St extends Stage, I> = I extends unknown
+  ? Entry<S, E, St, I>
   : never
 
-type RelationOut<S extends SchemaDef, F extends RelationField, St extends Stage, I> = [I] extends [true | object]
+type Related<S extends SchemaDef, F extends RelationField, St extends Stage, I> = F["to"] extends keyof S["collections"]
+  ? EntryFor<S, S["collections"][F["to"]], St, SubInclude<I>>
+  : never
+
+type RelationOut<S extends SchemaDef, F extends RelationField, St extends Stage, I> = undefined extends I
+  ? Included<S, F, St, Exclude<I, undefined>> | Included<S, F, St, false>
+  : Included<S, F, St, I>
+
+type Included<S extends SchemaDef, F extends RelationField, St extends Stage, I> = [I] extends [true | object]
   ? F extends { many: true }
     ? Related<S, F, St, I>[]
     : Related<S, F, St, I> | null // the target may be deleted or unpublished, even when required

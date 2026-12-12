@@ -133,7 +133,7 @@ const posts = await cms.posts.find({
 - An included relation can always be `null`, even if required, because its target may be deleted or unpublished. Without `include`, a relation or media field is `{ id }`.
 - A filter containing `undefined` throws in the SDK instead of matching everything.
 - Types are inferred from `Schema` with no code generation. If the website is in another repo, `powcket types --url` fetches the schema file.
-- The API is plain REST with JSON. Reads use GET so they can be cached, and include depth is capped.
+- The API is plain REST with JSON. Reads use GET so they can be cached, and includes are capped at 3 levels and 20,000 added entries per answer.
 - `@powcket/sdk/richtext` renders rich text to safe HTML.
 
 ### Admin

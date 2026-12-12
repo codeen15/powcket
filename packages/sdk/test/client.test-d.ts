@@ -1,6 +1,6 @@
 import { defineSchema } from "@powcket/schema"
 import { expectTypeOf } from "vitest"
-import { createClient } from "../src/index.ts"
+import { createClient, type FindQuery } from "../src/index.ts"
 
 const schema = defineSchema({
   collections: {
@@ -14,6 +14,7 @@ const schema = defineSchema({
         price: { type: "number" },
         day: { type: "date" },
         author: { type: "relation", to: "authors" },
+        editor: { type: "relation", to: "authors", required: true },
         body: { type: "blocks", allow: ["hero", "quote"] },
       },
     },
@@ -59,6 +60,32 @@ export async function types() {
   expectTypeOf((await cms.posts.create({})).title).toEqualTypeOf<string | null>()
   expectTypeOf((await cms.posts.publish("id")).title).toEqualTypeOf<string>()
   expectTypeOf((await cms.siteSettings.get())?.name).toEqualTypeOf<string | undefined>()
+
+  // A stage or include that is only sometimes given has to allow for both answers.
+  const preview = Math.random() > 0.5
+  const options: { stage?: "draft" | "published" } = {}
+  const query: FindQuery<typeof schema, (typeof schema)["collections"]["posts"]> = {}
+  const [a] = await cms.posts.find({ stage: preview ? "draft" : undefined })
+  const [b] = await cms.posts.find({ stage: options.stage })
+  const [c] = await cms.posts.find({ ...(preview && { stage: "draft" as const }) })
+  const [d] = await cms.posts.find(query)
+  const e = await cms.siteSettings.get({ stage: preview ? "draft" : undefined })
+  expectTypeOf(a!.title).toEqualTypeOf<string | null>()
+  expectTypeOf(b!.title).toEqualTypeOf<string | null>()
+  expectTypeOf(c!.title).toEqualTypeOf<string | null>()
+  expectTypeOf(d!.title).toEqualTypeOf<string | null>()
+  expectTypeOf(e!.name).toEqualTypeOf<string | null>()
+  const [always] = await cms.posts.find({ stage: preview ? "published" : undefined })
+  expectTypeOf(always!.title).toEqualTypeOf<string>()
+
+  const [f] = await cms.posts.find({ include: preview ? { editor: true } : undefined })
+  const [g] = await cms.posts.find({ include: { editor: preview ? true : undefined } })
+  for (const post of [f!, g!, d!]) {
+    expectTypeOf<null>().toExtend<typeof post.editor>()
+    // @ts-expect-error the author may not have been included, so there may be no name
+    void post.editor?.name
+    if (post.editor && "name" in post.editor) expectTypeOf(post.editor.name).toExtend<string | null>()
+  }
 
   // @ts-expect-error unknown field
   await cms.posts.find({ where: { titel: "x" } })

@@ -11,9 +11,10 @@ const DATE = /^(\d{4})-(\d{2})-(\d{2})(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}
 /** Turns text into a URL-friendly slug, keeping letters from every script. Returns "" if nothing is left. */
 export function slugify(text: string): string {
   const words = text
+    .normalize("NFKD") // also spells out characters such as the trademark sign, so lowercase comes after
     .toLowerCase()
     .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "")
+    .replace(/[\u0300-\u036f]/g, "")
     .normalize("NFC")
     .replace(/[^\p{L}\p{M}\p{N}]+/gu, "-")
     .replace(/^-/, "")

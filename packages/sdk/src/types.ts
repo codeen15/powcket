@@ -72,9 +72,15 @@ export type FindQuery<S extends SchemaDef, E extends EntityDef> = {
 export type CountQuery<S extends SchemaDef, E extends EntityDef> = Pick<FindQuery<S, E>, "where" | "stage">
 export type GetQuery<S extends SchemaDef, E extends EntityDef> = Pick<FindQuery<S, E>, "include" | "stage">
 
-type StageOf<Q> = Q extends { stage: infer St extends Stage } ? St : "published"
-type IncludeOf<Q> = Q extends { include: infer I } ? I : {}
-type Result<S extends SchemaDef, E extends EntityDef, Q> = Entry<S, E, StageOf<Q>, IncludeOf<Q>>
+/** The type of an option, or `Default` if it's missing. An option that is only sometimes given can be either. */
+type OptionOf<Q, K extends string, Default> = K extends keyof Q
+  ? Exclude<Q[K], undefined> | (undefined extends Q[K] ? Default : never)
+  : Default
+type StageOf<Q> = Extract<OptionOf<Q, "stage", "published">, Stage>
+type ResultFor<S extends SchemaDef, E extends EntityDef, St extends Stage, I> = I extends unknown
+  ? Entry<S, E, St, I>
+  : never
+type Result<S extends SchemaDef, E extends EntityDef, Q> = ResultFor<S, E, StageOf<Q>, OptionOf<Q, "include", {}>>
 
 export interface Collection<S extends SchemaDef, E extends EntityDef> {
   find<const Q extends FindQuery<S, E> = {}>(query?: Q): Promise<Result<S, E, Q>[]>

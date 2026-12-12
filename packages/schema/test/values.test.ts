@@ -140,6 +140,8 @@ test.each([
   ["한국어", "한국어"],
   ["İstanbul", "istanbul"],
   ["🎉", ""],
+  ["Acme™ launch", "acmetm-launch"],
+  ["№ 5 guide", "no-5-guide"],
   ["a".repeat(79) + " bcd", "a".repeat(79)],
 ])("slugify %j", (input, expected) => {
   expect(slugify(input)).toBe(expected)
@@ -148,4 +150,14 @@ test.each([
 
 test("a long slug never ends in half a character", () => {
   expect(slugify("a" + "𠮷".repeat(60)).isWellFormed()).toBe(true)
+})
+
+test("a generated slug is always a valid slug, whatever the character", () => {
+  const unstable: string[] = []
+  for (let code = 0; code <= 0x3ffff; code++) {
+    if (code >= 0xd800 && code <= 0xdfff) continue
+    const slug = slugify(`a${String.fromCodePoint(code)}b`)
+    if (slugify(slug) !== slug) unstable.push(code.toString(16))
+  }
+  expect(unstable).toEqual([])
 })
