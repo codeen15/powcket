@@ -1,0 +1,17 @@
+{
+  "name": "@powcket/schema",
+  "version": "0.0.0",
+  "description": "Schema format, types and validation for powcket",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=24"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./validate": "./src/validate.ts"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  }
+}
