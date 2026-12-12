@@ -1,8 +1,12 @@
 import { z } from "zod"
-import type { BlockDef, EntityDef, Field, SchemaDef } from "./define.ts"
+import type { BlockDef, BlocksField, EntityDef, Field, RelationField, SchemaDef, SimpleField } from "./define.ts"
 
 export type Issue = { path: string; message: string }
-export type ParsedField = Field & { id: string; name: string }
+export type ParsedField = { id: string; name: string } & (
+  | Exclude<SimpleField, RelationField>
+  | BlocksField
+  | (RelationField & { targetId: string })
+)
 export type ParsedEntity = {
   id: string
   name: string
@@ -107,7 +111,9 @@ export function parseSchema(input: unknown): ParsedSchema {
         const source = Object.hasOwn(owner.fields, field.from) ? owner.fields[field.from] : undefined
         if (source?.type !== "text") report(`${at}.from`, `there is no text field named "${field.from}"`)
       }
-      fields.set(name, { ...field, id, name })
+      const named = { ...field, id, name }
+      if (named.type !== "relation") fields.set(name, named)
+      else fields.set(name, { ...named, targetId: schema.collections[named.to]?.id ?? "" })
     }
     return fields
   }
