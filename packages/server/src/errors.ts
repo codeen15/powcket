@@ -2,11 +2,14 @@ import type { Issue } from "@powcket/schema/validate"
 
 const STATUS = {
   bad_query: 400,
+  unauthorized: 401,
+  forbidden: 403,
   not_found: 404,
   conflict: 409,
   too_large: 413,
   unsupported_media: 415,
   invalid: 422,
+  rate_limited: 429,
 } as const
 
 export type ErrorCode = keyof typeof STATUS

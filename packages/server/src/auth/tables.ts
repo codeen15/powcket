@@ -1,0 +1,55 @@
+import type { Db } from "../db/open.ts"
+import { lockSchema } from "../migrate/revisions.ts"
+
+// Names in a schema start with a letter, so these can't clash with one.
+export const USERS = "_users"
+export const SESSIONS = "_sessions"
+export const INVITES = "_invites"
+export const TOKENS = "_tokens"
+
+/**
+ * Creates the tables for accounts and tokens where they don't exist yet. Passwords, session ids, codes and
+ * tokens are only ever stored as hashes, in columns that end in "hash".
+ */
+export async function createAuthTables(db: Db): Promise<void> {
+  await db.kysely.transaction().execute(async (trx) => {
+    await lockSchema(trx, db.kind)
+    await trx.schema
+      .createTable(USERS)
+      .ifNotExists()
+      .addColumn("id", "text", (column) => column.primaryKey())
+      .addColumn("email", "text", (column) => column.notNull().unique())
+      .addColumn("name", "text", (column) => column.notNull())
+      .addColumn("role", "text", (column) => column.notNull())
+      .addColumn("passwordHash", "text", (column) => column.notNull().unique())
+      .addColumn("createdAt", "text", (column) => column.notNull())
+      .execute()
+    await trx.schema
+      .createTable(SESSIONS)
+      .ifNotExists()
+      .addColumn("sessionHash", "text", (column) => column.primaryKey())
+      .addColumn("userId", "text", (column) => column.notNull())
+      .addColumn("expiresAt", "text", (column) => column.notNull())
+      .execute()
+    await trx.schema
+      .createTable(INVITES)
+      .ifNotExists()
+      .addColumn("id", "text", (column) => column.primaryKey())
+      .addColumn("codeHash", "text", (column) => column.notNull().unique())
+      .addColumn("role", "text", (column) => column.notNull())
+      .addColumn("createdAt", "text", (column) => column.notNull())
+      .addColumn("expiresAt", "text") // null for setup codes, which work until someone has an account
+      .execute()
+    await trx.schema
+      .createTable(TOKENS)
+      .ifNotExists()
+      .addColumn("id", "text", (column) => column.primaryKey())
+      .addColumn("tokenHash", "text", (column) => column.notNull().unique())
+      .addColumn("name", "text", (column) => column.notNull())
+      .addColumn("scope", "text", (column) => column.notNull())
+      .addColumn("ending", "text", (column) => column.notNull())
+      .addColumn("createdAt", "text", (column) => column.notNull())
+      .addColumn("lastUsedAt", "text")
+      .execute()
+  })
+}
