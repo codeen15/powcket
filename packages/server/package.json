@@ -7,6 +7,9 @@
   "engines": {
     "node": ">=24"
   },
+  "bin": {
+    "powcket": "./src/bin.ts"
+  },
   "exports": {
     ".": "./src/index.ts"
   },
