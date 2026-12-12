@@ -7,6 +7,7 @@ import { describeError } from "./cli/output.ts"
 import { pull } from "./cli/pull.ts"
 import { start } from "./cli/start.ts"
 import { defaultDatabaseUrl } from "./db/open.ts"
+import { parsePublicUrl } from "./server.ts"
 
 /** How a command talks to the terminal. */
 export type Io = {
@@ -21,14 +22,24 @@ export type Settings = {
   schemaPath: string
   databaseUrl: string
   port: number | undefined
+  host: string | undefined
+  publicUrl: string | undefined
+  trustProxy: boolean
   prefer: "live" | "local" | undefined
   allowDestructive: boolean
 }
 type Command = { run(settings: Settings, io: Io): Promise<number>; options?: ParseArgsOptionsConfig }
 
+const SERVER_OPTIONS = {
+  port: { type: "string" },
+  host: { type: "string" },
+  "public-url": { type: "string" },
+  "trust-proxy": { type: "boolean" },
+} as const
+
 const COMMANDS: Record<string, Command> = {
-  dev: { run: dev, options: { port: { type: "string" } } },
-  start: { run: start, options: { port: { type: "string" } } },
+  dev: { run: dev, options: SERVER_OPTIONS },
+  start: { run: start, options: SERVER_OPTIONS },
   check: { run: check },
   apply: { run: apply, options: { "allow-destructive": { type: "boolean" } } },
   pull: { run: pull, options: { prefer: { type: "string" } } },
@@ -48,6 +59,12 @@ Options
   --database <address>      A postgres:// address or a SQLite file
                             (default: DATABASE_URL, then ./powcket-data/data.db)
   --port <number>           dev, start: the port to listen on (default: 4400)
+  --host <address>          dev, start: the address to listen on, such as 0.0.0.0 for
+                            every network (default: POWCKET_HOST, then 127.0.0.1)
+  --public-url <address>    dev, start: the address people use, such as
+                            https://cms.example.com (default: POWCKET_PUBLIC_URL)
+  --trust-proxy             dev, start: tell visitors apart by X-Forwarded-For. Only use it
+                            behind a proxy that sets it (or POWCKET_TRUST_PROXY=1)
   --allow-destructive       apply: delete content the schema has no place for
   --prefer <live|local>     pull: which side wins where both changed the same thing
   --help, --version`
@@ -94,11 +111,26 @@ function readSettings(args: string[], options: ParseArgsOptionsConfig = {}): Set
     throw new UsageError("--port must be a number from 0 to 65535.")
   if (prefer !== undefined && prefer !== "live" && prefer !== "local")
     throw new UsageError('--prefer must be "live" or "local".')
+  // Only commands that run a server look at its environment variables.
+  const isServer = "host" in options
+  const fromEnv = (name: string) => (isServer ? process.env[name] : undefined)
+  const publicUrl = (values["public-url"] as string | undefined) || fromEnv("POWCKET_PUBLIC_URL") || undefined
   return {
     schemaPath: (schema as string | undefined) || "powcket.schema.ts",
     databaseUrl: (database as string | undefined) || defaultDatabaseUrl(),
     port: port === undefined ? undefined : Number(port),
+    host: (values.host as string | undefined) || fromEnv("POWCKET_HOST") || undefined,
+    publicUrl: publicUrl === undefined ? undefined : readPublicUrl(publicUrl),
+    trustProxy: values["trust-proxy"] === true || fromEnv("POWCKET_TRUST_PROXY") === "1",
     prefer,
     allowDestructive: allowDestructive === true,
+  }
+}
+
+function readPublicUrl(text: string): string {
+  try {
+    return parsePublicUrl(text)
+  } catch {
+    throw new UsageError("--public-url must look like https://cms.example.com, without a path.")
   }
 }

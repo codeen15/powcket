@@ -11,14 +11,17 @@ import { defaultDatabaseUrl, openDatabase } from "./db/open.ts"
 import { applySchema } from "./migrate/apply.ts"
 import type { MigrationPlan } from "./migrate/plan.ts"
 
-const LOCAL_HOSTS = new Set(["127.0.0.1", "::1", "localhost"])
-
 export type ServerOptions = {
   schema: SchemaDef
   /** A postgres:// address or a SQLite file path. Defaults to DATABASE_URL, then ./powcket-data/data.db. */
   databaseUrl?: string
   port?: number | undefined
-  host?: string
+  /** The address to listen on. Defaults to 127.0.0.1, which only this computer can reach. */
+  host?: string | undefined
+  /** The address people use, such as https://cms.example.com. Needed behind an HTTPS proxy. */
+  publicUrl?: string | undefined
+  /** Believe the visitor's address in X-Forwarded-For. Only for servers that can't be reached without the proxy. */
+  trustProxy?: boolean | undefined
   /** Deletes content the schema has no place for, instead of refusing to start. */
   allowDestructive?: boolean
 }
@@ -28,6 +31,8 @@ export type RunningServer = {
   applied: MigrationPlan
   /** Accounts, invites and tokens. */
   auth: Auth
+  /** Creates the first owner. Null once someone has an account. */
+  setupCode: string | null
   /** Switches to a changed schema. If that fails, the server keeps using the old one. */
   reload(schema: SchemaDef, options?: { allowDestructive?: boolean }): Promise<MigrationPlan>
   close(): Promise<void>
@@ -35,9 +40,8 @@ export type RunningServer = {
 
 /** Applies the schema to the database, then serves the API. Throws a MigrationError if it can't be applied. */
 export async function startServer(options: ServerOptions): Promise<RunningServer> {
-  const { port = 4400, host = "127.0.0.1" } = options
-  if (!LOCAL_HOSTS.has(host))
-    throw new Error(`powcket has no authentication yet, so it can't listen on "${host}". Use 127.0.0.1.`)
+  const { port = 4400, host = "127.0.0.1", trustProxy } = options
+  const publicUrl = options.publicUrl === undefined ? undefined : parsePublicUrl(options.publicUrl)
 
   const db = openDatabase(options.databaseUrl ?? defaultDatabaseUrl())
   try {
@@ -45,19 +49,13 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     const limiter = createLimiter()
     const appFor = (def: SchemaDef) => {
       const schema = parseSchema(def)
-      return createApp({ db, store: createStore(db, schema), def, schema, auth, limiter })
+      return createApp({ db, store: createStore(db, schema), def, schema, auth, limiter, publicUrl, trustProxy })
     }
     const applied = await applySchema(db, options.schema, { source: "file", allowDestructive: options.allowDestructive })
     await createAuthTables(db)
+    const setupCode = await auth.createSetupCode()
     let current = appFor(options.schema)
     const app = new Hono()
-    // Stops a website from reaching this server by pointing its own domain at 127.0.0.1.
-    app.use(async (c, next) => {
-      const { hostname } = new URL(c.req.url)
-      if (LOCAL_HOSTS.has(hostname.replace(/^\[|\]$/g, ""))) return next()
-      const message = `This server doesn't answer requests for "${hostname}"`
-      return c.json({ error: { code: "forbidden", message, issues: [] } }, 403)
-    })
     app.all("*", (c) => current.fetch(c.req.raw, c.env))
 
     const server = await listen(app, host, port)
@@ -67,6 +65,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       url: `http://${host.includes(":") ? `[${host}]` : host}:${actualPort}`,
       applied,
       auth,
+      setupCode,
       async reload(schema, { allowDestructive } = {}) {
         const plan = await applySchema(db, schema, { source: "file", allowDestructive })
         current = appFor(schema)
@@ -81,6 +80,14 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     await db.close()
     throw error
   }
+}
+
+/** Returns the origin of a public url. Throws if it has more than that, because powcket needs a domain of its own. */
+export function parsePublicUrl(text: string): string {
+  const url = URL.canParse(text) ? new URL(text) : undefined
+  const isOrigin = url && /^https?:$/.test(url.protocol) && url.href === `${url.origin}/`
+  if (!isOrigin) throw new Error(`The public url must look like https://cms.example.com, without a path: ${text}`)
+  return url.origin
 }
 
 function listen(app: Hono, hostname: string, port: number): Promise<ServerType> {

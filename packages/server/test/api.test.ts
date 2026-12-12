@@ -5,11 +5,12 @@ import { join } from "node:path"
 import { SchemaError } from "@powcket/schema/validate"
 import { afterEach, expect, test, vi } from "vitest"
 import { createApp } from "../src/api/app.ts"
-import type { Store } from "../src/content/store.ts"
+import { createStore, type Store } from "../src/content/store.ts"
 import { openDatabase, type Db } from "../src/db/open.ts"
 import { MigrationError, startServer, type RunningServer } from "../src/index.ts"
-import { openContentApp } from "./access.ts"
-import { blogSchema } from "./fixtures.ts"
+import { applySchema } from "../src/migrate/apply.ts"
+import { openContentApp, PASSWORD } from "./access.ts"
+import { blog, blogSchema } from "./fixtures.ts"
 
 const cleanUps: (() => Promise<unknown>)[] = []
 afterEach(async () => {
@@ -204,27 +205,76 @@ test("reload serves the new schema, and keeps the old one when it fails", async 
   expect(await create("cats", { age: 4 })).toBe(404)
 })
 
-test("startServer refuses to listen beyond this computer", async () => {
-  const start = (host: string) => startServer({ schema: blogSchema, databaseUrl: ":memory:", port: 0, host })
-  for (const host of ["0.0.0.0", "::", "192.168.1.5"]) await expect(start(host)).rejects.toThrow(/authentication/)
-  const server = await start("localhost")
-  expect((await fetch(`${server.url}/api/health`)).status).toBe(200)
-  await server.close()
+test("listens on other addresses, and still refuses requests without credentials", async () => {
+  const server = await startServer({ schema: blogSchema, databaseUrl: ":memory:", port: 0, host: "0.0.0.0" })
+  cleanUps.push(() => server.close())
+  const url = `http://127.0.0.1:${new URL(server.url).port}`
+  expect((await fetch(`${url}/api/health`)).status).toBe(200)
+  expect((await fetch(`${url}/api/content/posts`)).status).toBe(401)
+  expect((await fetch(`${url}/api/content/posts`, { headers: await writeHeaders(server) })).status).toBe(200)
 })
 
-test("startServer refuses requests addressed to another host", async () => {
+test("a reload keeps sessions, tokens and login limits", async () => {
   const server = await startServer({ schema: blogSchema, databaseUrl: ":memory:", port: 0 })
   cleanUps.push(() => server.close())
-  const statusFor = (host: string) =>
+  const account = { code: server.setupCode!, email: "ann@example.com", name: "Ann", password: PASSWORD }
+  const { session } = await server.auth.join(account)
+  const headers = await writeHeaders(server)
+  const login = async (password: string) => {
+    const body = JSON.stringify({ email: "ann@example.com", password })
+    const init = { method: "POST", headers: { "content-type": "application/json" }, body }
+    return (await fetch(`${server.url}/api/auth/login`, init)).status
+  }
+  for (let n = 0; n < 10; n++) expect(await login("wrong horse")).toBe(401)
+  await server.reload({ collections: {} })
+  expect(await login(PASSWORD)).toBe(429)
+  expect((await fetch(`${server.url}/api/schema`, { headers })).status).toBe(200)
+  const users = await fetch(`${server.url}/api/users`, { headers: { cookie: `powcket_session=${session}` } })
+  expect(users.status).toBe(200)
+})
+
+// macOS only has 127.0.0.1 unless you add more.
+test.skipIf(process.platform === "darwin")("visitors are told apart by the address they connect from", async () => {
+  const server = await startServer({ schema: blogSchema, databaseUrl: ":memory:", port: 0 })
+  cleanUps.push(() => server.close())
+  const body = JSON.stringify({ email: "ann@example.com", password: PASSWORD })
+  const login = (localAddress: string) =>
     new Promise((resolve, reject) => {
-      const options = { headers: { host }, agent: false }
-      request(`${server.url}/api/health`, options, (response) => resolve(response.resume().statusCode))
+      const headers = { "content-type": "application/json" }
+      request(`${server.url}/api/auth/login`, { method: "POST", headers, localAddress, agent: false }, (response) =>
+        resolve(response.resume().statusCode),
+      )
         .on("error", reject)
-        .end()
+        .end(body)
     })
-  expect(await statusFor("evil.example")).toBe(403)
-  expect(await statusFor("evil.example:4400")).toBe(403)
-  for (const host of ["localhost:4400", "127.0.0.1", "[::1]:4400"]) expect([host, await statusFor(host)]).toEqual([host, 200])
+  for (let n = 0; n < 10; n++) expect(await login("127.0.0.1")).toBe(401)
+  expect(await login("127.0.0.1")).toBe(429)
+  expect(await login("127.0.0.2")).toBe(401)
+})
+
+test("a database from milestone 2 keeps its content and gets a setup code", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "powcket-"))
+  cleanUps.push(() => rm(folder, { recursive: true }))
+  const databaseUrl = join(folder, "data.db")
+  const older = openDatabase(databaseUrl)
+  await applySchema(older, blogSchema, { source: "file" })
+  const post = await createStore(older, blog).create("posts", { title: "Hi" })
+  await older.close()
+
+  const server = await startServer({ schema: blogSchema, databaseUrl, port: 0 })
+  cleanUps.push(() => server.close())
+  expect(server.applied.changes).toEqual([])
+  expect(server.setupCode).toMatch(/^(\w{5}-){3}\w{5}$/)
+  const headers = await writeHeaders(server)
+  const found = await fetch(`${server.url}/api/content/posts?${q({ stage: "draft" })}`, { headers })
+  expect(((await found.json()) as any).data).toEqual([post])
+})
+
+test("rejects a public url that isn't one", async () => {
+  const start = (publicUrl: string) => startServer({ schema: blogSchema, databaseUrl: ":memory:", port: 0, publicUrl })
+  for (const url of ["cms.example.com", "ftp://cms.example.com", "https://example.com/cms", "https://a:b@example.com", "https://example.com?x"])
+    await expect(start(url)).rejects.toThrow(/public url/i)
+  await (await start("https://cms.example.com/")).close()
 })
 
 test("startServer fails clearly when the port is taken or the schema is wrong", async () => {

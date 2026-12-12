@@ -9,19 +9,19 @@ import { STARTER_FILE } from "../schema-file/write.ts"
 import { startServer } from "../server.ts"
 import { forWriting, withDatabase } from "./database.ts"
 import { describeError, describeRefusal, formatPlan } from "./output.ts"
-import { stopped } from "./start.ts"
+import { describeAccess, stopped } from "./start.ts"
 
 // Editors often save in several steps, so this waits for them to finish.
 const SETTLE_MS = 100
 
-export async function dev({ schemaPath, databaseUrl, port }: Settings, io: Io): Promise<number> {
+export async function dev({ schemaPath, databaseUrl, port, host, publicUrl, trustProxy }: Settings, io: Io): Promise<number> {
   await createIfMissing(schemaPath, io)
   let text = await readSchemaText(schemaPath)
   const file = await addMissingIds(parseSchemaFile(schemaPath, text), io)
   text = file.text
 
   await withDatabase(forWriting(databaseUrl), async () => {}) // reports connection problems clearly
-  const options = { schema: file.schema, databaseUrl, port }
+  const options = { schema: file.schema, databaseUrl, port, host, publicUrl, trustProxy }
   const server = await confirmLosses(
     (allowDestructive) => startServer({ ...options, allowDestructive }),
     schemaPath,
@@ -30,11 +30,12 @@ export async function dev({ schemaPath, databaseUrl, port }: Settings, io: Io): 
   )
   if (!server) return 1
   if (server.applied.changes.length > 0) io.out(`${formatPlan(server.applied, true)}\n`)
-  io.out(`powcket is running at ${server.url}
+  io.out(`powcket is running at ${publicUrl ?? server.url}
   Database  ${isPostgres(databaseUrl) ? "PostgreSQL" : `SQLite, ${databaseUrl}`}
   Schema    ${schemaPath}
 
 Save the schema file to change the database. Press Ctrl+C to stop.`)
+  describeAccess(server, publicUrl, io)
 
   let question = new AbortController()
   let queue = Promise.resolve()

@@ -4,22 +4,34 @@ import { startServer, type RunningServer } from "../server.ts"
 import { forWriting, withDatabase } from "./database.ts"
 import { describeRefusal, formatPlan, loadCompleteSchema } from "./output.ts"
 
-export async function start({ schemaPath, databaseUrl, port }: Settings, io: Io): Promise<number> {
+export async function start({ schemaPath, databaseUrl, port, host, publicUrl, trustProxy }: Settings, io: Io): Promise<number> {
   const { schema } = await loadCompleteSchema(schemaPath)
   await withDatabase(forWriting(databaseUrl), async () => {}) // reports connection problems clearly
   let server: RunningServer
   try {
-    server = await startServer({ schema, databaseUrl, port })
+    server = await startServer({ schema, databaseUrl, port, host, publicUrl, trustProxy })
   } catch (error) {
     if (!(error instanceof MigrationError)) throw error
     io.error(describeRefusal(error, schemaPath))
     return 1
   }
   if (server.applied.changes.length > 0) io.out(`${formatPlan(server.applied, true)}\n`)
-  io.out(`powcket is running at ${server.url}`)
+  io.out(`powcket is running at ${publicUrl ?? server.url}`)
+  describeAccess(server, publicUrl, io)
   await stopped(io.signal)
   await server.close()
   return 0
+}
+
+/** Says how to get in, and warns if others could listen in. */
+export function describeAccess({ url, setupCode }: RunningServer, publicUrl: string | undefined, io: Io): void {
+  if (setupCode !== null)
+    io.out(`\nNo one has an account yet. Use this code to create the owner:\n  ${setupCode}`)
+  const isLocal = /^(127\.[\d.]+|\[::1\]|localhost)$/.test(new URL(url).hostname)
+  if (!isLocal && !publicUrl?.startsWith("https:"))
+    io.error(
+      "\nPasswords and tokens can be read along the way without HTTPS. Put powcket behind an HTTPS proxy and set --public-url.",
+    )
 }
 
 /** Waits until the command is asked to stop. */

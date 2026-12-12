@@ -5,14 +5,14 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { SchemaDef } from "@powcket/schema"
 import { parseSchema } from "@powcket/schema/validate"
-import { afterEach, beforeEach, expect, test } from "vitest"
+import { afterEach, beforeEach, expect, test, vi } from "vitest"
 import { runCli } from "../src/cli.ts"
 import { createStore } from "../src/content/store.ts"
 import { openDatabase, type Db } from "../src/db/open.ts"
 import { applySchema } from "../src/migrate/apply.ts"
 import { loadSchemaFile } from "../src/schema-file/file.ts"
 import { replaceSchema, STARTER_FILE } from "../src/schema-file/write.ts"
-import { tokenFor } from "./access.ts"
+import { PASSWORD, tokenFor } from "./access.ts"
 import { dump } from "./databases.ts"
 
 const base: SchemaDef = {
@@ -35,13 +35,18 @@ const withLocal = edited((fields) => (fields.local = { id: "f_local", type: "tex
 let folder: string
 let schemaPath: string
 let database: string
+const running: { stop(): Promise<number> }[] = []
 beforeEach(async () => {
   folder = await mkdtemp(join(tmpdir(), "powcket-"))
   schemaPath = join(folder, "powcket.schema.ts")
   database = join(folder, "data", "data.db")
   await writeSchema(base)
 })
-afterEach(() => rm(folder, { recursive: true }))
+afterEach(async () => {
+  for (const server of running.splice(0)) await server.stop()
+  vi.unstubAllEnvs()
+  await rm(folder, { recursive: true })
+})
 
 const writeSchema = (schema: SchemaDef) => writeFile(schemaPath, replaceSchema(STARTER_FILE, schema))
 
@@ -172,25 +177,101 @@ test("problems with the schema file each give one clear message", async () => {
   expect(existsSync(join(folder, "data"))).toBe(false)
 })
 
-test("start applies the schema and serves until stopped", async () => {
+/** Runs `powcket start` until the test is over. */
+async function startCli(...more: string[]) {
   const stop = new AbortController()
-  let found: (url: string) => void
-  const started = new Promise<string>((resolve) => (found = resolve))
-  const out = (text: string) => {
-    const url = /http:\/\/\S+/.exec(text)
-    if (url) found(url[0])
+  let output = ""
+  let found = () => {}
+  const started = new Promise<void>((resolve) => (found = resolve))
+  const write = (text: string) => {
+    output += `${text}\n`
+    if (/running at/.test(output)) setImmediate(found) // everything about the start is printed at once
   }
-  const args = ["start", "--schema", schemaPath, "--database", database, "--port", "0"]
-  const exit = runCli(args, { out, error: out, signal: stop.signal })
-  const url = await started
+  const args = ["start", "--schema", schemaPath, "--database", database, "--port", "0", ...more]
+  const exit = runCli(args, { out: write, error: write, signal: stop.signal })
+  const server = {
+    stop: () => {
+      stop.abort()
+      return exit
+    },
+    output: () => output,
+    url: "",
+  }
+  running.push(server)
+  await Promise.race([started, exit])
+  server.url = /running at (\S+)/.exec(output)?.[1] ?? ""
+  return server
+}
+
+test("start applies the schema and serves until stopped", async () => {
+  const { url, stop } = await startCli()
   const headers = { authorization: `Bearer ${await tokenFor(database, "read")}` }
   expect((await fetch(`${url}/api/content/posts`, { headers })).status).toBe(200)
 
   const busy = await cli("start", "--port", new URL(url).port)
   expect(busy).toMatchObject({ code: 1, output: expect.stringMatching(/Port \d+ is already in use/) })
-  stop.abort()
-  expect(await exit).toBe(0)
+  expect(await stop()).toBe(0)
   await expect(fetch(`${url}/api/health`)).rejects.toThrow()
+})
+
+const SETUP = /No one has an account yet\. Use this code to create the owner:\n  ((?:\w{5}-){3}\w{5})\n/
+
+test("start prints a setup code until someone has an account", async () => {
+  const first = await startCli()
+  const code = SETUP.exec(first.output())![1]
+  await first.stop()
+  const second = await startCli()
+  expect(SETUP.exec(second.output())![1]).not.toBe(code)
+  // Codes from earlier starts keep working, because several servers can share a database.
+  const body = JSON.stringify({ code, email: "ann@example.com", name: "Ann", password: PASSWORD })
+  const init = { method: "POST", headers: { "content-type": "application/json" }, body }
+  expect((await fetch(`${second.url}/api/auth/join`, init)).status).toBe(201)
+  await second.stop()
+  expect((await startCli()).output()).not.toMatch(/code|account/)
+})
+
+test("warns when listening beyond this computer without https", async () => {
+  const warning = `Passwords and tokens can be read along the way without HTTPS. Put powcket behind an HTTPS proxy and set --public-url.`
+  const outputOf = async (...args: string[]) => {
+    const server = await startCli(...args)
+    await server.stop()
+    return server.output()
+  }
+  expect(await outputOf("--host", "0.0.0.0")).toContain(warning)
+  expect(await outputOf("--host", "0.0.0.0", "--public-url", "http://cms.example.com")).toContain(warning)
+  const safe = await outputOf("--host", "0.0.0.0", "--public-url", "https://cms.example.com/", "--trust-proxy")
+  expect(safe).not.toContain(warning)
+  expect(safe).toContain("running at https://cms.example.com\n")
+  for (const args of [[], ["--host", "localhost"]]) expect(await outputOf(...args)).not.toContain(warning)
+})
+
+test("options win over the environment", async () => {
+  vi.stubEnv("POWCKET_PUBLIC_URL", "https://env.example.com")
+  expect((await startCli()).url).toBe("https://env.example.com")
+  expect((await startCli("--public-url", "https://option.example.com")).url).toBe("https://option.example.com")
+  vi.stubEnv("POWCKET_PUBLIC_URL", "nonsense")
+  expect(await cli("start")).toMatchObject({ code: 2, output: expect.stringContaining("--public-url") })
+  expect((await cli("check")).code).toBe(0) // doesn't use it
+  vi.stubEnv("POWCKET_PUBLIC_URL", "")
+  vi.stubEnv("POWCKET_HOST", "0.0.0.0")
+  expect((await startCli()).url).toContain("//0.0.0.0:")
+  expect((await startCli("--host", "127.0.0.1")).url).toContain("//127.0.0.1:")
+})
+
+test("with --trust-proxy or POWCKET_TRUST_PROXY=1 visitors behind a proxy are counted apart", async () => {
+  const refusals = async (url: string) => {
+    const statuses: number[] = []
+    for (let n = 0; n < 11; n++) {
+      const headers = { "content-type": "application/json", "x-forwarded-for": `203.0.113.${n}` }
+      const body = JSON.stringify({ email: "ann@example.com", password: PASSWORD })
+      statuses.push((await fetch(`${url}/api/auth/login`, { method: "POST", headers, body })).status)
+    }
+    return statuses.filter((status) => status === 429).length
+  }
+  expect(await refusals((await startCli()).url)).toBe(1)
+  expect(await refusals((await startCli("--trust-proxy")).url)).toBe(0)
+  vi.stubEnv("POWCKET_TRUST_PROXY", "1")
+  expect(await refusals((await startCli()).url)).toBe(0)
 })
 
 test("help, version and mistakes", async () => {
@@ -204,6 +285,9 @@ test("help, version and mistakes", async () => {
     ["check", "--port", "1"],
     ["start", "--port", "http"],
     ["start", "--port", "70000"],
+    ["start", "--public-url", "cms.example.com"],
+    ["start", "--public-url", "https://example.com/cms"],
+    ["check", "--host", "0.0.0.0"],
     ["pull", "--prefer", "mine"],
     ["apply", "--schema"],
   ]) {
