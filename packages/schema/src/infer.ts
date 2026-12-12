@@ -1,0 +1,89 @@
+import type { BlocksField, EntityDef, NumberField, RelationField, SchemaDef, SelectField } from "./define.ts"
+
+export type Stage = "draft" | "published"
+export type Ref = { id: string }
+export type RefInput = string | Ref
+export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue }
+export type RichText = { type: "doc"; content?: JsonValue[] }
+export type System = { id: string; createdAt: string; updatedAt: string; publishedAt: string | null }
+
+export type Simplify<T> = { [K in keyof T]: T[K] } & {}
+type BlocksOf<S extends SchemaDef> = NonNullable<S["blocks"]>
+
+/** Drafts may be incomplete, so only published content can promise a required value. */
+type Nullable<F, St extends Stage, T> = St extends "draft" ? T | null : F extends { required: true } ? T : T | null
+
+type ScalarOut<F> = F extends SelectField
+  ? F["options"][number]
+  : F extends NumberField
+    ? number
+    : F extends { type: "boolean" }
+      ? boolean
+      : F extends { type: "richtext" }
+        ? RichText
+        : F extends { type: "json" }
+          ? JsonValue
+          : F extends { type: "media" }
+            ? Ref
+            : string
+
+type SubInclude<I> = I extends { include: infer X } ? X : {}
+
+type Related<S extends SchemaDef, F extends RelationField, St extends Stage, I> = F["to"] extends keyof S["collections"]
+  ? Entry<S, S["collections"][F["to"]], St, SubInclude<I>>
+  : never
+
+type RelationOut<S extends SchemaDef, F extends RelationField, St extends Stage, I> = [I] extends [true | object]
+  ? F extends { many: true }
+    ? Related<S, F, St, I>[]
+    : Related<S, F, St, I> | null // the target may be deleted or unpublished, even when required
+  : F extends { many: true }
+    ? Ref[]
+    : Nullable<F, St, Ref>
+
+// N is a naked type parameter, so a union of names becomes a union of items.
+type BlockItem<S extends SchemaDef, N, St extends Stage, I> = N extends keyof BlocksOf<S>
+  ? Simplify<
+      { id: string; type: N } & {
+        [K in keyof BlocksOf<S>[N]["fields"]]: FieldOut<S, BlocksOf<S>[N]["fields"][K], St, I>
+      }
+    >
+  : never
+
+type FieldOut<S extends SchemaDef, F, St extends Stage, I> = F extends RelationField
+  ? RelationOut<S, F, St, I>
+  : F extends BlocksField
+    ? BlockItem<S, F["allow"][number], St, I>[]
+    : Nullable<F, St, ScalarOut<F>>
+
+/** An entry as the API returns it. `I` is the `include` that was asked for. */
+export type Entry<S extends SchemaDef, E extends EntityDef, St extends Stage = "published", I = {}> = Simplify<
+  System & {
+    [K in keyof E["fields"]]: FieldOut<S, E["fields"][K], St, K extends keyof I ? I[K] : false>
+  }
+>
+
+type BlockInput<S extends SchemaDef, N> = N extends keyof BlocksOf<S>
+  ? Simplify<
+      { type: N; id?: string } & {
+        -readonly [K in keyof BlocksOf<S>[N]["fields"]]?: FieldIn<S, BlocksOf<S>[N]["fields"][K]> | null
+      }
+    >
+  : never
+
+type FieldIn<S extends SchemaDef, F> = F extends RelationField
+  ? F extends { many: true }
+    ? readonly RefInput[]
+    : RefInput
+  : F extends BlocksField
+    ? readonly BlockInput<S, F["allow"][number]>[]
+    : F extends { type: "media" }
+      ? RefInput
+      : F extends { type: "date" }
+        ? string | Date
+        : ScalarOut<F>
+
+/** What `create` and `update` accept. `null` clears a field, and missing fields are left alone. */
+export type EntryInput<S extends SchemaDef, E extends EntityDef> = {
+  -readonly [K in keyof E["fields"]]?: FieldIn<S, E["fields"][K]> | null
+}
