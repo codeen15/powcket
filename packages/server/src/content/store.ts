@@ -13,7 +13,7 @@ import { isManyRelation, joinTable, uniqueIndex } from "../db/tables.ts"
 import { ApiError } from "../errors.ts"
 import { fromRow, toColumns, toData, type EntryJson } from "./codec.ts"
 import { applyIncludes } from "./include.ts"
-import { findMissingTargets, loadLinks, saveLinks } from "./links.ts"
+import { findMissingTargets, knownTargets, loadLinks, saveLinks } from "./links.ts"
 import { parseQuery, type Query } from "./query.ts"
 import { whereSql } from "./where.ts"
 
@@ -81,10 +81,15 @@ export function createStore(db: Db, schema: ParsedSchema): Store {
     return entries
   }
 
-  async function checkedData(trx: Kysely<any>, entity: ParsedEntity, input: unknown) {
+  async function checkedData(
+    trx: Kysely<any>,
+    entity: ParsedEntity,
+    input: unknown,
+    known: ReadonlySet<string> = new Set(),
+  ) {
     const { data, issues } = validateEntry(schema, entity, input)
     failIfAny(issues)
-    failIfAny(await findMissingTargets(trx, schema, entity, data))
+    failIfAny(await findMissingTargets(trx, schema, entity, data, known))
     return data
   }
 
@@ -103,7 +108,9 @@ export function createStore(db: Db, schema: ParsedSchema): Store {
   }
 
   async function updateDraft(trx: Kysely<any>, entity: ParsedEntity, id: string, input: unknown): Promise<EntryJson> {
-    const data = await checkedData(trx, entity, input)
+    const { row, links } = await load(trx, entity, id, "draft", true)
+    const known = knownTargets(schema, entity, toData(entity, row, links))
+    const data = await checkedData(trx, entity, input, known)
     await trx
       .updateTable(entity.name)
       .set((eb) => ({
@@ -115,7 +122,7 @@ export function createStore(db: Db, schema: ParsedSchema): Store {
       .where("stage", "=", "draft")
       .execute()
     await saveLinks(trx, entity, "draft", id, linksIn(entity, data))
-    return read(trx, entity, id, "draft") // also reports a missing entry, undoing the transaction
+    return read(trx, entity, id, "draft")
   }
 
   /** Fills empty slugs from their source field and returns the names of the fields it filled. */

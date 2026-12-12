@@ -80,6 +80,31 @@ describeEachDb("store", (open) => {
     })
   })
 
+  test("a deleted target doesn't block other edits", async () => {
+    const { store } = await setUp(open)
+    const ann = await store.create("authors", { name: "Ann" })
+    const red = await store.create("tags", { name: "red" })
+    const quote = { type: "quote", id: "q", text: "Nice", by: ann.id }
+    const page = await store.create("pages", { body: [{ type: "hero", id: "h", heading: "Old" }, quote] })
+    const post = await store.create("posts", { title: "Hi", author: ann.id, tags: [red.id] })
+    await store.delete("authors", ann.id)
+    await store.delete("tags", red.id)
+    const updated = await store.update("pages", page.id, { body: [{ type: "hero", id: "h", heading: "New" }, quote] })
+    expect(updated.body).toMatchObject([{ heading: "New" }, { by: { id: ann.id } }])
+    const same = await store.update("posts", post.id, { title: "Yo", author: post.author, tags: post.tags })
+    expect(same).toMatchObject({ title: "Yo", author: { id: ann.id }, tags: [{ id: red.id }] })
+  })
+
+  test("a deleted target can't be added to another entry", async () => {
+    const { store } = await setUp(open)
+    const ann = await store.create("authors", { name: "Ann" })
+    await store.create("posts", { title: "Hi", author: ann.id })
+    const other = await store.create("posts", { title: "Other" })
+    await store.delete("authors", ann.id)
+    const update = store.update("posts", other.id, { author: ann.id })
+    expect(await failure(update)).toEqual({ code: "invalid", paths: ["author"] })
+  })
+
   test("generates slugs", async () => {
     const { store } = await setUp(open)
     const slugFor = async (data: object) => (await store.create("posts", data)).slug

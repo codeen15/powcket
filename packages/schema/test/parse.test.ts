@@ -56,6 +56,12 @@ test.each(cases)("rejects %s", (_name, mutate, path) => {
   expect(issuesOf(schema).map((issue) => issue.path)).toContain(path)
 })
 
+test.each(["xmin", "xmax", "cmin", "cmax", "ctid", "tableoid"])("reserves %s, which Postgres uses itself", (name) => {
+  const schema: any = structuredClone(base)
+  schema.collections.posts.fields[name] = { id: "f_sys", type: "text" }
+  expect(issuesOf(schema).map((i) => i.path)).toEqual([`${posts}.fields.${name}`])
+})
+
 test("a singleton can't be the target of a relation", () => {
   const schema: any = structuredClone(base)
   schema.singletons = { site: { id: "s_site", fields: {} } }

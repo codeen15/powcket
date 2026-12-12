@@ -58,7 +58,9 @@ const schemaShape = z.strictObject({
 // Short enough that "<entity>__<field>" fits Postgres's 63-byte limit on names.
 const NAME = /^[a-z][a-zA-Z0-9]{0,29}$/
 const RESERVED_ENTITIES = new Set(["then", "constructor"])
-const RESERVED_FIELDS = new Set(["id", "stage", "version", "createdAt", "updatedAt", "publishedAt", "constructor"])
+const POSTGRES_COLUMNS = ["xmin", "xmax", "cmin", "cmax", "ctid", "tableoid"]
+const SYSTEM_FIELDS = ["id", "stage", "version", "createdAt", "updatedAt", "publishedAt"]
+const RESERVED_FIELDS = new Set([...SYSTEM_FIELDS, ...POSTGRES_COLUMNS, "constructor"])
 
 /** Checks a schema and indexes it for the server. Throws a SchemaError listing every problem. */
 export function parseSchema(input: unknown): ParsedSchema {

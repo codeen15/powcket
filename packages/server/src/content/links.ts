@@ -55,14 +55,11 @@ export async function saveLinks(
   }
 }
 
-/** Reports every reference, including those inside blocks, whose target doesn't exist. */
-export async function findMissingTargets(
-  db: Kysely<any>,
-  schema: ParsedSchema,
-  entity: ParsedEntity,
-  data: Record<string, unknown>,
-): Promise<Issue[]> {
-  const refs: { to: string; id: string; path: string }[] = []
+type Reference = { to: string; id: string; path: string }
+
+/** Lists every reference in an entry's values, including those inside blocks. */
+function referencesIn(schema: ParsedSchema, entity: ParsedEntity, data: Record<string, unknown>): Reference[] {
+  const refs: Reference[] = []
   const collect = (field: ParsedField, value: unknown, path: string) => {
     if (field.type !== "relation" || value === null || value === undefined) return
     if (field.many) (value as string[]).forEach((id, n) => refs.push({ to: field.to, id, path: `${path}.${n}` }))
@@ -73,10 +70,29 @@ export async function findMissingTargets(
     if (field.type !== "blocks") collect(field, value, name)
     else
       for (const [n, item] of (value as StoredBlock[]).entries())
-        for (const inner of schema.blocksById.get(item.b)!.fields.values())
+        for (const inner of schema.blocksById.get(item.b)?.fields.values() ?? [])
           collect(inner, item.f[inner.id], `${name}.${n}.${inner.name}`)
   }
+  return refs
+}
 
+/** Identifies the targets an entry already points to, for `findMissingTargets`. */
+export function knownTargets(schema: ParsedSchema, entity: ParsedEntity, data: Record<string, unknown>): Set<string> {
+  return new Set(referencesIn(schema, entity, data).map((ref) => `${ref.to}/${ref.id}`))
+}
+
+/**
+ * Reports references whose target doesn't exist. `known` targets are accepted even if they were deleted
+ * since, so that an old reference doesn't block changes to the rest of the entry.
+ */
+export async function findMissingTargets(
+  db: Kysely<any>,
+  schema: ParsedSchema,
+  entity: ParsedEntity,
+  data: Record<string, unknown>,
+  known: ReadonlySet<string>,
+): Promise<Issue[]> {
+  const refs = referencesIn(schema, entity, data).filter((ref) => !known.has(`${ref.to}/${ref.id}`))
   const found = new Set<string>()
   for (const to of new Set(refs.map((ref) => ref.to))) {
     const ids = [...new Set(refs.filter((ref) => ref.to === to).map((ref) => ref.id))]
