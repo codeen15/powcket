@@ -9,6 +9,7 @@ import { describeError, UsageError } from "./cli/output.ts"
 import { pull } from "./cli/pull.ts"
 import { start } from "./cli/start.ts"
 import { token } from "./cli/token.ts"
+import { types } from "./cli/types.ts"
 import { defaultDatabaseUrl } from "./db/open.ts"
 import { parsePublicUrl } from "./server.ts"
 
@@ -24,6 +25,8 @@ export type Io = {
 export type Settings = {
   schemaPath: string
   databaseUrl: string
+  /** Another powcket server to use instead of a database. */
+  url: string | undefined
   port: number | undefined
   host: string | undefined
   publicUrl: string | undefined
@@ -54,7 +57,8 @@ const COMMANDS: Record<string, Command> = {
   start: { run: start, options: SERVER_OPTIONS },
   check: { run: check },
   apply: { run: apply, options: { "allow-destructive": { type: "boolean" } } },
-  pull: { run: pull, options: { prefer: { type: "string" } } },
+  pull: { run: pull, options: { prefer: { type: "string" }, url: { type: "string" } } },
+  types: { run: types, options: { url: { type: "string" } } },
   token: { run: token, options: { scope: { type: "string" } }, positionals: 2 },
   invite: { run: invite, options: { role: { type: "string" } } },
 }
@@ -67,6 +71,7 @@ Commands
   powcket check   Show what applying the schema file would do, without changing anything
   powcket apply   Apply the schema file to the database
   powcket pull    Add schema edits made in production to the schema file
+  powcket types   Write the schema of a running server to a file, for a website in another repo
   powcket token   Manage API tokens: create <name>, list, or remove <id>
   powcket invite  Make a code that creates an account
 
@@ -83,6 +88,8 @@ Options
                             behind a proxy that sets it (or POWCKET_TRUST_PROXY=1)
   --allow-destructive       apply: delete content the schema has no place for
   --prefer <live|local>     pull: which side wins where both changed the same thing
+  --url <address>           pull, types: a running server to use instead of a database. Needs a
+                            token in POWCKET_TOKEN, with the scope drafts (pull) or read (types)
   --scope <name>            token create: read for published content, drafts to include
                             drafts, or write to change content (default: read)
   --role <owner|editor>     invite: what the account can do (default: editor)
@@ -136,6 +143,7 @@ function readSettings(args: string[], { options = {}, positionals = 0 }: Command
     throw new UsageError('--scope must be "read", "drafts" or "write".')
   if (role !== undefined && role !== "owner" && role !== "editor")
     throw new UsageError('--role must be "owner" or "editor".')
+  if (values.url !== undefined && database !== undefined) throw new UsageError("Use either --url or --database.")
   // Only commands that run a server look at its environment variables.
   const isServer = "host" in options
   const fromEnv = (name: string) => (isServer ? process.env[name] : undefined)
@@ -143,6 +151,7 @@ function readSettings(args: string[], { options = {}, positionals = 0 }: Command
   return {
     schemaPath: (schema as string | undefined) || "powcket.schema.ts",
     databaseUrl: (database as string | undefined) || defaultDatabaseUrl(),
+    url: values.url === undefined ? undefined : readServerUrl(values.url as string),
     port: port === undefined ? undefined : Number(port),
     host: (values.host as string | undefined) || fromEnv("POWCKET_HOST") || undefined,
     publicUrl: publicUrl === undefined ? undefined : readPublicUrl(publicUrl),
@@ -161,4 +170,11 @@ function readPublicUrl(text: string): string {
   } catch {
     throw new UsageError("--public-url must look like https://cms.example.com, without a path.")
   }
+}
+
+function readServerUrl(text: string): string {
+  const url = URL.canParse(text) ? new URL(text) : undefined
+  if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password || url.search || url.hash)
+    throw new UsageError("--url must look like https://cms.example.com.")
+  return url.href.replace(/\/+$/, "")
 }

@@ -1,6 +1,8 @@
 import { execFile } from "node:child_process"
 import { existsSync } from "node:fs"
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { createServer, type RequestListener } from "node:http"
+import type { AddressInfo } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { SchemaDef } from "@powcket/schema"
@@ -370,6 +372,121 @@ test("unknown scopes, roles and subcommands exit 2", async () => {
   }
 })
 
+test("pulling by address gives the same file as pulling from the database", async () => {
+  await cli("apply")
+  await liveEdit(withLive)
+  await writeSchema(withLocal)
+  const before = await readFile(schemaPath, "utf8")
+  expect((await cli("pull")).code).toBe(0)
+  const expected = await readFile(schemaPath, "utf8")
+  expect(expected).not.toBe(before)
+
+  const { url } = await startCli() // the pulled file includes the live edit, so it starts
+  vi.stubEnv("POWCKET_TOKEN", `${await tokenFor(database, "drafts")}\n`)
+  vi.stubEnv("DATABASE_URL", join(folder, "other.db")) // ignored
+  await writeFile(schemaPath, before)
+  const pulled = await raw("pull", "--schema", schemaPath, "--url", `${url}/`)
+  expect(pulled).toMatchObject({ code: 0, output: expect.stringContaining('Add field "live" to "posts"') })
+  expect(await readFile(schemaPath, "utf8")).toBe(expected)
+  expect((await raw("pull", "--schema", schemaPath, "--url", url)).output).toContain("Nothing to pull")
+})
+
+test("types writes a file that loads, and updates it later", async () => {
+  await writeSchema({ ...withLive, pulledRevision: "r_abcd1234" })
+  const { url } = await startCli()
+  vi.stubEnv("POWCKET_TOKEN", await tokenFor(database, "read"))
+  const path = join(folder, "cms.ts")
+  const types = () => raw("types", "--schema", path, "--url", url)
+  expect(await types()).toMatchObject({ code: 0, output: expect.stringContaining(path) })
+  const text = await readFile(path, "utf8")
+  expect(text.split("\n")[0]).toBe("// Written by `powcket types`. Changes here are overwritten.")
+  expect((await loadSchemaFile(path)).schema).toEqual(withLive) // without the marker, which is only for pulling
+  await writeFile(path, text.replace("title", "older").replaceAll("\n", "\r\n"))
+  expect((await types()).code).toBe(0)
+  expect(await readFile(path, "utf8")).toBe(text)
+})
+
+test("types leaves a file it didn't write alone", async () => {
+  const { url } = await startCli()
+  vi.stubEnv("POWCKET_TOKEN", await tokenFor(database, "read"))
+  const before = await readFile(schemaPath, "utf8")
+  const { code, output } = await raw("types", "--schema", schemaPath, "--url", url)
+  expect(code).toBe(1)
+  expect(output).toContain(`${schemaPath} wasn't written by \`powcket types\``)
+  expect(await readFile(schemaPath, "utf8")).toBe(before)
+})
+
+/** A web server that isn't powcket. */
+async function serveFake(answer: RequestListener): Promise<string> {
+  const server = createServer(answer)
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+  running.push({
+    stop: () => new Promise((resolve) => (server.close(() => resolve(0)), server.closeAllConnections())),
+  })
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+}
+
+test("each problem with the address or token gives one clear message", async () => {
+  const { url } = await startCli()
+  const read = await tokenFor(database, "read")
+  const path = join(folder, "cms.ts")
+  const expectProblem = async (command: "pull" | "types", address: string, token: string, message: RegExp) => {
+    vi.stubEnv("POWCKET_TOKEN", token)
+    const { code, output } = await raw(command, "--schema", command === "pull" ? schemaPath : path, "--url", address)
+    expect([command, address, code, output]).toEqual([command, address, 1, expect.stringMatching(message)])
+    if (token) expect(output).not.toContain(token)
+    expect(output).not.toMatch(/^ +at |bug/m)
+  }
+  const before = await readFile(schemaPath, "utf8")
+  await expectProblem("pull", url, "", /POWCKET_TOKEN.*"drafts"/s)
+  await expectProblem("types", url, "", /POWCKET_TOKEN.*"read"/s)
+  for (const command of ["pull", "types"] as const) {
+    await expectProblem(command, url, "powcket_wrong", /didn't accept the token/)
+    await expectProblem(command, url, "two\nlines", /POWCKET_TOKEN/)
+    await expectProblem(command, "http://127.0.0.1:1", read, /Can't reach http:\/\/127\.0\.0\.1:1/)
+    for (const [status, body] of [[200, "<h1>Hello</h1>"], [200, "null"], [200, '{"data":5}'], [404, "no"], [401, "no"], [502, "{}"]] as const) {
+      const other = await serveFake((_request, response) => response.writeHead(status).end(body))
+      await expectProblem(command, other, read, /wasn't from powcket|isn't valid/)
+    }
+    const received: unknown[] = []
+    const target = await serveFake((request, response) => (received.push(request.headers), response.end("{}")))
+    const moved = await serveFake((_request, response) => response.writeHead(307, { location: `${target}/api/schema` }).end())
+    await expectProblem(command, moved, read, new RegExp(`redirects to ${target}`))
+    expect(received).toEqual([])
+  }
+  await expectProblem("pull", url, read, /scope "drafts"/)
+  expect(await readFile(schemaPath, "utf8")).toBe(before)
+  expect(existsSync(path)).toBe(false)
+  vi.stubEnv("POWCKET_TOKEN", read)
+  expect((await raw("types", "--schema", path, "--url", url)).code).toBe(0) // a read token is enough for this
+})
+
+test("an answer that isn't a valid schema is never written", async () => {
+  vi.stubEnv("POWCKET_TOKEN", "powcket_x")
+  const path = join(folder, "cms.ts")
+  const before = await readFile(schemaPath, "utf8")
+  const schemas = [
+    {},
+    { collections: { 'x"]; process.exit()//': { id: "c_xx", fields: {} } } },
+    { collections: {}, extra: 1 },
+    { ...base, pulledRevision: "r_x*/" },
+  ]
+  for (const schema of schemas) {
+    const revision = { id: "r_abcd1234", seq: 1, source: "live", schema, createdAt: "" }
+    const url = await serveFake((request, response) =>
+      response.end(JSON.stringify({ data: request.url === "/api/schema" ? schema : [revision] })),
+    )
+    for (const args of [["types", "--schema", path], ["pull", "--schema", schemaPath]])
+      expect(await raw(...args, "--url", url)).toMatchObject({ code: 1, output: expect.stringMatching(/isn't valid/) })
+  }
+  for (const revision of [{ id: "r_*/", source: "live", schema: base }, { id: "r_abcd1234", source: "other", schema: base }, null]) {
+    const url = await serveFake((_request, response) => response.end(JSON.stringify({ data: [revision] })))
+    expect(await raw("pull", "--schema", schemaPath, "--url", url)).toMatchObject({ code: 1 })
+  }
+  expect(existsSync(path)).toBe(false)
+  expect(await readFile(schemaPath, "utf8")).toBe(before)
+})
+
 test("help, version and mistakes", async () => {
   for (const args of [[], ["--help"], ["check", "--help"], ["help"]])
     expect(await raw(...args)).toMatchObject({ code: 0, output: expect.stringContaining("powcket check") })
@@ -384,6 +501,11 @@ test("help, version and mistakes", async () => {
     ["start", "--public-url", "cms.example.com"],
     ["start", "--public-url", "https://example.com/cms"],
     ["check", "--host", "0.0.0.0"],
+    ["types"],
+    ["types", "--url", "cms.example.com"],
+    ["types", "--url", "https://ann:secret@cms.example.com"],
+    ["pull", "--url", "ftp://cms.example.com"],
+    ["pull", "--url", "https://cms.example.com", "--database", "data.db"],
     ["pull", "--prefer", "mine"],
     ["apply", "--schema"],
   ]) {
