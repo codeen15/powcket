@@ -5,11 +5,11 @@ import { join } from "node:path"
 import { SchemaError } from "@powcket/schema/validate"
 import { afterEach, expect, test, vi } from "vitest"
 import { createApp } from "../src/api/app.ts"
-import { createStore, type Store } from "../src/content/store.ts"
+import type { Store } from "../src/content/store.ts"
 import { openDatabase, type Db } from "../src/db/open.ts"
-import { MigrationError, startServer } from "../src/index.ts"
-import { blog, blogSchema } from "./fixtures.ts"
-import { createTables } from "./databases.ts"
+import { MigrationError, startServer, type RunningServer } from "../src/index.ts"
+import { openContentApp } from "./access.ts"
+import { blogSchema } from "./fixtures.ts"
 
 const cleanUps: (() => Promise<unknown>)[] = []
 afterEach(async () => {
@@ -19,16 +19,21 @@ afterEach(async () => {
 async function setUp(wrap: (store: Store) => Store = (store) => store) {
   const db: Db = openDatabase(":memory:")
   cleanUps.push(() => db.close())
-  await createTables(db, blog)
-  const store = createStore(db, blog)
-  const app = createApp(wrap(store), blog)
+  const { store, tokens, options } = await openContentApp(db, blogSchema)
+  const app = createApp({ ...options, store: wrap(store) })
   const call = async (method: string, path: string, body?: unknown, type: string | null = "application/json") => {
-    const headers: Record<string, string> = type ? { "content-type": type } : {}
+    const headers: Record<string, string> = { authorization: `Bearer ${tokens.write}` }
+    if (type) headers["content-type"] = type
     const text = body === undefined || typeof body === "string" ? body : JSON.stringify(body)
     const response = await app.request(`/api/${path}`, { method, headers, body: text })
     return { status: response.status, body: (await response.json()) as any }
   }
   return { call, store }
+}
+/** Headers for a server that was just started. */
+async function writeHeaders({ auth }: RunningServer) {
+  const { secret } = await auth.createToken({ name: "test", scope: "write" })
+  return { "content-type": "application/json", authorization: `Bearer ${secret}` }
 }
 const q = (query: unknown) => `q=${encodeURIComponent(JSON.stringify(query))}`
 
@@ -144,14 +149,14 @@ test("startServer serves over a real port, keeps its data, and stops", async () 
   const options = { schema: blogSchema, databaseUrl: join(folder, "data.db"), port: 0 }
   const first = await startServer(options)
   expect(first.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/)
-  const headers = { "content-type": "application/json" }
+  const headers = await writeHeaders(first)
   const created = await fetch(`${first.url}/api/content/posts`, { method: "POST", headers, body: '{"title":"Hi"}' })
   expect(created.status).toBe(201)
   await first.close()
   await expect(fetch(`${first.url}/api/health`)).rejects.toThrow()
 
   const second = await startServer(options)
-  const found = await fetch(`${second.url}/api/content/posts/count?${q({ stage: "draft" })}`)
+  const found = await fetch(`${second.url}/api/content/posts/count?${q({ stage: "draft" })}`, { headers })
   expect(await found.json()).toEqual({ data: 1 })
   await second.close()
 })
@@ -162,12 +167,12 @@ test("startServer applies a changed schema to existing content", async () => {
   const options = { databaseUrl: join(folder, "data.db"), port: 0 }
   const field = { id: "f_name", type: "text" } as const
   const first = await startServer({ ...options, schema: { collections: { cats: { id: "c_cats", fields: { name: field } } } } })
-  const headers = { "content-type": "application/json" }
+  const headers = await writeHeaders(first)
   await fetch(`${first.url}/api/content/cats`, { method: "POST", headers, body: '{"name":"Tom"}' })
   await first.close()
 
   const second = await startServer({ ...options, schema: { collections: { pets: { id: "c_cats", fields: { called: field } } } } })
-  const found = await fetch(`${second.url}/api/content/pets?${q({ stage: "draft" })}`)
+  const found = await fetch(`${second.url}/api/content/pets?${q({ stage: "draft" })}`, { headers })
   expect(((await found.json()) as any).data).toMatchObject([{ called: "Tom" }])
   await second.close()
   const losing = startServer({ ...options, schema: { collections: {} } })
@@ -179,7 +184,7 @@ test("reload serves the new schema, and keeps the old one when it fails", async 
   const cats = { id: "c_cats", fields: { name } }
   const server = await startServer({ schema: { collections: { cats } }, databaseUrl: ":memory:", port: 0 })
   cleanUps.push(() => server.close())
-  const headers = { "content-type": "application/json" }
+  const headers = await writeHeaders(server)
   const create = async (collection: string, data: object) => {
     const body = JSON.stringify(data)
     return (await fetch(`${server.url}/api/content/${collection}`, { method: "POST", headers, body })).status

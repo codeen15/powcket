@@ -1,0 +1,82 @@
+import type { SchemaDef } from "@powcket/schema"
+import { parseSchema } from "@powcket/schema/validate"
+import type { Hono } from "hono"
+import { createApp, type AppOptions } from "../src/api/app.ts"
+import { createAuth, type Auth } from "../src/auth/auth.ts"
+import { createLimiter } from "../src/auth/limiter.ts"
+import type { Role, Scope } from "../src/auth/permissions.ts"
+import { createAuthTables } from "../src/auth/tables.ts"
+import { createStore, type Store } from "../src/content/store.ts"
+import { openDatabase, type Db } from "../src/db/open.ts"
+import { applySchema } from "../src/migrate/apply.ts"
+
+export const PASSWORD = "correct horse"
+
+export type ContentApp = { app: Hono; auth: Auth; store: Store; tokens: Record<Scope, string>; options: AppOptions }
+export type TestApp = ContentApp & { cookies: Record<Role, string> }
+
+/** The API on an empty database, with a token for every scope. `options` can be changed to make another app. */
+export async function openContentApp(db: Db, def: SchemaDef): Promise<ContentApp> {
+  await applySchema(db, def, { source: "file" })
+  await createAuthTables(db)
+  const schema = parseSchema(def)
+  const store = createStore(db, schema)
+  const auth = createAuth(db)
+  const options: AppOptions = { db, store, def, schema, auth, limiter: createLimiter() }
+  const token = async (scope: Scope) => (await auth.createToken({ name: scope, scope })).secret
+  const tokens = { read: await token("read"), drafts: await token("drafts"), write: await token("write") }
+  return { app: createApp(options), auth, store, tokens, options }
+}
+
+/** Adds accounts for owner@example.com and editor@example.com, who are both logged in. */
+export async function openApp(db: Db, def: SchemaDef): Promise<TestApp> {
+  const opened = await openContentApp(db, def)
+  const { auth } = opened
+  const join = async (code: string, role: Role) => {
+    const { session } = await auth.join({ code, email: `${role}@example.com`, name: role, password: PASSWORD })
+    return `powcket_session=${session}`
+  }
+  const owner = await join((await auth.createSetupCode())!, "owner")
+  const editor = await join((await auth.createInvite("editor")).code, "editor")
+  return { ...opened, cookies: { owner, editor } }
+}
+
+export type Call = {
+  body?: unknown
+  token?: string | undefined
+  cookie?: string | undefined
+  /** Cookies come with the server's own origin unless another one is given. Null leaves it out. */
+  origin?: string | null
+  headers?: Record<string, string>
+  /** The address the connection comes from. */
+  from?: string
+}
+
+/** Sends a request straight to an app. */
+export async function send(app: Hono, method: string, path: string, call: Call = {}) {
+  const { body, token, cookie, from, origin = cookie ? "http://localhost" : null } = call
+  const headers: Record<string, string> = { "content-type": "application/json", ...call.headers }
+  if (token !== undefined) headers.authorization = `Bearer ${token}`
+  if (cookie !== undefined) headers.cookie = cookie
+  if (origin !== null) headers.origin = origin
+  const init: RequestInit = { method, headers }
+  if (body !== undefined) init.body = JSON.stringify(body)
+  const env = from === undefined ? {} : { incoming: { socket: { remoteAddress: from } } }
+  const response = await app.request(`http://localhost/api/${path}`, init, env)
+  const text = await response.text()
+  const answer: any = text === "" ? undefined : JSON.parse(text)
+  return { status: response.status, headers: response.headers, text, body: answer }
+}
+
+/** The cookie to send back after an answer that sets one. */
+export const cookieFrom = (headers: Headers): string => headers.get("set-cookie")!.split(";")[0]!
+
+/** Makes a token the way `powcket token` does, next to a server that is already running. */
+export async function tokenFor(databaseUrl: string, scope: Scope = "write"): Promise<string> {
+  const db = openDatabase(databaseUrl)
+  try {
+    return (await createAuth(db).createToken({ name: "test", scope })).secret
+  } finally {
+    await db.close()
+  }
+}

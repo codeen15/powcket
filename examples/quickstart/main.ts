@@ -2,8 +2,8 @@ import { createClient } from "@powcket/sdk"
 import { startServer } from "powcket"
 import { schema, type Schema } from "./powcket.schema.ts"
 
-export async function run({ url }: { url: string }) {
-  const cms = createClient<Schema>({ url })
+export async function run({ url, token }: { url: string; token: string }) {
+  const cms = createClient<Schema>({ url, token })
 
   // New entries are drafts. They only show up on the site once published.
   const ann = await cms.authors.create({ name: "Ann" })
@@ -38,6 +38,11 @@ export async function run({ url }: { url: string }) {
 
 if (import.meta.main) {
   const server = await startServer({ schema, databaseUrl: process.env.DATABASE_URL || ":memory:", port: 0 })
-  console.log(await run(server))
-  await server.close()
+  const { token, secret } = await server.auth.createToken({ name: "quickstart", scope: "write" })
+  try {
+    console.log(await run({ url: server.url, token: secret }))
+  } finally {
+    await server.auth.removeToken(token.id)
+    await server.close()
+  }
 }

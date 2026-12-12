@@ -12,6 +12,7 @@ import { openDatabase, type Db } from "../src/db/open.ts"
 import { applySchema } from "../src/migrate/apply.ts"
 import { loadSchemaFile } from "../src/schema-file/file.ts"
 import { replaceSchema, STARTER_FILE } from "../src/schema-file/write.ts"
+import { tokenFor } from "./access.ts"
 import { dump } from "./databases.ts"
 
 const base: SchemaDef = {
@@ -182,7 +183,8 @@ test("start applies the schema and serves until stopped", async () => {
   const args = ["start", "--schema", schemaPath, "--database", database, "--port", "0"]
   const exit = runCli(args, { out, error: out, signal: stop.signal })
   const url = await started
-  expect((await fetch(`${url}/api/content/posts`)).status).toBe(200)
+  const headers = { authorization: `Bearer ${await tokenFor(database, "read")}` }
+  expect((await fetch(`${url}/api/content/posts`, { headers })).status).toBe(200)
 
   const busy = await cli("start", "--port", new URL(url).port)
   expect(busy).toMatchObject({ code: 1, output: expect.stringMatching(/Port \d+ is already in use/) })

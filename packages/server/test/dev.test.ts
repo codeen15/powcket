@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest"
 import { runCli } from "../src/cli.ts"
 import { loadSchemaFile } from "../src/schema-file/file.ts"
 import { replaceSchema, STARTER_FILE } from "../src/schema-file/write.ts"
+import { tokenFor } from "./access.ts"
 
 vi.setConfig({ testTimeout: 20_000 })
 
@@ -18,6 +19,7 @@ const source = (schema: SchemaDef) => replaceSchema(STARTER_FILE, schema)
 
 let folder: string
 let schemaPath: string
+let token: string
 const running: { stop(): Promise<number> }[] = []
 beforeEach(async () => {
   folder = await mkdtemp(join(tmpdir(), "powcket-"))
@@ -69,7 +71,11 @@ function startDev({ interactive = false } = {}) {
     waitFor,
     answer: (yes: boolean) => answer(yes),
     exit,
-    ready: async () => (await waitFor(/http:\/\/127\.0\.0\.1:\d+/)).trim(),
+    ready: async () => {
+      const url = await waitFor(/http:\/\/127\.0\.0\.1:\d+/)
+      token = await tokenFor(join(folder, "data", "data.db"))
+      return url
+    },
     output: () => output,
     stop: () => {
       stop.abort()
@@ -81,7 +87,7 @@ function startDev({ interactive = false } = {}) {
 }
 
 async function call(url: string, method: string, path: string, body?: object) {
-  const headers = { "content-type": "application/json" }
+  const headers = { "content-type": "application/json", authorization: `Bearer ${token}` }
   const response = await fetch(`${url}/api/content/${path}`, { method, headers, ...(body && { body: JSON.stringify(body) }) })
   return { status: response.status, data: ((await response.json()) as any).data }
 }

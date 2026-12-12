@@ -3,6 +3,9 @@ import type { SchemaDef } from "@powcket/schema"
 import { parseSchema } from "@powcket/schema/validate"
 import { Hono } from "hono"
 import { createApp } from "./api/app.ts"
+import { createAuth, type Auth } from "./auth/auth.ts"
+import { createLimiter } from "./auth/limiter.ts"
+import { createAuthTables } from "./auth/tables.ts"
 import { createStore } from "./content/store.ts"
 import { defaultDatabaseUrl, openDatabase } from "./db/open.ts"
 import { applySchema } from "./migrate/apply.ts"
@@ -23,6 +26,8 @@ export type RunningServer = {
   url: string
   /** What starting the server changed in the database. */
   applied: MigrationPlan
+  /** Accounts, invites and tokens. */
+  auth: Auth
   /** Switches to a changed schema. If that fails, the server keeps using the old one. */
   reload(schema: SchemaDef, options?: { allowDestructive?: boolean }): Promise<MigrationPlan>
   close(): Promise<void>
@@ -36,11 +41,14 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
 
   const db = openDatabase(options.databaseUrl ?? defaultDatabaseUrl())
   try {
+    const auth = createAuth(db)
+    const limiter = createLimiter()
     const appFor = (def: SchemaDef) => {
       const schema = parseSchema(def)
-      return createApp(createStore(db, schema), schema)
+      return createApp({ db, store: createStore(db, schema), def, schema, auth, limiter })
     }
     const applied = await applySchema(db, options.schema, { source: "file", allowDestructive: options.allowDestructive })
+    await createAuthTables(db)
     let current = appFor(options.schema)
     const app = new Hono()
     // Stops a website from reaching this server by pointing its own domain at 127.0.0.1.
@@ -50,7 +58,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       const message = `This server doesn't answer requests for "${hostname}"`
       return c.json({ error: { code: "forbidden", message, issues: [] } }, 403)
     })
-    app.all("*", (c) => current.fetch(c.req.raw))
+    app.all("*", (c) => current.fetch(c.req.raw, c.env))
 
     const server = await listen(app, host, port)
     const address = server.address()
@@ -58,6 +66,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     return {
       url: `http://${host.includes(":") ? `[${host}]` : host}:${actualPort}`,
       applied,
+      auth,
       async reload(schema, { allowDestructive } = {}) {
         const plan = await applySchema(db, schema, { source: "file", allowDestructive })
         current = appFor(schema)

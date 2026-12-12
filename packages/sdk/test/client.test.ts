@@ -1,30 +1,29 @@
 import { readdirSync, readFileSync } from "node:fs"
 import { afterEach, beforeEach, expect, test } from "vitest"
-import { createApp } from "../../server/src/api/app.ts"
-import { createStore } from "../../server/src/content/store.ts"
 import { openDatabase, type Db } from "../../server/src/db/open.ts"
-import { blog, blogSchema } from "../../server/test/fixtures.ts"
+import { openContentApp } from "../../server/test/access.ts"
+import { blogSchema } from "../../server/test/fixtures.ts"
 import { createClient, PowcketError } from "../src/index.ts"
-import { createTables } from "../../server/test/databases.ts"
 
 type Schema = typeof blogSchema
 
 let db: Db
 let requests: Request[]
+let token: string
 let cms: ReturnType<typeof createClient<Schema>>
 let send: typeof fetch
 
 beforeEach(async () => {
   db = openDatabase(":memory:")
-  await createTables(db, blog)
-  const app = createApp(createStore(db, blog), blog)
+  const { app, tokens } = await openContentApp(db, blogSchema)
+  token = tokens.write
   requests = []
   send = async (input, init) => {
     const request = new Request(input, init)
     requests.push(request.clone())
     return app.request(request)
   }
-  cms = createClient<Schema>({ url: "http://cms.test", fetch: send })
+  cms = createClient<Schema>({ url: "http://cms.test", token, fetch: send })
 })
 afterEach(() => db.close())
 
@@ -154,8 +153,9 @@ test("accepts an address with or without a path and trailing slash", async () =>
 
 test("sends the token only when there is one", async () => {
   await cms.posts.find()
-  await createClient<Schema>({ url: "http://cms.test", token: "secret", fetch: send }).posts.find()
-  expect(requests.map((request) => request.headers.get("authorization"))).toEqual([null, "Bearer secret"])
+  const error = await failure(createClient<Schema>({ url: "http://cms.test", fetch: send }).posts.find())
+  expect(error).toMatchObject({ name: "PowcketError", status: 401, code: "unauthorized" })
+  expect(requests.map((request) => request.headers.get("authorization"))).toEqual([`Bearer ${token}`, null])
 })
 
 test("has no runtime dependencies", () => {
