@@ -50,6 +50,7 @@ const blockShape = z.strictObject({
   fields: z.record(z.string(), z.discriminatedUnion("type", simpleFields)),
 })
 const schemaShape = z.strictObject({
+  pulledRevision: z.string().regex(/^r_[a-z0-9]{4,32}$/).optional(),
   collections: z.record(z.string(), entityShape),
   singletons: z.record(z.string(), entityShape).optional(),
   blocks: z.record(z.string(), blockShape).optional(),

@@ -30,6 +30,8 @@ export type BlockDef = {
 }
 
 export type SchemaDef = {
+  /** Set by `powcket pull`: the newest live edit this file includes. Never change it by hand. */
+  pulledRevision?: string
   collections: Readonly<Record<string, EntityDef>>
   singletons?: Readonly<Record<string, EntityDef>>
   blocks?: Readonly<Record<string, BlockDef>>
