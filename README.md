@@ -32,8 +32,12 @@ The file has to contain plain values: powcket reads it without running it. It ma
 | `powcket check` | Shows what applying the schema file would do, without changing anything. Fails if it would be refused, so it fits in CI |
 | `powcket apply` | Applies the schema file |
 | `powcket pull` | Adds schema edits made in production to the schema file |
+| `powcket types` | Writes the schema of a running server to a file, for a website in another repo |
+| `powcket token` | Creates, lists and removes API tokens |
+| `powcket invite` | Makes a code that creates an account |
 
-All of them use `DATABASE_URL`, or a SQLite file in `./powcket-data` if it isn't set. See `powcket --help`.
+Except for `types`, they use `DATABASE_URL`, or a SQLite file in `./powcket-data` if it isn't set. See
+`powcket --help`.
 
 ### What happens to your content
 
@@ -52,7 +56,69 @@ still running on the same database can fail on fields that were renamed or delet
 
 Editing content types in production arrives with the admin. powcket is already prepared for it: if a database has
 edits that your file doesn't include, `start`, `apply` and `check` stop before changing anything. Run
-`powcket pull --database <address>`, commit the file, and deploy again.
+`powcket pull --database <address>`, commit the file, and deploy again. If you can't reach the database, use
+`powcket pull --url <address of the server>` with a `drafts` token in `POWCKET_TOKEN`.
+
+## Accounts and tokens
+
+Everything except `/api/health` and logging in needs an account or a token, including published content.
+
+### The first account
+
+While no one has an account, `powcket dev` and `powcket start` print a setup code. It creates the owner.
+There is no login screen until the admin arrives, so for now you send the code yourself:
+
+```
+curl http://127.0.0.1:4400/api/auth/join -H "Content-Type: application/json" \
+  -d '{"code":"XXXXX-XXXXX-XXXXX-XXXXX","email":"you@example.com","name":"You","password":"at least 10 characters"}'
+```
+
+- **Owners** can do everything, including managing accounts and tokens.
+- **Editors** can only read, change and publish content.
+
+`powcket invite` makes a code for another editor, and `powcket invite --role owner` for another owner. It
+works once, within 7 days, in the same way as the setup code.
+
+**Lost the only owner's password?** Run `powcket invite --role owner` on the server and create a new account
+with another email address. It can then remove the old one. powcket sends no email, so there is no reset link.
+
+### Tokens for websites and scripts
+
+```
+powcket token create website
+```
+
+Give the token to the SDK with `createClient<Schema>({ url, token })`.
+
+| Scope | Can |
+|---|---|
+| `read` (default) | Read published content and the schema |
+| `drafts` | Also read drafts and the schema's history |
+| `write` | Also create, change, delete and publish content |
+
+A token is shown once, and works until you run `powcket token remove <id>`, even if whoever made it leaves.
+Keep tokens on your server. In a browser everyone can read them, so only use a `read` token there, and only
+if all your published content may be public.
+
+If your website is in another repo, `powcket types --url <address>` writes the schema there, so the SDK has
+its types. It needs a `read` token in `POWCKET_TOKEN`.
+
+## Hosting
+
+powcket only listens to your own computer unless you change that. To let others reach it, put it behind a
+proxy that handles HTTPS, such as Caddy or nginx:
+
+```
+powcket start --host 0.0.0.0 --public-url https://cms.example.com --trust-proxy
+```
+
+- `--host` is only needed if the proxy runs on another computer or in another container.
+- `--public-url` is the address people use. powcket needs a domain of its own, not a path on another one.
+- `--trust-proxy` tells visitors apart by the address your proxy adds to `X-Forwarded-For`. Without it, all
+  visitors look like one, and someone guessing passwords can block everyone from logging in for 15 minutes.
+  Only use it if powcket can't be reached without the proxy.
+
+These can also be set as `POWCKET_HOST`, `POWCKET_PUBLIC_URL` and `POWCKET_TRUST_PROXY=1`.
 
 ## Development
 
@@ -66,8 +132,6 @@ pnpm --filter quickstart dev        # run the server on the example's schema fil
 ```
 
 Tests run on SQLite and on an in-process Postgres. Set `TEST_DATABASE_URL` to also use a real Postgres server.
-
-The server has no authentication yet, so it only accepts connections from your own computer.
 
 ## License
 

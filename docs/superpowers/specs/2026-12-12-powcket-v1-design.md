@@ -105,7 +105,7 @@ collections: {
 - **Dev:** clicks write the file, then the diff is applied to the database.
 - **Production:** locked by default. On boot, the server applies the file's diff.
 - **Unlocked:** an owner unlocks editing in the admin. Edits apply immediately and are recorded as `live`.
-- **`powcket pull`** replays live edits onto the local file and records which live revision it includes, as `pulledRevision` in the file. It reads the database directly until milestone 3 adds pulling by server address. If both sides changed the same field, it stops and shows both versions.
+- **`powcket pull`** replays live edits onto the local file and records which live revision it includes, as `pulledRevision` in the file. It reads the database, or a running server with `--url` and a token with the `drafts` scope. If both sides changed the same field, it stops and shows both versions.
 - **Deploy guard:** if the newest live edit in the database isn't the file's `pulledRevision`, the server exits before changing anything and says to run `powcket pull`. `powcket check` does the same test in CI.
 - **Destructive changes** need confirmation in dev and `powcket apply --allow-destructive` in production. A change only counts as destructive if it affects stored content (see the table below).
 - **Blocked changes** can't be confirmed, because the content has to be fixed first: making a field unique while values repeat or exceed 500 characters.
@@ -178,7 +178,22 @@ Screens: login, entry list, entry editor with side-by-side preview, media librar
 - First run prints a one-time setup code in the terminal, so a stranger can't claim a new instance.
 - Passwords use scrypt. Sessions are HttpOnly cookies with origin checks, and login is rate limited.
 - **Owner:** everything. **Editor:** content and media only.
-- API tokens are stored hashed, with three scopes: read published, read drafts, write.
+- API tokens are stored hashed, with three scopes: read published, read drafts, write. Each includes the ones before it.
+- **Published content needs a token too.** Only `/api/health` and the login routes are open.
+- **Setup codes and invites are the same thing:** a code that creates one account. A setup code makes an owner and only works while there are no users. Invites last 7 days.
+- `powcket token` and `powcket invite` work on the database directly. `powcket invite --role owner` is the way back in after losing the only owner's password, since powcket sends no email. Anyone who can write to the database can therefore become an owner.
+- Tokens outlive the user who created them, so removing a colleague doesn't take the website down. They never manage users or other tokens.
+- Content can be read from any website's browser code, but only with a token, never with a cookie.
+- Login and joining allow 10 tries per visitor and email, and 100 per visitor, in 15 minutes. Counts are kept in memory, per process.
+
+| Permission | Routes | `read` | `drafts` | `write` | Editor | Owner |
+|---|---|---|---|---|---|---|
+| `read` | Published reads, the current schema | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `drafts` | Draft reads, the schema's history | | ✓ | ✓ | ✓ | ✓ |
+| `write` | Create, update, delete, publish, unpublish | | | ✓ | ✓ | ✓ |
+| `account` | Your own name and password | | | | ✓ | ✓ |
+| `manage` | Users, invites, tokens | | | | | ✓ |
+
 - Uploads have a size limit. SVG and HTML files are served as downloads.
 - Team invites are copyable links, so no email setup is needed.
 - Webhooks are signed, stored, and retried with backoff.

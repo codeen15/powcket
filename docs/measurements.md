@@ -23,6 +23,18 @@ The same method and computer, now with migrations, revisions and the deploy guar
 
 Both are about 5 MB higher than before. Node 24 also starts slower, but still within the proposed budget.
 
+## 2026-12-13, milestone 3
+
+The same method and computer, now with accounts and tokens.
+
+| Node | From process start to ready | Memory (RSS) after 3 idle seconds | Highest during 10 logins at once | 3 seconds later |
+|---|---|---|---|---|
+| 24.24.0 | 560 to 652 ms | 85 to 90 MB | 162 to 167 MB | 91 to 96 MB |
+| 26.13.1 | 543 to 578 ms | 96 to 97 MB | 171 to 172 MB | 103 MB |
+
+Nothing grew when idle. Each password takes 16 MB to check and Node checks four at a time, so more logins at
+once take longer instead of more memory. Ten took about 0.7 seconds. The process that was measured also sent the requests.
+
 ## Proposed budgets
 
 Not agreed yet. They leave room for the admin, which adds static files but little memory.
