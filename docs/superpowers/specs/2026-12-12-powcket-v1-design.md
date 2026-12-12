@@ -70,8 +70,9 @@ export const schema = defineSchema({
 export type Schema = typeof schema
 ```
 - Stable ids let a rename keep its data. Missing ids are filled in by `powcket dev`.
-- It must stay a plain literal. The admin rewrites the whole file, so comments are not kept.
-- The admin checks the file's hash before writing, so it never overwrites an edit made by hand in the meantime.
+- It must stay a plain literal. powcket reads it without running it, so checking a file never executes code. Anything but plain values is an error that names the line.
+- Only the object inside `defineSchema({ ... })` is ever rewritten. Comments in it are lost, and everything outside it is kept.
+- powcket compares the file's text before writing, so it never overwrites an edit made by hand in the meantime.
 - Field types: text, rich text, number, boolean, date, select, media, relation (one or many), JSON, slug, blocks.
 
 ### Blocks
@@ -104,10 +105,24 @@ collections: {
 - **Dev:** clicks write the file, then the diff is applied to the database.
 - **Production:** locked by default. On boot, the server applies the file's diff.
 - **Unlocked:** an owner unlocks editing in the admin. Edits apply immediately and are recorded as `live`.
-- **`powcket pull`** replays live edits onto the local file and records which live revision it includes. If both sides changed the same field, it stops and shows both versions.
-- **Deploy guard:** if the database has live edits the file doesn't include, the server exits before changing anything and says to run `powcket pull`. `powcket check` does the same test in CI.
-- **Destructive changes** (dropping a field, unsafe type changes) need confirmation in dev and `powcket apply --allow-destructive` in production.
-- Migrations run in a transaction. Postgres also takes an advisory lock so two instances can't migrate at once.
+- **`powcket pull`** replays live edits onto the local file and records which live revision it includes, as `pulledRevision` in the file. It reads the database directly until milestone 3 adds pulling by server address. If both sides changed the same field, it stops and shows both versions.
+- **Deploy guard:** if the newest live edit in the database isn't the file's `pulledRevision`, the server exits before changing anything and says to run `powcket pull`. `powcket check` does the same test in CI.
+- **Destructive changes** need confirmation in dev and `powcket apply --allow-destructive` in production. A change only counts as destructive if it affects stored content (see the table below).
+- **Blocked changes** can't be confirmed, because the content has to be fixed first: making a field unique while values repeat or exceed 500 characters.
+- **Turning `required` on** only warns. Published entries without a value return `null` until they are filled in and republished.
+- Migrations run in one transaction, behind a lock on both databases, so two instances can't migrate at once.
+- A table that powcket has no record of creating is never taken over. This includes databases from milestone 1, which had no revisions.
+
+| Change | Kept | Lost |
+|---|---|---|
+| Drop a collection, singleton or field | | Its entries or values |
+| Drop a block type or block field | | Block items or values using it |
+| Block removed from `allow` | | Items of that type in that field |
+| `slug`, `select` or `date` to `text`; `richtext` to `json` | Everything | |
+| `text` or `select` to `slug`; `text` or `slug` to `select`; removing a select option | Values valid under the new field | The rest |
+| Relation from one to many | Everything | |
+| Relation from many to one | The first link | Other links |
+| Relation pointing to another collection, or any other type change | | All values |
 
 ### Content storage
 - Each collection gets a real table with real columns. Many-relations use join tables with a position.

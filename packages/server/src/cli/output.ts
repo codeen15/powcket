@@ -1,5 +1,5 @@
 import { describeChange, SchemaError } from "@powcket/schema/validate"
-import { describeLoss, MigrationError } from "../migrate/apply.ts"
+import { countEntries, describeLoss, MigrationError } from "../migrate/apply.ts"
 import type { MigrationPlan } from "../migrate/plan.ts"
 import { loadSchemaFile, type SchemaFile } from "../schema-file/file.ts"
 import { SchemaFileError } from "../schema-file/read.ts"
@@ -7,12 +7,15 @@ import { SchemaFileError } from "../schema-file/read.ts"
 /** An expected problem. Its message is all there is to say. */
 export class CliError extends Error {}
 
-export function formatPlan({ changes, losses, blocked, warnings }: MigrationPlan): string {
+/** Lists what a plan does, or did if it has been `applied`. */
+export function formatPlan({ changes, losses, blocked, warnings }: MigrationPlan, applied = false): string {
   const section = (title: string, lines: string[]) =>
     lines.length > 0 ? [`${title}\n${lines.map((line) => `  ${line}`).join("\n")}`] : []
   return [
     ...(changes.length > 0 ? section("Changes", changes.map(describeChange)) : ["No changes to the database."]),
-    ...section("Content that would be deleted", losses.map(describeLoss)),
+    ...(applied
+      ? section("Deleted content", losses.map((loss) => `${loss.path} ${countEntries(loss.entries)}`))
+      : section("Content that would be deleted", losses.map(describeLoss))),
     ...section("Content that has to be fixed first", blocked.map(describeLoss)),
     ...section("Warnings", warnings),
   ].join("\n\n")

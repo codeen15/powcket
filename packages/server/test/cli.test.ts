@@ -99,7 +99,10 @@ test("apply refuses to delete content, then does it with --allow-destructive", a
   expect(refused.output).toContain("Nothing was changed")
   expect(refused.output).toContain("--allow-destructive")
   expect(await withDb(dump)).toEqual(before)
-  expect((await cli("apply", "--allow-destructive")).code).toBe(0)
+  const done = await cli("apply", "--allow-destructive")
+  expect(done.code).toBe(0)
+  expect(done.output).toContain("Deleted content\n  collections.posts.fields.title (1 entry)")
+  expect(done.output).not.toMatch(/would|will be/)
   expect((await cli("check")).output).toContain("No changes")
 })
 

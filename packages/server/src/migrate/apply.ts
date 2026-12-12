@@ -60,7 +60,11 @@ export async function applySchema(db: Db, next: SchemaDef, options: ApplyOptions
 
 /** Describes one affected place, such as `collections.posts.fields.title: will be deleted (3 entries)`. */
 export function describeLoss({ path, message, entries }: Loss): string {
-  return `${path}: ${message} (${entries} ${entries === 1 ? "entry" : "entries"})`
+  return `${path}: ${message} ${countEntries(entries)}`
+}
+
+export function countEntries(entries: number): string {
+  return `(${entries} ${entries === 1 ? "entry" : "entries"})`
 }
 
 async function inspect(

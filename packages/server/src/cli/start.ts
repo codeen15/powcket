@@ -15,7 +15,7 @@ export async function start({ schemaPath, databaseUrl, port }: Settings, io: Io)
     io.error(describeRefusal(error, schemaPath))
     return 1
   }
-  if (server.applied.changes.length > 0) io.out(`${formatPlan(server.applied)}\n`)
+  if (server.applied.changes.length > 0) io.out(`${formatPlan(server.applied, true)}\n`)
   io.out(`powcket is running at ${server.url}`)
   await stopped(io.signal)
   await server.close()

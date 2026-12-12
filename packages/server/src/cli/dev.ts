@@ -29,7 +29,7 @@ export async function dev({ schemaPath, databaseUrl, port }: Settings, io: Io): 
     io.signal,
   )
   if (!server) return 1
-  if (server.applied.changes.length > 0) io.out(`${formatPlan(server.applied)}\n`)
+  if (server.applied.changes.length > 0) io.out(`${formatPlan(server.applied, true)}\n`)
   io.out(`powcket is running at ${server.url}
   Database  ${isPostgres(databaseUrl) ? "PostgreSQL" : `SQLite, ${databaseUrl}`}
   Schema    ${schemaPath}
@@ -55,7 +55,7 @@ Save the schema file to change the database. Press Ctrl+C to stop.`)
         io,
         AbortSignal.any([signal, io.signal]),
       )
-      if (plan) io.out(formatPlan(plan))
+      if (plan) io.out(formatPlan(plan, true))
       else if (!signal.aborted && !io.signal.aborted) io.out("The server still uses the previous schema.")
     } catch (error) {
       io.error(`${describeError(error)}\nThe server still uses the previous schema.`)

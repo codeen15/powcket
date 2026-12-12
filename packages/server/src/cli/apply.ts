@@ -8,7 +8,7 @@ export async function apply({ schemaPath, databaseUrl, allowDestructive }: Setti
   return withDatabase(forWriting(databaseUrl), async (db) => {
     try {
       const plan = await applySchema(db, schema, { source: "file", allowDestructive })
-      io.out(formatPlan(plan))
+      io.out(formatPlan(plan, true))
       io.out("\nThe database is up to date.")
       return 0
     } catch (error) {
