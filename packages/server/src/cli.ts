@@ -155,7 +155,7 @@ function readSettings(args: string[], { options = {}, positionals = 0 }: Command
     port: port === undefined ? undefined : Number(port),
     host: (values.host as string | undefined) || fromEnv("POWCKET_HOST") || undefined,
     publicUrl: publicUrl === undefined ? undefined : readPublicUrl(publicUrl),
-    trustProxy: values["trust-proxy"] === true || fromEnv("POWCKET_TRUST_PROXY") === "1",
+    trustProxy: values["trust-proxy"] === true || readSwitch("POWCKET_TRUST_PROXY", fromEnv("POWCKET_TRUST_PROXY")),
     prefer,
     allowDestructive: allowDestructive === true,
     scope,
@@ -170,6 +170,12 @@ function readPublicUrl(text: string): string {
   } catch {
     throw new UsageError("--public-url must look like https://cms.example.com, without a path.")
   }
+}
+
+function readSwitch(name: string, value: string | undefined): boolean {
+  if (value === "1" || value === "true") return true
+  if (!value || value === "0" || value === "false") return false
+  throw new UsageError(`${name} must be 1 or 0.`)
 }
 
 function readServerUrl(text: string): string {

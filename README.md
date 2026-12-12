@@ -65,7 +65,7 @@ Everything except `/api/health` and logging in needs an account or a token, incl
 
 ### The first account
 
-While no one has an account, `powcket dev` and `powcket start` print a setup code. It creates the owner.
+While there is no owner, `powcket dev` and `powcket start` print a setup code. It creates the first one.
 There is no login screen until the admin arrives, so for now you send the code yourself:
 
 ```
@@ -80,7 +80,19 @@ curl http://127.0.0.1:4400/api/auth/join -H "Content-Type: application/json" \
 works once, within 7 days, in the same way as the setup code.
 
 **Lost the only owner's password?** Run `powcket invite --role owner` on the server and create a new account
-with another email address. It can then remove the old one. powcket sends no email, so there is no reset link.
+with another email address. powcket sends no email, so there is no reset link. Then remove the old account:
+
+```
+URL=http://127.0.0.1:4400   # or your --public-url
+curl $URL/api/auth/login -c cookies.txt -H "Content-Type: application/json" \
+  -d '{"email":"new@example.com","password":"..."}'
+curl $URL/api/users -b cookies.txt
+curl -X DELETE $URL/api/users/<id of the old account> -b cookies.txt \
+  -H "Content-Type: application/json" -H "Origin: $URL"
+```
+
+Removing someone ends their sessions and the invites they made, but not API tokens they may have copied.
+Check `powcket token list` too.
 
 ### Tokens for websites and scripts
 
@@ -109,14 +121,16 @@ powcket only listens to your own computer unless you change that. To let others 
 proxy that handles HTTPS, such as Caddy or nginx:
 
 ```
-powcket start --host 0.0.0.0 --public-url https://cms.example.com --trust-proxy
+powcket start --public-url https://cms.example.com --trust-proxy
 ```
 
-- `--host` is only needed if the proxy runs on another computer or in another container.
 - `--public-url` is the address people use. powcket needs a domain of its own, not a path on another one.
 - `--trust-proxy` tells visitors apart by the address your proxy adds to `X-Forwarded-For`. Without it, all
   visitors look like one, and someone guessing passwords can block everyone from logging in for 15 minutes.
-  Only use it if powcket can't be reached without the proxy.
+  Caddy adds that address by itself. nginx needs
+  `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`, or visitors can make one up.
+- `--host 0.0.0.0` is only needed if the proxy runs on another computer or in another container. Make sure
+  that only the proxy can reach powcket's port, because anyone else could make up their address too.
 
 These can also be set as `POWCKET_HOST`, `POWCKET_PUBLIC_URL` and `POWCKET_TRUST_PROXY=1`.
 

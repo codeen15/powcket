@@ -78,6 +78,33 @@ describeEachDb("auth", (open) => {
     expect((await failure(auth.removeInvite(removed.invite.id))).code).toBe("not_found")
   })
 
+  test("an editor who joins first doesn't use up the setup code", async () => {
+    const { auth, account } = await setUp(open)
+    const setup = (await auth.createSetupCode())!
+    await auth.join(account((await auth.createInvite("editor")).code, "ed"))
+    expect(await auth.needsSetup()).toBe(true)
+    const later = (await auth.createSetupCode())!
+    expect((await auth.join(account(setup, "ann"))).user.role).toBe("owner")
+    expect(await auth.needsSetup()).toBe(false)
+    expect((await failure(auth.join(account(later, "eve")))).code).toBe("forbidden")
+  })
+
+  test("invites end when the owner who made them is removed or becomes an editor", async () => {
+    const { auth, account, owner } = await setUp(open)
+    const [ann, bob, cat] = [(await owner("ann")).user, (await owner("bob")).user, (await owner("cat")).user]
+    const fromAnn = await auth.createInvite("owner", ann.id)
+    const fromBob = await auth.createInvite("owner", bob.id)
+    const fromCat = await auth.createInvite("editor", cat.id)
+    const fromTerminal = await auth.createInvite("editor")
+    await auth.removeUser(ann.id)
+    await auth.setRole(bob.id, "editor")
+    for (const { code } of [fromAnn, fromBob])
+      expect((await failure(auth.join(account(code, "eve")))).code).toBe("forbidden")
+    for (const id of [ann.id, bob.id]) expect((await failure(auth.createInvite("owner", id))).code).toBe("forbidden")
+    const left = (await auth.listInvites()).map((invite) => invite.id).sort()
+    expect(left).toEqual([fromCat.invite.id, fromTerminal.invite.id].sort())
+  })
+
   test("an expired, used or made-up code gives the same error", async () => {
     const { auth, clock, account, owner } = await setUp(open)
     await owner()

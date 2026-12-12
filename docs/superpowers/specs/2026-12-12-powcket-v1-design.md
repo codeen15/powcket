@@ -180,7 +180,7 @@ Screens: login, entry list, entry editor with side-by-side preview, media librar
 - **Owner:** everything. **Editor:** content and media only.
 - API tokens are stored hashed, with three scopes: read published, read drafts, write. Each includes the ones before it.
 - **Published content needs a token too.** Only `/api/health` and the login routes are open.
-- **Setup codes and invites are the same thing:** a code that creates one account. A setup code makes an owner and only works while there are no users. Invites last 7 days.
+- **Setup codes and invites are the same thing:** a code that creates one account. A setup code makes an owner and only works while there is no owner. Invites last 7 days, and end when the owner who made them is removed or becomes an editor.
 - `powcket token` and `powcket invite` work on the database directly. `powcket invite --role owner` is the way back in after losing the only owner's password, since powcket sends no email. Anyone who can write to the database can therefore become an owner.
 - Tokens outlive the user who created them, so removing a colleague doesn't take the website down. They never manage users or other tokens.
 - Content can be read from any website's browser code, but only with a token, never with a cookie.

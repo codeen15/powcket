@@ -38,7 +38,8 @@ export async function createAuthTables(db: Db): Promise<void> {
       .addColumn("codeHash", "text", (column) => column.notNull().unique())
       .addColumn("role", "text", (column) => column.notNull())
       .addColumn("createdAt", "text", (column) => column.notNull())
-      .addColumn("expiresAt", "text") // null for setup codes, which work until someone has an account
+      .addColumn("expiresAt", "text") // null for setup codes, which work until there is an owner
+      .addColumn("createdBy", "text") // null when made in the terminal
       .execute()
     await trx.schema
       .createTable(TOKENS)

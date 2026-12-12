@@ -17,16 +17,25 @@ export async function start({ schemaPath, databaseUrl, port, host, publicUrl, tr
   }
   if (server.applied.changes.length > 0) io.out(`${formatPlan(server.applied, true)}\n`)
   io.out(`powcket is running at ${publicUrl ?? server.url}`)
-  describeAccess(server, publicUrl, io)
+  describeAccess(server, { publicUrl, trustProxy }, io)
   await stopped(io.signal)
   await server.close()
   return 0
 }
 
 /** Says how to get in, and warns if others could listen in. */
-export function describeAccess({ url, setupCode }: RunningServer, publicUrl: string | undefined, io: Io): void {
+export function describeAccess(
+  { url, setupCode }: RunningServer,
+  { publicUrl, trustProxy }: Pick<Settings, "publicUrl" | "trustProxy">,
+  io: Io,
+): void {
   if (setupCode !== null)
-    io.out(`\nNo one has an account yet. Use this code to create the owner:\n  ${setupCode}`)
+    io.out(`\nThis server has no owner yet. Use this code to create one:\n  ${setupCode}`)
+  // powcket doesn't handle HTTPS itself, so there has to be a proxy.
+  if (publicUrl?.startsWith("https:") && !trustProxy)
+    io.error(
+      "\nAll visitors seem to come from your proxy, so one visitor can block logging in for everyone. If the proxy sets X-Forwarded-For, add --trust-proxy.",
+    )
   const isLocal = /^(127\.[\d.]+|\[::1\]|localhost)$/.test(new URL(url).hostname)
   if (!isLocal && !publicUrl?.startsWith("https:"))
     io.error(

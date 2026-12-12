@@ -90,7 +90,9 @@ export function addAuthRoutes(route: AddRoute, { auth, limiter, publicUrl, trust
   })
 
   route("GET", "/api/invites", "manage", async (c) => c.json({ data: await auth.listInvites() }))
-  route("POST", "/api/invites", "manage", async (c) => c.json({ data: await auth.createInvite(await roleIn(c)) }, 201))
+  route("POST", "/api/invites", "manage", async (c) =>
+    c.json({ data: await auth.createInvite(await roleIn(c), c.get("access").id) }, 201),
+  )
   route("DELETE", "/api/invites/:id", "manage", async (c) => {
     await auth.removeInvite(idOf(c, "invite"))
     return c.json({ data: null })

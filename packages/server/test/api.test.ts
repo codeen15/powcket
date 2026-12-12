@@ -2,6 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises"
 import { request } from "node:http"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { DatabaseSync } from "node:sqlite"
 import { SchemaError } from "@powcket/schema/validate"
 import { afterEach, expect, test, vi } from "vitest"
 import { createApp } from "../src/api/app.ts"
@@ -268,6 +269,27 @@ test("a database from milestone 2 keeps its content and gets a setup code", asyn
   const headers = await writeHeaders(server)
   const found = await fetch(`${server.url}/api/content/posts?${q({ stage: "draft" })}`, { headers })
   expect(((await found.json()) as any).data).toEqual([post])
+})
+
+test("reads keep working while another process holds the database's write lock", async () => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => {})
+  const folder = await mkdtemp(join(tmpdir(), "powcket-"))
+  cleanUps.push(() => rm(folder, { recursive: true }))
+  const databaseUrl = join(folder, "data.db")
+  const server = await startServer({ schema: blogSchema, databaseUrl, port: 0 })
+  cleanUps.push(() => server.close())
+  const headers = await writeHeaders(server) // never used, so using it wants to write down when that was
+  const other = new DatabaseSync(databaseUrl)
+  other.exec("begin immediate")
+  const read = async () => (await fetch(`${server.url}/api/content/posts`, { headers })).status
+  expect(await read()).toBe(200)
+  const start = performance.now()
+  expect(await read()).toBe(200)
+  expect(performance.now() - start).toBeLessThan(1000) // doesn't wait for the lock every time
+  other.exec("rollback")
+  other.close()
+  expect(log).toHaveBeenCalledOnce()
+  log.mockRestore()
 })
 
 test("rejects a public url that isn't one", async () => {

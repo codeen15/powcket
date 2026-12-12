@@ -7,7 +7,8 @@ import type { Access, Role, Scope } from "./permissions.ts"
 import { hashPassword, hashSecret, newCode, newSessionId, newToken, normalizeCode, verifyPassword } from "./secrets.ts"
 import { INVITES, SESSIONS, TOKENS, USERS } from "./tables.ts"
 
-const HOUR = 60 * 60 * 1000
+const MINUTE = 60 * 1000
+const HOUR = 60 * MINUTE
 const DAY = 24 * HOUR
 export const SESSION_DAYS = 30
 const INVITE_DAYS = 7
@@ -32,9 +33,9 @@ export type AccountChange = { name?: string; password?: string; currentPassword?
  * Codes, session ids and tokens are only returned when they are created.
  */
 export interface Auth {
-  /** True until someone has an account. */
+  /** True until there is an owner. */
   needsSetup(): Promise<boolean>
-  /** Makes a code that creates the first owner. Null once someone has an account. */
+  /** Makes a code that creates the first owner. Null once there is one. */
   createSetupCode(): Promise<string | null>
   /** Creates an account with a setup code or an invite. */
   join(input: NewAccount): Promise<{ user: User; session: string }>
@@ -45,9 +46,12 @@ export interface Auth {
   /** Changing the password ends the user's other sessions. */
   updateAccount(userId: string, session: string, change: AccountChange): Promise<User>
   listUsers(): Promise<User[]>
+  /** Someone who stops being an owner also loses the invites they made, so they can't use one to come back. */
   setRole(userId: string, role: Role): Promise<User>
+  /** Ends the user's sessions and the invites they made. */
   removeUser(userId: string): Promise<void>
-  createInvite(role: Role): Promise<{ invite: Invite; code: string }>
+  /** `createdBy` is the id of the owner who makes it, if that isn't done in the terminal. */
+  createInvite(role: Role, createdBy?: string): Promise<{ invite: Invite; code: string }>
   /** Invites that can still be used. */
   listInvites(): Promise<Invite[]>
   removeInvite(id: string): Promise<void>
@@ -69,8 +73,20 @@ export function createAuth(db: Db, options: { now?: () => Date } = {}): Auth {
       return work(trx)
     })
 
-  const hasUsers = async (trx: Kysely<any>) =>
-    (await trx.selectFrom(USERS).select("id").limit(1).executeTakeFirst()) !== undefined
+  let pausedUntil = 0
+  /** Runs an update that can be missed. Reading has to keep working while the database can't be written to. */
+  async function tryUpdate(work: () => Promise<unknown>): Promise<void> {
+    if (now().getTime() < pausedUntil) return
+    try {
+      await work()
+    } catch (error) {
+      pausedUntil = now().getTime() + MINUTE // waiting for a locked database on every request would stop the server
+      console.error("Couldn't save when a session or token was last used:", (error as Error).message)
+    }
+  }
+
+  const hasOwner = async (trx: Kysely<any>) =>
+    (await trx.selectFrom(USERS).select("id").where("role", "=", "owner").limit(1).executeTakeFirst()) !== undefined
 
   async function findUser(trx: Kysely<any>, id: string): Promise<User> {
     const row = await trx.selectFrom(USERS).selectAll().where("id", "=", id).executeTakeFirst()
@@ -100,11 +116,11 @@ export function createAuth(db: Db, options: { now?: () => Date } = {}): Auth {
   }
 
   return {
-    needsSetup: async () => !(await hasUsers(kysely)),
+    needsSetup: async () => !(await hasOwner(kysely)),
 
     createSetupCode: () =>
       locked(async (trx) => {
-        if (await hasUsers(trx)) return null
+        if (await hasOwner(trx)) return null
         const code = newCode()
         await trx
           .insertInto(INVITES)
@@ -124,7 +140,7 @@ export function createAuth(db: Db, options: { now?: () => Date } = {}): Auth {
       return locked(async (trx) => {
         const invite = await trx.selectFrom(INVITES).selectAll().where("codeHash", "=", hashCode(code)).executeTakeFirst()
         const isUsable =
-          invite && (invite.expiresAt === null ? !(await hasUsers(trx)) : invite.expiresAt > now().toISOString())
+          invite && (invite.expiresAt === null ? !(await hasOwner(trx)) : invite.expiresAt > now().toISOString())
         if (!isUsable) throw new ApiError("forbidden", "This code doesn't exist, has expired or was already used")
         if (await trx.selectFrom(USERS).select("id").where("email", "=", email).executeTakeFirst()) {
           const message = "already has an account"
@@ -132,10 +148,8 @@ export function createAuth(db: Db, options: { now?: () => Date } = {}): Auth {
         }
         const user: User = { id: crypto.randomUUID(), email, name, role: invite.role, createdAt: now().toISOString() }
         await trx.insertInto(USERS).values({ ...user, passwordHash }).execute()
-        await trx
-          .deleteFrom(INVITES)
-          .where((eb) => eb.or([eb("id", "=", invite.id), eb("expiresAt", "is", null)]))
-          .execute()
+        await trx.deleteFrom(INVITES).where("id", "=", invite.id).execute()
+        if (user.role === "owner") await trx.deleteFrom(INVITES).where("expiresAt", "is", null).execute()
         return { user, session: await startSession(trx, user.id) }
       })
     },
@@ -167,11 +181,13 @@ export function createAuth(db: Db, options: { now?: () => Date } = {}): Auth {
         .executeTakeFirst()
       if (!row || row.expiresAt <= now().toISOString()) return null
       if (row.expiresAt < inFuture((SESSION_DAYS - 1) * DAY))
-        await kysely
-          .updateTable(SESSIONS)
-          .set({ expiresAt: inFuture(SESSION_DAYS * DAY) })
-          .where("sessionHash", "=", sessionHash)
-          .execute()
+        await tryUpdate(() =>
+          kysely
+            .updateTable(SESSIONS)
+            .set({ expiresAt: inFuture(SESSION_DAYS * DAY) })
+            .where("sessionHash", "=", sessionHash)
+            .execute(),
+        )
       return toUser(row)
     },
 
@@ -221,7 +237,10 @@ export function createAuth(db: Db, options: { now?: () => Date } = {}): Auth {
       const { role } = check<{ role: Role }>({ role: input }, { role: readRole })
       return locked(async (trx) => {
         const user = await findUser(trx, userId)
-        if (role !== "owner") await keepAnOwner(trx, user)
+        if (role !== "owner") {
+          await keepAnOwner(trx, user)
+          await trx.deleteFrom(INVITES).where("createdBy", "=", userId).execute()
+        }
         await trx.updateTable(USERS).set({ role }).where("id", "=", userId).execute()
         return { ...user, role }
       })
@@ -231,17 +250,23 @@ export function createAuth(db: Db, options: { now?: () => Date } = {}): Auth {
       locked(async (trx) => {
         await keepAnOwner(trx, await findUser(trx, userId))
         await trx.deleteFrom(SESSIONS).where("userId", "=", userId).execute()
+        await trx.deleteFrom(INVITES).where("createdBy", "=", userId).execute()
         await trx.deleteFrom(USERS).where("id", "=", userId).execute()
       }),
 
-    async createInvite(input) {
+    async createInvite(input, createdBy) {
       const { role } = check<{ role: Role }>({ role: input }, { role: readRole })
       const code = newCode()
       const createdAt = now().toISOString()
       const invite: Invite = { id: crypto.randomUUID(), role, createdAt, expiresAt: inFuture(INVITE_DAYS * DAY) }
-      await kysely.deleteFrom(INVITES).where("expiresAt", "<=", createdAt).execute()
-      await kysely.insertInto(INVITES).values({ ...invite, codeHash: hashCode(code) }).execute()
-      return { invite, code }
+      return locked(async (trx) => {
+        // Someone may have removed them since their request was allowed.
+        if (createdBy !== undefined && (await findUser(trx, createdBy).catch(() => null))?.role !== "owner")
+          throw new ApiError("forbidden", "Only owners can invite people")
+        await trx.deleteFrom(INVITES).where("expiresAt", "<=", createdAt).execute()
+        await trx.insertInto(INVITES).values({ ...invite, codeHash: hashCode(code), createdBy: createdBy ?? null }).execute()
+        return { invite, code }
+      })
     },
 
     async listInvites() {
@@ -283,7 +308,9 @@ export function createAuth(db: Db, options: { now?: () => Date } = {}): Auth {
       const row = await kysely.selectFrom(TOKENS).selectAll().where("tokenHash", "=", hashSecret(secret)).executeTakeFirst()
       if (!row) return null
       if (row.lastUsedAt === null || row.lastUsedAt <= inFuture(-HOUR))
-        await kysely.updateTable(TOKENS).set({ lastUsedAt: now().toISOString() }).where("id", "=", row.id).execute()
+        await tryUpdate(() =>
+          kysely.updateTable(TOKENS).set({ lastUsedAt: now().toISOString() }).where("id", "=", row.id).execute(),
+        )
       return { kind: "token", id: row.id, scope: row.scope }
     },
   }

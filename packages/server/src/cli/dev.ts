@@ -35,7 +35,7 @@ export async function dev({ schemaPath, databaseUrl, port, host, publicUrl, trus
   Schema    ${schemaPath}
 
 Save the schema file to change the database. Press Ctrl+C to stop.`)
-  describeAccess(server, publicUrl, io)
+  describeAccess(server, { publicUrl, trustProxy }, io)
 
   let question = new AbortController()
   let queue = Promise.resolve()

@@ -31,7 +31,7 @@ export type RunningServer = {
   applied: MigrationPlan
   /** Accounts, invites and tokens. */
   auth: Auth
-  /** Creates the first owner. Null once someone has an account. */
+  /** Creates the first owner. Null once there is one. */
   setupCode: string | null
   /** Switches to a changed schema. If that fails, the server keeps using the old one. */
   reload(schema: SchemaDef, options?: { allowDestructive?: boolean }): Promise<MigrationPlan>

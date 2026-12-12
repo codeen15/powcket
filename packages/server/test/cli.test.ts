@@ -221,9 +221,9 @@ test("start applies the schema and serves until stopped", async () => {
   await expect(fetch(`${url}/api/health`)).rejects.toThrow()
 })
 
-const SETUP = /No one has an account yet\. Use this code to create the owner:\n  ((?:\w{5}-){3}\w{5})\n/
+const SETUP = /This server has no owner yet\. Use this code to create one:\n  ((?:\w{5}-){3}\w{5})\n/
 
-test("start prints a setup code until someone has an account", async () => {
+test("start prints a setup code until there is an owner", async () => {
   const first = await startCli()
   const code = SETUP.exec(first.output())![1]
   await first.stop()
@@ -234,7 +234,7 @@ test("start prints a setup code until someone has an account", async () => {
   const init = { method: "POST", headers: { "content-type": "application/json" }, body }
   expect((await fetch(`${second.url}/api/auth/join`, init)).status).toBe(201)
   await second.stop()
-  expect((await startCli()).output()).not.toMatch(/code|account/)
+  expect((await startCli()).output()).not.toMatch(/code|owner/)
 })
 
 test("warns when listening beyond this computer without https", async () => {
@@ -248,6 +248,9 @@ test("warns when listening beyond this computer without https", async () => {
   expect(await outputOf("--host", "0.0.0.0", "--public-url", "http://cms.example.com")).toContain(warning)
   const safe = await outputOf("--host", "0.0.0.0", "--public-url", "https://cms.example.com/", "--trust-proxy")
   expect(safe).not.toContain(warning)
+  expect(safe).not.toContain("--trust-proxy")
+  const shared = await outputOf("--public-url", "https://cms.example.com")
+  expect(shared).toMatch(/one visitor can block logging in for everyone.*--trust-proxy/)
   expect(safe).toContain("running at https://cms.example.com\n")
   for (const args of [[], ["--host", "localhost"]]) expect(await outputOf(...args)).not.toContain(warning)
 })
@@ -277,8 +280,12 @@ test("with --trust-proxy or POWCKET_TRUST_PROXY=1 visitors behind a proxy are co
   }
   expect(await refusals((await startCli()).url)).toBe(1)
   expect(await refusals((await startCli("--trust-proxy")).url)).toBe(0)
-  vi.stubEnv("POWCKET_TRUST_PROXY", "1")
-  expect(await refusals((await startCli()).url)).toBe(0)
+  for (const value of ["1", "true"]) {
+    vi.stubEnv("POWCKET_TRUST_PROXY", value)
+    expect(await refusals((await startCli()).url)).toBe(0)
+  }
+  vi.stubEnv("POWCKET_TRUST_PROXY", "yes please")
+  expect(await cli("start")).toMatchObject({ code: 2, output: expect.stringContaining("POWCKET_TRUST_PROXY") })
 })
 
 test("a token made on the command line works over HTTP until it is removed", async () => {

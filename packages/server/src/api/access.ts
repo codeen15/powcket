@@ -72,7 +72,7 @@ export function checkOrigin(publicUrl: string | undefined): MiddlewareHandler<En
     if (!isRead && c.req.header("authorization") === undefined) {
       const origin = c.req.header("origin")
       const isOwn = origin === undefined ? getCookie(c, SESSION_COOKIE) === undefined : isOwnOrigin(origin, c, publicUrl)
-      if (!isOwn) throw new ApiError("forbidden", "This request came from another website")
+      if (!isOwn) throw new ApiError("forbidden", "This request came from another website, or has no Origin header with the address of this server")
     }
     await next()
   }

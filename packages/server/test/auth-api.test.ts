@@ -109,6 +109,16 @@ test("a removed user, and an owner who became an editor, lose access on the next
   expect((await send(app, "DELETE", `users/${editor}`, { cookie: cookies.editor })).status).toBe(409)
 })
 
+test("a removed owner can't come back with an invite they made", async () => {
+  const { app, auth, cookies } = await openApp(emptyDb(), blogSchema)
+  const { code } = (await send(app, "POST", "invites", { cookie: cookies.owner, body: { role: "owner" } })).body.data
+  const users = await auth.listUsers()
+  await auth.setRole(users.find((user) => user.role === "editor")!.id, "owner")
+  await auth.removeUser(users.find((user) => user.role === "owner")!.id)
+  const body = { code, email: "back@example.com", name: "Back", password: PASSWORD }
+  expect((await send(app, "POST", "auth/join", { body })).status).toBe(403)
+})
+
 test("cookie requests from another origin or without one are refused, and reading still works", async () => {
   const { app, cookies, tokens, store } = await openApp(emptyDb(), blogSchema)
   const cookie = cookies.owner
