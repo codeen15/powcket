@@ -1,3 +1,5 @@
 export { createApp } from "./api/app.ts"
 export { openDatabase } from "./db/open.ts"
+export { applySchema, checkSchema, MigrationError, type ApplyOptions } from "./migrate/apply.ts"
+export type { Loss, MigrationPlan } from "./migrate/plan.ts"
 export { startServer, type RunningServer, type ServerOptions } from "./server.ts"

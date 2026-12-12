@@ -1,8 +1,10 @@
 import { PGlite } from "@electric-sql/pglite"
-import { Kysely, PGliteDialect, type LogConfig } from "kysely"
+import { Kysely, PGliteDialect, sql, type LogConfig } from "kysely"
 import pg from "pg"
+import type { ParsedSchema } from "@powcket/schema/validate"
 import { afterAll, afterEach, describe } from "vitest"
 import { openDatabase, type Db } from "../src/db/open.ts"
+import { createEntity } from "../src/db/tables.ts"
 
 export type OpenDb = (options?: { log?: LogConfig }) => Promise<Db>
 
@@ -44,18 +46,45 @@ export function describeEachDb(name: string, fn: (open: OpenDb) => void): void {
   const url = process.env.TEST_DATABASE_URL
   if (!url) return
   run("postgres", async (options) => {
-    const schema = `test_${crypto.randomUUID().replaceAll("-", "")}`
-    const admin = new pg.Client(url)
-    await admin.connect()
-    await admin.query(`create schema ${schema}`)
-    const scoped = new URL(url)
-    scoped.searchParams.set("options", `-c search_path=${schema}`)
-    const db = openDatabase(scoped.href, options)
+    const { url: scoped, drop } = await createPostgresSchema(url)
+    const db = openDatabase(scoped, options)
     const close = async () => {
       await db.close()
-      await admin.query(`drop schema ${schema} cascade`)
-      await admin.end()
+      await drop()
     }
     return { ...db, close }
+  })
+}
+
+/** Makes an empty place on a Postgres server, and an address that only uses that place. */
+export async function createPostgresSchema(url: string): Promise<{ url: string; drop(): Promise<void> }> {
+  const schema = `test_${crypto.randomUUID().replaceAll("-", "")}`
+  const admin = new pg.Client(url)
+  await admin.connect()
+  await admin.query(`create schema ${schema}`)
+  const scoped = new URL(url)
+  scoped.searchParams.set("options", `-c search_path=${schema}`)
+  const drop = async () => {
+    await admin.query(`drop schema ${schema} cascade`)
+    await admin.end()
+  }
+  return { url: scoped.href, drop }
+}
+
+/** Every table with its rows, to check that something changed nothing. */
+export async function dump(db: Db) {
+  const list =
+    db.kind === "sqlite"
+      ? sql<{ name: string }>`select name from sqlite_master where type = 'table'`
+      : sql<{ name: string }>`select tablename as name from pg_tables where schemaname = current_schema()`
+  const tables = (await list.execute(db.kysely)).rows.map((table) => table.name).sort()
+  const rows = await Promise.all(tables.map((table) => db.kysely.selectFrom(table).selectAll().execute()))
+  return Object.fromEntries(tables.map((table, n) => [table, JSON.stringify(rows[n])]))
+}
+
+/** Creates a schema's tables directly, for tests that aren't about migrations. */
+export async function createTables(db: Db, schema: ParsedSchema): Promise<void> {
+  await db.kysely.transaction().execute(async (trx) => {
+    for (const entity of schema.entities.values()) await createEntity(trx, db.kind, entity)
   })
 }

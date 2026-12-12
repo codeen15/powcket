@@ -5,8 +5,7 @@ import { run } from "../../../examples/quickstart/main.ts"
 import { schema } from "../../../examples/quickstart/powcket.schema.ts"
 import { createApp } from "../src/api/app.ts"
 import { createStore } from "../src/content/store.ts"
-import { createTables } from "../src/db/tables.ts"
-import { describeEachDb } from "./databases.ts"
+import { createTables, describeEachDb } from "./databases.ts"
 
 describeEachDb("quickstart", (open) => {
   test("creates, publishes and queries posts and a page, and can run again", async () => {

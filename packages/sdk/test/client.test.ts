@@ -3,9 +3,9 @@ import { afterEach, beforeEach, expect, test } from "vitest"
 import { createApp } from "../../server/src/api/app.ts"
 import { createStore } from "../../server/src/content/store.ts"
 import { openDatabase, type Db } from "../../server/src/db/open.ts"
-import { createTables } from "../../server/src/db/tables.ts"
 import { blog, blogSchema } from "../../server/test/fixtures.ts"
 import { createClient, PowcketError } from "../src/index.ts"
+import { createTables } from "../../server/test/databases.ts"
 
 type Schema = typeof blogSchema
 

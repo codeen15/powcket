@@ -1,7 +1,6 @@
 import { expect, test } from "vitest"
 import { createStore, type Store } from "../src/content/store.ts"
-import { createTables } from "../src/db/tables.ts"
-import { describeEachDb, type OpenDb } from "./databases.ts"
+import { createTables, describeEachDb, type OpenDb } from "./databases.ts"
 import { failure } from "./failure.ts"
 import { blog } from "./fixtures.ts"
 

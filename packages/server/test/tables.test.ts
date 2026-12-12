@@ -3,8 +3,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { expect, test } from "vitest"
 import { openDatabase, type Db } from "../src/db/open.ts"
-import { createTables } from "../src/db/tables.ts"
-import { describeEachDb } from "./databases.ts"
+import { createTables, describeEachDb } from "./databases.ts"
 import { blog } from "./fixtures.ts"
 
 const now = "2026-01-01T00:00:00.000Z"
@@ -19,9 +18,8 @@ const row = (id: string, stage: string, values: object = {}) => ({
 const insert = (db: Db, table: string, values: object) => db.kysely.insertInto(table).values(values).execute()
 
 describeEachDb("tables", (open) => {
-  test("creates tables twice without error", async () => {
+  test("creates columns, link tables and singletons", async () => {
     const db = await open()
-    await createTables(db, blog)
     await createTables(db, blog)
     await insert(db, "posts", row("1", "draft", { rating: 1.5 }))
     await insert(db, "posts__tags", { source_id: "1", stage: "draft", target_id: "t", position: 0 })
@@ -78,7 +76,6 @@ test("creates missing parent folders and reopens the file with its data", async 
   await insert(first, "pages", row("1", "draft"))
   await first.close()
   const second = openDatabase(path)
-  await createTables(second, blog)
   expect(await second.kysely.selectFrom("pages").select("id").execute()).toEqual([{ id: "1" }])
   await second.close()
   await rm(folder, { recursive: true })

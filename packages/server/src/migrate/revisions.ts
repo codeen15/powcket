@@ -1,0 +1,54 @@
+import type { SchemaDef } from "@powcket/schema"
+import { sql, type Kysely } from "kysely"
+import type { Db } from "../db/open.ts"
+import { tableExists } from "../db/tables.ts"
+import { randomCharacters } from "../schema-file/write.ts"
+
+// Names in a schema start with a letter, so this can't clash with one.
+const TABLE = "_schema_revisions"
+const POSTGRES_LOCK = 727001
+const STORAGE_VERSION = 1
+
+/** A schema that was applied, from the file or from a live edit in production. */
+export type Revision = { id: string; seq: number; source: "file" | "live"; schema: SchemaDef; createdAt: string }
+
+/** Every applied schema, oldest first. Empty for a new database. */
+export async function listRevisions(db: Kysely<any>, kind: Db["kind"]): Promise<Revision[]> {
+  if (!(await tableExists(db, kind, TABLE))) return []
+  const rows = await db.selectFrom(TABLE).selectAll().orderBy("seq").execute()
+  return rows.map(({ id, seq, source, schema, createdAt }) => ({ id, seq, source, schema: JSON.parse(schema), createdAt }))
+}
+
+export async function addRevision(
+  trx: Kysely<any>,
+  source: Revision["source"],
+  { pulledRevision: _marker, ...schema }: SchemaDef,
+): Promise<void> {
+  await trx.schema
+    .createTable(TABLE)
+    .ifNotExists()
+    .addColumn("id", "text", (column) => column.primaryKey())
+    .addColumn("seq", "integer", (column) => column.notNull().unique())
+    .addColumn("source", "text", (column) => column.notNull())
+    .addColumn("schema", "text", (column) => column.notNull())
+    .addColumn("createdAt", "text", (column) => column.notNull())
+    .execute()
+  const last = await trx.selectFrom(TABLE).select("seq").orderBy("seq", "desc").limit(1).executeTakeFirst()
+  await trx
+    .insertInto(TABLE)
+    .values({
+      id: `r_${randomCharacters(12)}`,
+      seq: (last?.seq ?? 0) + 1,
+      source,
+      schema: JSON.stringify(schema),
+      createdAt: new Date().toISOString(),
+    })
+    .execute()
+}
+
+/** Makes other processes wait until this transaction ends. Must be the first thing it does. */
+export async function lockSchema(trx: Kysely<any>, kind: Db["kind"]): Promise<void> {
+  if (kind === "postgres") await sql`select pg_advisory_xact_lock(${sql.lit(POSTGRES_LOCK)})`.execute(trx)
+  // Any write takes SQLite's only write lock. Reading first could fail instead of waiting.
+  else await sql`pragma user_version = ${sql.lit(STORAGE_VERSION)}`.execute(trx)
+}

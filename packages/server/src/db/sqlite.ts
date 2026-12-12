@@ -12,7 +12,7 @@ export function sqliteDialect(path: string): SqliteDialect {
 function openSqlite(path: string): SqliteDatabase {
   if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true })
   const raw = new DatabaseSync(path)
-  raw.exec("pragma journal_mode = wal; pragma synchronous = normal; pragma busy_timeout = 5000")
+  raw.exec("pragma busy_timeout = 5000; pragma journal_mode = wal; pragma synchronous = normal")
 
   return {
     close: () => raw.close(),

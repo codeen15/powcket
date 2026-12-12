@@ -1,0 +1,214 @@
+import { spawn } from "node:child_process"
+import { mkdtemp, rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import type { SchemaDef } from "@powcket/schema"
+import { parseSchema } from "@powcket/schema/validate"
+import { describe, expect, test } from "vitest"
+import { createStore } from "../src/content/store.ts"
+import { openDatabase, type Db } from "../src/db/open.ts"
+import { applySchema, checkSchema, MigrationError } from "../src/migrate/apply.ts"
+import { listRevisions } from "../src/migrate/revisions.ts"
+import { createTables, createPostgresSchema, describeEachDb, dump } from "./databases.ts"
+import { blogSchema } from "./fixtures.ts"
+
+const base: SchemaDef = {
+  collections: {
+    posts: {
+      id: "c_posts",
+      fields: { title: { id: "f_title", type: "text" }, note: { id: "f_note", type: "text" } },
+    },
+  },
+}
+const edited = (edit: (posts: any, schema: any) => void, from = base): SchemaDef => {
+  const schema: any = structuredClone(from)
+  edit(schema.collections.posts, schema)
+  return schema
+}
+const addField = (name: string, from = base) =>
+  edited((posts) => (posts.fields[name] = { id: `f_${name}`, type: "text" }), from)
+
+const file = (db: Db, schema: SchemaDef, allowDestructive = false) =>
+  applySchema(db, schema, { source: "file", allowDestructive })
+const live = (db: Db, schema: SchemaDef) => applySchema(db, schema, { source: "live" })
+const sources = async (db: Db) => (await listRevisions(db.kysely, db.kind)).map((revision) => revision.source)
+const newest = async (db: Db) => (await listRevisions(db.kysely, db.kind)).at(-1)!
+
+/** The MigrationError a call ends with, after checking that it changed nothing. */
+async function refusal(db: Db, run: () => Promise<unknown>): Promise<MigrationError> {
+  const before = await dump(db)
+  const error = await run().then(
+    () => new Error("expected a refusal"),
+    (reason: unknown) => reason,
+  )
+  if (!(error instanceof MigrationError)) throw error
+  expect(await dump(db)).toEqual(before)
+  return error
+}
+
+describeEachDb("apply", (open) => {
+  test("the first run creates tables and one file revision", async () => {
+    const db = await open()
+    expect(await listRevisions(db.kysely, db.kind)).toEqual([])
+    const plan = await file(db, { ...base, pulledRevision: "r_abcd" })
+    expect(plan.changes).toMatchObject([{ kind: "addOwner", owner: { name: "posts" } }])
+    expect(await listRevisions(db.kysely, db.kind)).toEqual([
+      {
+        id: expect.stringMatching(/^r_[a-z0-9]{12}$/),
+        seq: 1,
+        source: "file",
+        schema: base,
+        createdAt: expect.stringMatching(/Z$/),
+      },
+    ])
+    await createStore(db, parseSchema(base)).create("posts", { title: "Hi" })
+  })
+
+  test("an empty schema can be applied first", async () => {
+    const db = await open()
+    await file(db, { collections: {} })
+    expect(await sources(db)).toEqual(["file"])
+    await file(db, base)
+    expect(await sources(db)).toEqual(["file", "file"])
+  })
+
+  test("applying the same schema again adds nothing", async () => {
+    const db = await open()
+    await file(db, base)
+    const before = await dump(db)
+    expect(await file(db, structuredClone(base))).toEqual({ changes: [], losses: [], blocked: [], warnings: [] })
+    expect(await dump(db)).toEqual(before)
+  })
+
+  test("a change to an icon is recorded without touching tables", async () => {
+    const db = await open()
+    await file(db, base)
+    expect((await file(db, edited((posts) => (posts.icon = "star")))).changes).toEqual([])
+    expect((await newest(db)).schema.collections.posts!.icon).toBe("star")
+  })
+
+  test("losing content needs confirmation, and nothing changes without it", async () => {
+    const db = await open()
+    await file(db, base)
+    await createStore(db, parseSchema(base)).create("posts", { title: "Hi" })
+    const next = edited((posts) => delete posts.fields.title)
+    const error = await refusal(db, () => file(db, next))
+    expect(error).toMatchObject({ reason: "destructive", plan: { losses: [{ entries: 1 }] } })
+    expect(error.message).toContain("collections.posts.fields.title")
+    expect((await checkSchema(db, next)).losses).toEqual(error.plan!.losses)
+    await file(db, next, true)
+    expect((await newest(db)).schema).toEqual(next)
+  })
+
+  test("blocked changes fail even when losing content is allowed", async () => {
+    const db = await open()
+    await file(db, base)
+    const store = createStore(db, parseSchema(base))
+    for (let n = 0; n < 2; n++) await store.create("posts", { title: "same", note: "lost" })
+    const next = edited((posts) => {
+      posts.fields.title.unique = true
+      delete posts.fields.note
+    })
+    const error = await refusal(db, () => file(db, next, true))
+    expect(error).toMatchObject({ reason: "blocked", plan: { blocked: [{ entries: 2 }] } })
+  })
+
+  test("a file without the live edit is stopped before anything changes", async () => {
+    const db = await open()
+    await file(db, base)
+    await live(db, addField("live"))
+    expect(await sources(db)).toEqual(["file", "live"])
+    for (const schema of [base, addField("local"), { ...base, pulledRevision: "r_other" }]) {
+      expect((await refusal(db, () => file(db, schema, true))).reason).toBe("unpulled")
+      expect((await refusal(db, () => checkSchema(db, schema))).reason).toBe("unpulled")
+    }
+  })
+
+  test("a file that pulled the live edit is accepted, but not once there is a newer one", async () => {
+    const db = await open()
+    await file(db, base)
+    const withLive = addField("live")
+    await live(db, withLive)
+    const pulledRevision = (await newest(db)).id
+    const next = { ...addField("local", withLive), pulledRevision }
+    expect((await checkSchema(db, next)).changes).toHaveLength(1)
+    await file(db, next)
+    await live(db, addField("later", next))
+    expect((await refusal(db, () => file(db, next))).reason).toBe("unpulled")
+  })
+
+  test("an old branch is still stopped after someone else pulled and deployed", async () => {
+    const db = await open()
+    await file(db, base)
+    const withLive = addField("live")
+    await live(db, withLive)
+    await file(db, { ...addField("mine", withLive), pulledRevision: (await newest(db)).id })
+    expect((await refusal(db, () => file(db, addField("old")))).reason).toBe("unpulled")
+  })
+
+  test("a file identical to the live schema is accepted without a pull", async () => {
+    const db = await open()
+    await file(db, base)
+    await live(db, addField("live"))
+    expect((await file(db, addField("live"))).changes).toEqual([])
+    expect(await sources(db)).toEqual(["file", "live"])
+  })
+
+  test("a table powcket didn't create is never taken over", async () => {
+    const db = await open()
+    await createTables(db, parseSchema(base)) // what milestone 1 left behind: tables without revisions
+    for (const run of [() => file(db, base, true), () => checkSchema(db, base)]) {
+      const error = await refusal(db, run)
+      expect(error.reason).toBe("unsupported")
+      expect(error.message).toContain('"posts"')
+    }
+    await file(db, { collections: {} })
+    const renamed: SchemaDef = { collections: { notes: { id: "c_notes", fields: {} } } }
+    await file(db, renamed)
+    const ontoPosts: SchemaDef = { collections: { posts: { id: "c_notes", fields: {} } } }
+    expect((await refusal(db, () => file(db, ontoPosts))).reason).toBe("unsupported")
+  })
+
+  test("a rename that only changes case is not mistaken for someone else's table", async () => {
+    const db = await open()
+    await file(db, base)
+    const { posts } = base.collections
+    expect((await file(db, { collections: { poSts: posts! } })).changes).toHaveLength(1)
+  })
+
+  test("checking an empty database leaves it empty", async () => {
+    const db = await open()
+    expect((await checkSchema(db, base)).changes).toHaveLength(1)
+    expect(await dump(db)).toEqual({})
+  })
+})
+
+describe("several processes starting together", () => {
+  const child = join(import.meta.dirname, "apply-process.ts")
+  const run = (url: string) =>
+    new Promise<string>((resolve) => {
+      const process = spawn("node", [child, url], { stdio: ["ignore", "pipe", "pipe"] })
+      let output = ""
+      process.stdout.on("data", (data) => (output += data))
+      process.stderr.on("data", (data) => (output += data))
+      process.on("close", () => resolve(output.trim()))
+    })
+  async function startTogether(url: string) {
+    expect(await Promise.all(Array.from({ length: 4 }, () => run(url)))).toEqual(Array(4).fill("applied"))
+    const db = openDatabase(url)
+    expect((await listRevisions(db.kysely, db.kind)).map((revision) => revision.schema)).toEqual([blogSchema])
+    await db.close()
+  }
+
+  test("sqlite", { timeout: 30_000 }, async () => {
+    const folder = await mkdtemp(join(tmpdir(), "powcket-"))
+    await startTogether(join(folder, "new", "data.db"))
+    await rm(folder, { recursive: true })
+  })
+
+  test.runIf(process.env.TEST_DATABASE_URL)("postgres", { timeout: 30_000 }, async () => {
+    const { url, drop } = await createPostgresSchema(process.env.TEST_DATABASE_URL!)
+    await startTogether(url)
+    await drop()
+  })
+})

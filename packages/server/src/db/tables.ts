@@ -1,4 +1,4 @@
-import type { ParsedEntity, ParsedField, ParsedSchema } from "@powcket/schema/validate"
+import type { ParsedEntity, ParsedField } from "@powcket/schema/validate"
 import { sql, type Kysely, type RawBuilder } from "kysely"
 import type { Db } from "./open.ts"
 
@@ -26,14 +26,6 @@ export function joinTable(entity: ParsedEntity, field: ParsedField): string {
 // Index names use ids, so they stay right when something is renamed.
 export function uniqueIndex(entity: ParsedEntity, field: ParsedField): string {
   return `uq_${entity.id}_${field.id}`
-}
-
-/** Creates the tables of every collection and singleton that has none yet. */
-export async function createTables(db: Db, schema: ParsedSchema): Promise<void> {
-  await db.kysely.transaction().execute(async (trx) => {
-    for (const entity of schema.entities.values())
-      if (!(await tableExists(trx, db.kind, entity.name))) await createEntity(trx, db.kind, entity)
-  })
 }
 
 export async function tableExists(db: Kysely<any>, kind: Kind, name: string): Promise<boolean> {

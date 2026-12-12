@@ -2,13 +2,14 @@ import { mkdtemp, rm } from "node:fs/promises"
 import { request } from "node:http"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { SchemaError } from "@powcket/schema/validate"
 import { afterEach, expect, test, vi } from "vitest"
 import { createApp } from "../src/api/app.ts"
 import { createStore, type Store } from "../src/content/store.ts"
 import { openDatabase, type Db } from "../src/db/open.ts"
-import { createTables } from "../src/db/tables.ts"
-import { startServer } from "../src/index.ts"
+import { MigrationError, startServer } from "../src/index.ts"
 import { blog, blogSchema } from "./fixtures.ts"
+import { createTables } from "./databases.ts"
 
 const cleanUps: (() => Promise<unknown>)[] = []
 afterEach(async () => {
@@ -153,6 +154,49 @@ test("startServer serves over a real port, keeps its data, and stops", async () 
   const found = await fetch(`${second.url}/api/content/posts/count?${q({ stage: "draft" })}`)
   expect(await found.json()).toEqual({ data: 1 })
   await second.close()
+})
+
+test("startServer applies a changed schema to existing content", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "powcket-"))
+  cleanUps.push(() => rm(folder, { recursive: true }))
+  const options = { databaseUrl: join(folder, "data.db"), port: 0 }
+  const field = { id: "f_name", type: "text" } as const
+  const first = await startServer({ ...options, schema: { collections: { cats: { id: "c_cats", fields: { name: field } } } } })
+  const headers = { "content-type": "application/json" }
+  await fetch(`${first.url}/api/content/cats`, { method: "POST", headers, body: '{"name":"Tom"}' })
+  await first.close()
+
+  const second = await startServer({ ...options, schema: { collections: { pets: { id: "c_cats", fields: { called: field } } } } })
+  const found = await fetch(`${second.url}/api/content/pets?${q({ stage: "draft" })}`)
+  expect(((await found.json()) as any).data).toMatchObject([{ called: "Tom" }])
+  await second.close()
+  const losing = startServer({ ...options, schema: { collections: {} } })
+  await expect(losing).rejects.toThrow(MigrationError)
+})
+
+test("reload serves the new schema, and keeps the old one when it fails", async () => {
+  const name = { id: "f_name", type: "text" } as const
+  const cats = { id: "c_cats", fields: { name } }
+  const server = await startServer({ schema: { collections: { cats } }, databaseUrl: ":memory:", port: 0 })
+  cleanUps.push(() => server.close())
+  const headers = { "content-type": "application/json" }
+  const create = async (collection: string, data: object) => {
+    const body = JSON.stringify(data)
+    return (await fetch(`${server.url}/api/content/${collection}`, { method: "POST", headers, body })).status
+  }
+  expect(await create("cats", { name: "Tom" })).toBe(201)
+  expect(await create("cats", { age: 3 })).toBe(422)
+
+  const age = { id: "f_age", type: "number" } as const
+  const plan = await server.reload({ collections: { cats: { ...cats, fields: { name, age } } } })
+  expect(plan.changes).toHaveLength(1)
+  expect(await create("cats", { name: "Kit", age: 3 })).toBe(201)
+
+  await expect(server.reload({ collections: {} })).rejects.toThrow(MigrationError)
+  await expect(server.reload({} as any)).rejects.toThrow(SchemaError)
+  expect(await create("cats", { age: 4 })).toBe(201)
+  await server.reload({ collections: {} }, { allowDestructive: true })
+  expect(await create("cats", { age: 4 })).toBe(404)
 })
 
 test("startServer refuses to listen beyond this computer", async () => {

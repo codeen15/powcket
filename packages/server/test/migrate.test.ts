@@ -1,13 +1,11 @@
 import type { SchemaDef } from "@powcket/schema"
 import { parseSchema } from "@powcket/schema/validate"
-import { sql } from "kysely"
 import { expect, test } from "vitest"
 import { createStore, type Store } from "../src/content/store.ts"
 import type { Db } from "../src/db/open.ts"
-import { createTables } from "../src/db/tables.ts"
 import { executeMigration } from "../src/migrate/execute.ts"
 import { planMigration, type MigrationPlan } from "../src/migrate/plan.ts"
-import { describeEachDb, type OpenDb } from "./databases.ts"
+import { createTables, describeEachDb, dump, type OpenDb } from "./databases.ts"
 import { failure } from "./failure.ts"
 
 const base = {
@@ -106,16 +104,6 @@ const both = async (store: Store, entity: string, id: string) => {
   const [published] = await store.find(entity, { where: { id } })
   const [draft] = await store.find(entity, { where: { id }, stage: "draft" })
   return [published, draft] as [any, any]
-}
-
-async function dump(db: Db) {
-  const list =
-    db.kind === "sqlite"
-      ? sql<{ name: string }>`select name from sqlite_master where type = 'table'`
-      : sql<{ name: string }>`select tablename as name from pg_tables where schemaname = current_schema()`
-  const tables = (await list.execute(db.kysely)).rows.map((table) => table.name).sort()
-  const rows = await Promise.all(tables.map((table) => db.kysely.selectFrom(table).selectAll().execute()))
-  return Object.fromEntries(tables.map((table, n) => [table, JSON.stringify(rows[n])]))
 }
 
 describeEachDb("migrate", (open) => {
