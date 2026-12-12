@@ -176,6 +176,18 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@26.6.12)(vite@8.4.2(@types/node@26.6.12))
 
+  examples/quickstart:
+    dependencies:
+      '@powcket/schema':
+        specifier: workspace:*
+        version: link:../../packages/schema
+      '@powcket/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
+      powcket:
+        specifier: workspace:*
+        version: link:../../packages/server
+
   packages/schema:
     dependencies:
       zod:

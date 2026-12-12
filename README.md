@@ -8,8 +8,13 @@ Needs Node 24 or newer and pnpm.
 
 ```
 pnpm install
-pnpm check
+pnpm check                          # types and tests
+node examples/quickstart/main.ts    # create, publish and query content through the SDK
 ```
+
+Tests run on SQLite and on an in-process Postgres. Set `TEST_DATABASE_URL` to also use a real Postgres server.
+
+The server has no authentication yet, so it only accepts connections from your own computer.
 
 ## License
 

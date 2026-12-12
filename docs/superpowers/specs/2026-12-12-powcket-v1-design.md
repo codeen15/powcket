@@ -46,7 +46,7 @@ examples/next-site                  end-to-end example, also used by tests
 ```
 **Licenses:** each package has its own `LICENSE` file and `license` field. The example site is MIT. The MIT packages must never import from the AGPL ones, and CI checks this.
 **Stack:** Node >=24, Hono, Kysely, Zod, React, Vite, TanStack Router and Query, Tailwind, shadcn/ui, Phosphor icons, Tiptap, Vitest, Playwright.
-**SQLite:** the built-in `node:sqlite`, through a small custom Kysely dialect, so there is no native dependency. Checked on this machine: JSON functions, FTS5, and column rename/drop all work.
+**SQLite:** the built-in `node:sqlite`, through a thin wrapper for Kysely's own SQLite dialect, so there is no native dependency. Checked on this machine: JSON functions, FTS5, and column rename/drop all work.
 **Postgres:** `pg`, enabled by `DATABASE_URL`.
 
 ### Schema file
@@ -112,7 +112,10 @@ collections: {
 ### Content storage
 - Each collection gets a real table with real columns. Many-relations use join tables with a position.
 - Rows are keyed by `(id, stage)`. The `draft` row always exists and is the working copy. The `published` row exists once published, so editing never affects the live site.
-- Unique constraints apply per stage.
+- Unique constraints apply per stage. Unique text is limited to 500 characters, because Postgres can't index much more.
+- Drafts may be incomplete. Required fields are enforced on publish.
+- A `version` number goes up on every draft change and is copied on publish.
+- Dates, JSON, rich text and blocks are stored as text on both databases, so sorting and matching behave the same.
 
 ### API and SDK
 ```ts
@@ -126,6 +129,9 @@ const posts = await cms.posts.find({
 ```
 - Reads return published content by default, so the `status: "published"` filter from our earlier sketch isn't needed. Drafts require `stage: "draft"` and a token that allows it.
 - Methods: `find`, `findOne`, `count`, `create`, `update`, `delete`, `publish`, `unpublish`. Singletons have `get`, `update`, `publish`.
+- Draft reads type every field as nullable. Published reads type required fields as always present.
+- An included relation can always be `null`, even if required, because its target may be deleted or unpublished. Without `include`, a relation or media field is `{ id }`.
+- A filter containing `undefined` throws in the SDK instead of matching everything.
 - Types are inferred from `Schema` with no code generation. If the website is in another repo, `powcket types --url` fetches the schema file.
 - The API is plain REST with JSON. Reads use GET so they can be cached, and include depth is capped.
 - `@powcket/sdk/richtext` renders rich text to safe HTML.
@@ -169,9 +175,9 @@ Each instance is self-contained, and database and file storage sit behind interf
 
 This is too big for one implementation pass. Each milestone gets its own detailed test-first plan and ends with something that works.
 
-1. **Core slice:** workspace, schema package, both databases, read/write API, typed SDK, including block storage and types. *Done when a script creates and queries typed posts and block-based pages on SQLite and Postgres.*
+1. **Core slice:** workspace, schema package, both databases, read/write API, draft and published stages, typed SDK, including block storage and types. *Done when a script creates and queries typed posts and block-based pages on SQLite and Postgres.*
 2. **Schema lifecycle:** diffing, migrations, destructive checks, revisions, live edits, `pull`, `check`, deploy guard.
-3. **Drafts, auth and tokens:** stages, setup code, login, roles, scopes.
+3. **Auth and tokens:** setup code, login, roles, scopes.
 4. **Admin, content:** mockups for your approval, then tokens and base components, login, lists, editor, rich text, and the block editor (add, reorder, duplicate, remove).
 5. **Admin, content type builder:** clicking creates collections, fields and blocks in the schema file, plus the production lock and unlock.
 6. **Media:** local disk and S3-compatible storage, media library.
