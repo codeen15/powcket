@@ -7,12 +7,14 @@ import {
   type ParsedEntity,
   type ParsedSchema,
 } from "@powcket/schema/validate"
-import type { Kysely } from "kysely"
+import { sql, type Kysely } from "kysely"
 import type { Db } from "../db/open.ts"
 import { isManyRelation, joinTable, uniqueIndex } from "../db/tables.ts"
 import { ApiError } from "../errors.ts"
 import { fromRow, toColumns, toData, type EntryJson } from "./codec.ts"
 import { findMissingTargets, loadLinks, saveLinks } from "./links.ts"
+import { parseQuery, type Query } from "./query.ts"
+import { whereSql } from "./where.ts"
 
 /** The id of a singleton's only entry. */
 export const SINGLETON_ID = "singleton"
@@ -20,6 +22,12 @@ export const SINGLETON_ID = "singleton"
 const SLUG_ATTEMPTS = 10
 
 export interface Store {
+  /** Returns the matching entries of a collection. `query` is checked against the schema. */
+  find(entity: string, query: unknown): Promise<EntryJson[]>
+  /** Counts the matching entries, ignoring `limit` and `offset`. */
+  count(entity: string, query: unknown): Promise<number>
+  /** Returns a singleton's entry, or null if it has none at the requested stage. */
+  getSingleton(name: string, query: unknown): Promise<EntryJson | null>
   /** Creates a draft and returns it. */
   create(entity: string, input: unknown): Promise<EntryJson>
   /** Changes the given fields of the draft and returns it. */
@@ -53,6 +61,21 @@ export function createStore(db: Db, schema: ParsedSchema): Store {
       const message = "is already used by another entry"
       throw new ApiError("conflict", `"${path}" ${message}`, [{ path, message }])
     }
+  }
+
+  async function runQuery(entity: ParsedEntity, query: Query): Promise<EntryJson[]> {
+    let select = kysely
+      .selectFrom(`${entity.name} as entry`)
+      .selectAll("entry")
+      .where("entry.stage", "=", query.stage)
+      .where(whereSql(db.kind, query.stage, query.where, "entry"))
+    const order = query.orderBy.length > 0 ? query.orderBy : [{ column: "createdAt", direction: "desc" } as const]
+    // Ending with the id keeps pages stable when other values are equal.
+    for (const { column, direction } of [...order, { column: "id", direction: "asc" } as const])
+      select = select.orderBy(sql.ref(`entry.${column}`), (by) => by[direction]().nullsLast())
+    const rows = await select.limit(query.limit).offset(query.offset).execute()
+    const links = await loadLinks(kysely, entity, query.stage, rows.map((row) => row.id))
+    return rows.map((row) => fromRow(schema, entity, row, links.get(row.id)!))
   }
 
   async function checkedData(trx: Kysely<any>, entity: ParsedEntity, input: unknown) {
@@ -124,6 +147,29 @@ export function createStore(db: Db, schema: ParsedSchema): Store {
     trx.updateTable(entity.name).set({ publishedAt }).where("id", "=", id).where("stage", "=", "draft").execute()
 
   return {
+    async find(name, raw) {
+      const entity = entityNamed(name, "collection")
+      return runQuery(entity, parseQuery(schema, entity, raw))
+    },
+
+    async count(name, raw) {
+      const entity = entityNamed(name, "collection")
+      const query = parseQuery(schema, entity, raw)
+      const row = await kysely
+        .selectFrom(`${entity.name} as entry`)
+        .select((eb) => eb.fn.countAll().as("count"))
+        .where("entry.stage", "=", query.stage)
+        .where(whereSql(db.kind, query.stage, query.where, "entry"))
+        .executeTakeFirstOrThrow()
+      return Number(row.count) // Postgres returns large numbers as text
+    },
+
+    async getSingleton(name, raw) {
+      const entity = entityNamed(name, "singleton")
+      const [entry] = await runQuery(entity, parseQuery(schema, entity, raw))
+      return entry ?? null
+    },
+
     async create(name, input) {
       const entity = entityNamed(name, "collection")
       for (let attempt = 1; ; attempt++) {
