@@ -4,6 +4,8 @@ import type { Issue, ParsedBlock, ParsedEntity, ParsedField, ParsedSchema } from
 export type StoredBlock = { i: string; b: string; f: Record<string, unknown> }
 
 const MAX_SLUG = 80
+// Postgres can't index much longer values, so unique text is limited on both databases.
+const MAX_UNIQUE_TEXT = 500
 const DATE = /^(\d{4})-(\d{2})-(\d{2})(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2}))?$/
 
 /** Turns text into a URL-friendly slug, keeping letters from every script. Returns "" if nothing is left. */
@@ -78,6 +80,8 @@ function readValue(schema: ParsedSchema, field: ParsedField, value: unknown, pat
 
   switch (field.type) {
     case "text":
+      if (field.unique && typeof value === "string" && value.length > MAX_UNIQUE_TEXT)
+        return reject(`must be at most ${MAX_UNIQUE_TEXT} characters, because it is unique`)
       return isStorableText(value) ? value : reject("must be text without NUL characters")
     case "slug":
       return isStorableText(value) && value !== "" && slugify(value) === value

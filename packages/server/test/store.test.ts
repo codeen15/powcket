@@ -1,0 +1,269 @@
+import { parseSchema, type ParsedSchema } from "@powcket/schema/validate"
+import { expect, test } from "vitest"
+import { createStore } from "../src/content/store.ts"
+import type { Db } from "../src/db/open.ts"
+import { createTables } from "../src/db/tables.ts"
+import { describeEachDb, type OpenDb } from "./databases.ts"
+import { failure } from "./failure.ts"
+import { blog, blogSchema } from "./fixtures.ts"
+
+async function setUp(open: OpenDb, schema: ParsedSchema = blog) {
+  const db = await open()
+  await createTables(db, schema)
+  return { db, store: createStore(db, schema) }
+}
+
+const rawRow = (db: Db, table: string, id: string, stage: string): Promise<any> =>
+  db.kysely.selectFrom(table).selectAll().where("id", "=", id).where("stage", "=", stage).executeTakeFirst()
+
+describeEachDb("store", (open) => {
+  test("creates a draft and returns normalised values", async () => {
+    const { store } = await setUp(open)
+    const ann = await store.create("authors", { name: "Ann" })
+    const red = await store.create("tags", { name: "red" })
+    const blue = await store.create("tags", { name: "blue" })
+    const post = await store.create("posts", {
+      title: "Hi",
+      rating: 4.5,
+      featured: false,
+      day: "2026-01-02",
+      text: { type: "doc", content: [] },
+      extra: "a string",
+      author: ann.id,
+      tags: [blue.id, { id: red.id }],
+    })
+    expect(post).toEqual({
+      id: expect.any(String),
+      createdAt: expect.stringMatching(/Z$/),
+      updatedAt: post.createdAt,
+      publishedAt: null,
+      title: "Hi",
+      slug: "hi",
+      kind: null,
+      rating: 4.5,
+      featured: false,
+      day: "2026-01-02T00:00:00.000Z",
+      text: { type: "doc", content: [] },
+      extra: "a string",
+      cover: null,
+      author: { id: ann.id },
+      tags: [{ id: blue.id }, { id: red.id }],
+    })
+  })
+
+  test("update changes only the given fields", async () => {
+    const { db, store } = await setUp(open)
+    const tag = await store.create("tags", { name: "red" })
+    const post = await store.create("posts", { title: "Hi", rating: 1, tags: [tag.id] })
+    const renamed = await store.update("posts", post.id, { title: "Hello" })
+    expect(renamed).toMatchObject({ title: "Hello", slug: "hi", rating: 1, tags: [{ id: tag.id }] })
+    const cleared = await store.update("posts", post.id, { rating: null, tags: [] })
+    expect(cleared).toMatchObject({ title: "Hello", rating: null, tags: [] })
+    expect((await rawRow(db, "posts", post.id, "draft")).version).toBe(3)
+  })
+
+  test("rejects unknown fields", async () => {
+    const { store } = await setUp(open)
+    expect(await failure(store.create("posts", { titel: "x" }))).toEqual({ code: "invalid", paths: ["titel"] })
+  })
+
+  test("rejects a reference to a missing entry", async () => {
+    const { store } = await setUp(open)
+    expect(await failure(store.create("posts", { author: "nope", tags: ["nope"] }))).toEqual({
+      code: "invalid",
+      paths: ["author", "tags.0"],
+    })
+    const body = [{ type: "hero" }, { type: "quote", by: "nope", related: ["nope"] }]
+    expect(await failure(store.create("pages", { body }))).toEqual({
+      code: "invalid",
+      paths: ["body.1.by", "body.1.related.0"],
+    })
+  })
+
+  test("generates slugs", async () => {
+    const { store } = await setUp(open)
+    const slugFor = async (data: object) => (await store.create("posts", data)).slug
+    expect(await slugFor({ title: "Hi" })).toBe("hi")
+    expect(await slugFor({ title: "Hi" })).toBe("hi-2")
+    expect(await slugFor({ title: "Hi", slug: null })).toBe("hi-3")
+    expect(await slugFor({ title: "Hi", slug: "custom" })).toBe("custom")
+    const emoji = await store.create("posts", { title: "🎉" })
+    expect(emoji.slug).toBe(emoji.id.slice(0, 8))
+    const untitled = await store.create("posts", {})
+    expect(untitled.slug).toBe(untitled.id.slice(0, 8))
+  })
+
+  test("generated slugs stay valid when the title is very long", async () => {
+    const { store } = await setUp(open)
+    const title = "a".repeat(200)
+    await store.create("posts", { title })
+    const second = await store.create("posts", { title })
+    expect(second.slug).toMatch(/^a+-2$/)
+    await store.update("posts", second.id, { slug: second.slug })
+  })
+
+  test("entries created at the same time get different slugs", async () => {
+    const { store } = await setUp(open)
+    const posts = await Promise.all(Array.from({ length: 5 }, () => store.create("posts", { title: "Same" })))
+    expect(new Set(posts.map((post) => post.slug)).size).toBe(5)
+  })
+
+  test("a duplicate in a unique field is a conflict that names the field", async () => {
+    const { store } = await setUp(open)
+    await store.create("posts", { slug: "x" })
+    const other = await store.create("posts", { slug: "y" })
+    expect(await failure(store.create("posts", { slug: "x" }))).toEqual({ code: "conflict", paths: ["slug"] })
+    expect(await failure(store.update("posts", other.id, { slug: "x" }))).toEqual({ code: "conflict", paths: ["slug"] })
+    await store.create("tags", { name: "red" })
+    expect(await failure(store.create("tags", { name: "red" }))).toEqual({ code: "conflict", paths: ["name"] })
+  })
+
+  test("a very long value in a unique field is rejected on both databases", async () => {
+    const { store } = await setUp(open)
+    // Varied characters, because Postgres compresses repeated ones and would accept them.
+    const name = Array.from({ length: 9000 }, (_, n) => String.fromCodePoint(0x4e00 + ((n * 7919) % 20000))).join("")
+    expect(await failure(store.create("tags", { name }))).toEqual({ code: "invalid", paths: ["name"] })
+  })
+
+  test("publish requires required fields", async () => {
+    const { db, store } = await setUp(open)
+    const post = await store.create("posts", {})
+    expect(await failure(store.publish("posts", post.id))).toEqual({ code: "invalid", paths: ["title"] })
+    expect(await rawRow(db, "posts", post.id, "published")).toBeUndefined()
+    const page = await store.create("pages", { body: [{ type: "hero" }] })
+    expect(await failure(store.publish("pages", page.id))).toEqual({ code: "invalid", paths: ["body.0.heading"] })
+  })
+
+  test("editing a published entry leaves the published one alone", async () => {
+    const { db, store } = await setUp(open)
+    const red = await store.create("tags", { name: "red" })
+    const blue = await store.create("tags", { name: "blue" })
+    const post = await store.create("posts", { title: "One", featured: true, tags: [red.id] })
+    const published = await store.publish("posts", post.id)
+    expect(published).toMatchObject({ title: "One", featured: true, tags: [{ id: red.id }] })
+    await store.update("posts", post.id, { title: "Two", tags: [blue.id] })
+    expect((await rawRow(db, "posts", post.id, "published")).title).toBe("One")
+    const links = await db.kysely.selectFrom("posts__tags").selectAll().where("stage", "=", "published").execute()
+    expect(links.map((link) => link.target_id)).toEqual([red.id])
+    expect(await store.publish("posts", post.id)).toMatchObject({ title: "Two", tags: [{ id: blue.id }] })
+  })
+
+  test("republishing keeps publishedAt and copies the version", async () => {
+    const { db, store } = await setUp(open)
+    const post = await store.create("posts", { title: "One" })
+    const first = await store.publish("posts", post.id)
+    expect(first.publishedAt).toEqual(expect.any(String))
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    const draft = await store.update("posts", post.id, { title: "Two" })
+    expect(draft.publishedAt).toBe(first.publishedAt)
+    expect((await store.publish("posts", post.id)).publishedAt).toBe(first.publishedAt)
+    expect((await rawRow(db, "posts", post.id, "published")).version).toBe(2)
+  })
+
+  test("unpublish is safe to repeat", async () => {
+    const { db, store } = await setUp(open)
+    const tag = await store.create("tags", { name: "red" })
+    const post = await store.create("posts", { title: "One", tags: [tag.id] })
+    await store.publish("posts", post.id)
+    expect(await store.unpublish("posts", post.id)).toMatchObject({ title: "One", publishedAt: null })
+    expect(await store.unpublish("posts", post.id)).toMatchObject({ title: "One", tags: [{ id: tag.id }] })
+    expect(await rawRow(db, "posts", post.id, "published")).toBeUndefined()
+    expect(await db.kysely.selectFrom("posts__tags").select("stage").execute()).toEqual([{ stage: "draft" }])
+  })
+
+  test("publishing a slug that is still live elsewhere is a conflict", async () => {
+    const { db, store } = await setUp(open)
+    const a = await store.create("posts", { title: "A", slug: "x" })
+    await store.publish("posts", a.id)
+    await store.update("posts", a.id, { slug: "y" })
+    const b = await store.create("posts", { title: "B", slug: "x" })
+    expect(await failure(store.publish("posts", b.id))).toEqual({ code: "conflict", paths: ["slug"] })
+    expect((await rawRow(db, "posts", a.id, "published")).slug).toBe("x")
+    expect((await rawRow(db, "posts", b.id, "draft")).publishedAt).toBeNull()
+  })
+
+  test("blocks are stored by id and returned by name", async () => {
+    const { db, store } = await setUp(open)
+    const ann = await store.create("authors", { name: "Ann" })
+    const page = await store.create("pages", {
+      body: [
+        { type: "hero", id: "h1", heading: "Welcome" },
+        { type: "quote", id: "q1", text: "Nice", by: ann.id },
+      ],
+    })
+    expect(page.body).toEqual([
+      { id: "h1", type: "hero", heading: "Welcome", image: null },
+      { id: "q1", type: "quote", text: "Nice", by: { id: ann.id }, related: [] },
+    ])
+    const raw: string = (await rawRow(db, "pages", page.id, "draft")).body
+    expect(raw).toContain('"b_hero"')
+    expect(raw).toContain('"f_head"')
+    expect(raw).not.toMatch(/"hero"|"heading"/)
+  })
+
+  test("blocks and fields removed from the schema are skipped on read", async () => {
+    const { db, store } = await setUp(open)
+    const page = await store.create("pages", {
+      body: [
+        { type: "quote", text: "Bye" },
+        { type: "hero", id: "h1", heading: "Hi", image: "m1" },
+      ],
+    })
+    const smaller: any = structuredClone(blogSchema)
+    delete smaller.blocks.quote
+    delete smaller.blocks.hero.fields.image
+    smaller.collections.pages.fields.body.allow = ["hero"]
+    const later = createStore(db, parseSchema(smaller))
+    const read = await later.update("pages", page.id, { title: "x" })
+    expect(read.body).toEqual([{ id: "h1", type: "hero", heading: "Hi" }])
+  })
+
+  test("a failed write changes nothing", async () => {
+    const { db, store } = await setUp(open)
+    const tag = await store.create("tags", { name: "red" })
+    const post = await store.create("posts", { title: "One", slug: "one", tags: [tag.id] })
+    await store.create("posts", { slug: "taken" })
+    await failure(store.update("posts", post.id, { title: "Two", author: "nope", tags: [] }))
+    await failure(store.update("posts", post.id, { title: "Two", slug: "taken", tags: [] }))
+    expect((await rawRow(db, "posts", post.id, "draft")).title).toBe("One")
+    expect(await db.kysely.selectFrom("posts__tags").selectAll().execute()).toHaveLength(1)
+  })
+
+  test("delete removes both stages and the entry's own links", async () => {
+    const { db, store } = await setUp(open)
+    const tag = await store.create("tags", { name: "red" })
+    const post = await store.create("posts", { title: "One", tags: [tag.id] })
+    await store.publish("posts", post.id)
+    await store.delete("posts", post.id)
+    expect(await db.kysely.selectFrom("posts").select("id").execute()).toEqual([])
+    expect(await db.kysely.selectFrom("posts__tags").select("stage").execute()).toEqual([])
+  })
+
+  test("missing entries and collections are not found", async () => {
+    const { store } = await setUp(open)
+    const notFound = { code: "not_found", paths: [] }
+    expect(await failure(store.update("posts", "nope", { title: "x" }))).toEqual(notFound)
+    expect(await failure(store.publish("posts", "nope"))).toEqual(notFound)
+    expect(await failure(store.unpublish("posts", "nope"))).toEqual(notFound)
+    expect(await failure(store.delete("posts", "nope"))).toEqual(notFound)
+    for (const name of ["nope", "__proto__", "siteSettings"])
+      expect(await failure(store.create(name, {}))).toEqual(notFound)
+    expect(await failure(store.updateSingleton("posts", {}))).toEqual(notFound)
+  })
+
+  test("updateSingleton creates, then updates", async () => {
+    const { db, store } = await setUp(open)
+    const first = await store.updateSingleton("siteSettings", { name: "Bakery" })
+    expect(first).toMatchObject({ name: "Bakery", home: null })
+    const page = await store.create("pages", {})
+    const updated = await store.updateSingleton("siteSettings", { home: page.id })
+    expect(updated).toMatchObject({ name: "Bakery", home: { id: page.id } })
+    expect(await db.kysely.selectFrom("siteSettings").select("version").execute()).toEqual([{ version: 2 }])
+  })
+
+  test("a rejected first update doesn't create the singleton", async () => {
+    const { db, store } = await setUp(open)
+    await failure(store.updateSingleton("siteSettings", { home: "nope" }))
+    expect(await db.kysely.selectFrom("siteSettings").selectAll().execute()).toEqual([])
+  })
+})

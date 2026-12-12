@@ -1,0 +1,229 @@
+import type { Stage } from "@powcket/schema"
+import {
+  missingRequired,
+  slugify,
+  validateEntry,
+  type Issue,
+  type ParsedEntity,
+  type ParsedSchema,
+} from "@powcket/schema/validate"
+import type { Kysely } from "kysely"
+import type { Db } from "../db/open.ts"
+import { isManyRelation, joinTable, uniqueIndex } from "../db/tables.ts"
+import { ApiError } from "../errors.ts"
+import { fromRow, toColumns, toData, type EntryJson } from "./codec.ts"
+import { findMissingTargets, loadLinks, saveLinks } from "./links.ts"
+
+/** The id of a singleton's only entry. */
+export const SINGLETON_ID = "singleton"
+
+const SLUG_ATTEMPTS = 10
+
+export interface Store {
+  /** Creates a draft and returns it. */
+  create(entity: string, input: unknown): Promise<EntryJson>
+  /** Changes the given fields of the draft and returns it. */
+  update(entity: string, id: string, input: unknown): Promise<EntryJson>
+  /** Deletes the draft and the published version. */
+  delete(entity: string, id: string): Promise<void>
+  /** Copies the draft over the published version and returns the published entry. */
+  publish(entity: string, id: string): Promise<EntryJson>
+  /** Removes the published version and returns the draft. */
+  unpublish(entity: string, id: string): Promise<EntryJson>
+  /** Changes a singleton's draft, creating it the first time. */
+  updateSingleton(name: string, input: unknown): Promise<EntryJson>
+}
+
+export function createStore(db: Db, schema: ParsedSchema): Store {
+  const { kysely } = db
+
+  function entityNamed(name: string, kind?: ParsedEntity["kind"]): ParsedEntity {
+    const entity = schema.entities.get(name)
+    if (!entity || (kind && entity.kind !== kind))
+      throw new ApiError("not_found", `There is no ${kind ?? "collection"} named "${name}"`)
+    return entity
+  }
+
+  async function write<T>(entity: ParsedEntity, work: (trx: Kysely<any>) => Promise<T>): Promise<T> {
+    try {
+      return await kysely.transaction().execute(work)
+    } catch (error) {
+      const path = duplicateField(entity, error)
+      if (path === undefined) throw error
+      const message = "is already used by another entry"
+      throw new ApiError("conflict", `"${path}" ${message}`, [{ path, message }])
+    }
+  }
+
+  async function checkedData(trx: Kysely<any>, entity: ParsedEntity, input: unknown) {
+    const { data, issues } = validateEntry(schema, entity, input)
+    failIfAny(issues)
+    failIfAny(await findMissingTargets(trx, schema, entity, data))
+    return data
+  }
+
+  async function load(trx: Kysely<any>, entity: ParsedEntity, id: string, stage: Stage, lock = false) {
+    let query = trx.selectFrom(entity.name).selectAll().where("id", "=", id).where("stage", "=", stage)
+    // SQLite already allows only one writer at a time.
+    if (lock && db.kind === "postgres") query = query.forUpdate()
+    const row = await query.executeTakeFirst()
+    if (!row) throw new ApiError("not_found", `There is no entry "${id}" in "${entity.name}"`)
+    return { row, links: (await loadLinks(trx, entity, stage, [id])).get(id)! }
+  }
+
+  async function read(trx: Kysely<any>, entity: ParsedEntity, id: string, stage: Stage): Promise<EntryJson> {
+    const { row, links } = await load(trx, entity, id, stage)
+    return fromRow(schema, entity, row, links)
+  }
+
+  async function updateDraft(trx: Kysely<any>, entity: ParsedEntity, id: string, input: unknown): Promise<EntryJson> {
+    const data = await checkedData(trx, entity, input)
+    await trx
+      .updateTable(entity.name)
+      .set((eb) => ({
+        ...toColumns(entity, data, db.kind),
+        version: eb("version", "+", 1),
+        updatedAt: new Date().toISOString(),
+      }))
+      .where("id", "=", id)
+      .where("stage", "=", "draft")
+      .execute()
+    await saveLinks(trx, entity, "draft", id, linksIn(entity, data))
+    return read(trx, entity, id, "draft") // also reports a missing entry, undoing the transaction
+  }
+
+  /** Fills empty slugs from their source field and returns the names of the fields it filled. */
+  async function fillSlugs(trx: Kysely<any>, entity: ParsedEntity, id: string, data: Record<string, unknown>) {
+    const filled: string[] = []
+    for (const field of entity.fields.values()) {
+      if (field.type !== "slug" || !field.from || data[field.name]) continue
+      const isTaken = async (slug: string) => {
+        const query = trx.selectFrom(entity.name).select("id").where("stage", "=", "draft").where(field.name, "=", slug)
+        return (await query.executeTakeFirst()) !== undefined
+      }
+      const base = slugify((data[field.from] as string | null | undefined) ?? "") || id.slice(0, 8)
+      let slug = base
+      for (let n = 2; await isTaken(slug); n++) slug = `${slugify(base.slice(0, 70).toWellFormed())}-${n}`
+      data[field.name] = slug
+      filled.push(field.name)
+    }
+    return filled
+  }
+
+  async function removePublished(trx: Kysely<any>, entity: ParsedEntity, id: string) {
+    await trx.deleteFrom(entity.name).where("id", "=", id).where("stage", "=", "published").execute()
+    for (const field of [...entity.fields.values()].filter(isManyRelation))
+      await trx
+        .deleteFrom(joinTable(entity, field))
+        .where("source_id", "=", id)
+        .where("stage", "=", "published")
+        .execute()
+  }
+
+  const setPublishedAt = (trx: Kysely<any>, entity: ParsedEntity, id: string, publishedAt: string | null) =>
+    trx.updateTable(entity.name).set({ publishedAt }).where("id", "=", id).where("stage", "=", "draft").execute()
+
+  return {
+    async create(name, input) {
+      const entity = entityNamed(name, "collection")
+      for (let attempt = 1; ; attempt++) {
+        let filled: string[] = []
+        try {
+          return await write(entity, async (trx) => {
+            const data = await checkedData(trx, entity, input)
+            const id = crypto.randomUUID()
+            const now = new Date().toISOString()
+            filled = await fillSlugs(trx, entity, id, data)
+            const columns = toColumns(entity, data, db.kind)
+            await trx
+              .insertInto(entity.name)
+              .values({ ...columns, id, stage: "draft", version: 1, createdAt: now, updatedAt: now })
+              .execute()
+            await saveLinks(trx, entity, "draft", id, linksIn(entity, data))
+            return read(trx, entity, id, "draft")
+          })
+        } catch (error) {
+          // Someone else took the slug we generated in the meantime, so pick the next one.
+          const lostRace =
+            error instanceof ApiError && error.code === "conflict" && filled.includes(error.issues[0]!.path)
+          if (!lostRace || attempt === SLUG_ATTEMPTS) throw error
+        }
+      }
+    },
+
+    async update(name, id, input) {
+      const entity = entityNamed(name, "collection")
+      return write(entity, (trx) => updateDraft(trx, entity, id, input))
+    },
+
+    async delete(name, id) {
+      const entity = entityNamed(name, "collection")
+      await write(entity, async (trx) => {
+        await load(trx, entity, id, "draft", true)
+        for (const field of [...entity.fields.values()].filter(isManyRelation))
+          await trx.deleteFrom(joinTable(entity, field)).where("source_id", "=", id).execute()
+        await trx.deleteFrom(entity.name).where("id", "=", id).execute()
+      })
+    },
+
+    async publish(name, id) {
+      const entity = entityNamed(name)
+      return write(entity, async (trx) => {
+        const { row, links } = await load(trx, entity, id, "draft", true)
+        failIfAny(missingRequired(schema, entity, toData(entity, row, links)))
+        const publishedAt = row.publishedAt ?? new Date().toISOString()
+        await removePublished(trx, entity, id)
+        await trx.insertInto(entity.name).values({ ...row, stage: "published", publishedAt }).execute()
+        await saveLinks(trx, entity, "published", id, links)
+        await setPublishedAt(trx, entity, id, publishedAt)
+        return read(trx, entity, id, "published")
+      })
+    },
+
+    async unpublish(name, id) {
+      const entity = entityNamed(name)
+      return write(entity, async (trx) => {
+        await load(trx, entity, id, "draft", true)
+        await removePublished(trx, entity, id)
+        await setPublishedAt(trx, entity, id, null)
+        return read(trx, entity, id, "draft")
+      })
+    },
+
+    async updateSingleton(name, input) {
+      const entity = entityNamed(name, "singleton")
+      return write(entity, async (trx) => {
+        const now = new Date().toISOString()
+        await trx
+          .insertInto(entity.name)
+          .values({ id: SINGLETON_ID, stage: "draft", version: 0, createdAt: now, updatedAt: now })
+          .onConflict((conflict) => conflict.columns(["id", "stage"]).doNothing())
+          .execute()
+        return updateDraft(trx, entity, SINGLETON_ID, input)
+      })
+    },
+  }
+}
+
+function failIfAny(issues: Issue[]): void {
+  if (issues.length === 0) return
+  throw new ApiError("invalid", issues.map((issue) => `"${issue.path}" ${issue.message}`).join("; "), issues)
+}
+
+function linksIn(entity: ParsedEntity, data: Record<string, unknown>): Map<string, string[]> {
+  const links = new Map<string, string[]>()
+  for (const [name, value] of Object.entries(data))
+    if (isManyRelation(entity.fields.get(name)!)) links.set(name, value as string[])
+  return links
+}
+
+/** The field a "must be unique" database error is about, or undefined for any other error. */
+function duplicateField(entity: ParsedEntity, error: unknown): string | undefined {
+  if (!(error instanceof Error)) return undefined
+  const { code, errcode, constraint } = error as Error & { code?: string; errcode?: number; constraint?: string }
+  for (const field of entity.fields.values()) {
+    if (code === "23505" && constraint === uniqueIndex(entity, field)) return field.name
+    if (errcode === 2067 && error.message.endsWith(`, ${entity.name}.${field.name}`)) return field.name
+  }
+  return undefined
+}
