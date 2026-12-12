@@ -12,6 +12,7 @@ import type { Db } from "../db/open.ts"
 import { isManyRelation, joinTable, uniqueIndex } from "../db/tables.ts"
 import { ApiError } from "../errors.ts"
 import { fromRow, toColumns, toData, type EntryJson } from "./codec.ts"
+import { applyIncludes } from "./include.ts"
 import { findMissingTargets, loadLinks, saveLinks } from "./links.ts"
 import { parseQuery, type Query } from "./query.ts"
 import { whereSql } from "./where.ts"
@@ -75,7 +76,9 @@ export function createStore(db: Db, schema: ParsedSchema): Store {
       select = select.orderBy(sql.ref(`entry.${column}`), (by) => by[direction]().nullsLast())
     const rows = await select.limit(query.limit).offset(query.offset).execute()
     const links = await loadLinks(kysely, entity, query.stage, rows.map((row) => row.id))
-    return rows.map((row) => fromRow(schema, entity, row, links.get(row.id)!))
+    const entries = rows.map((row) => fromRow(schema, entity, row, links.get(row.id)!))
+    await applyIncludes({ db, schema, stage: query.stage }, entries, query.include)
+    return entries
   }
 
   async function checkedData(trx: Kysely<any>, entity: ParsedEntity, input: unknown) {

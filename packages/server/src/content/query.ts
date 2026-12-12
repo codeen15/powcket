@@ -15,6 +15,7 @@ const DEFAULT_LIMIT = 50
 const MAX_DEPTH = 5
 const MAX_CONDITIONS = 100
 const MAX_VALUES = 10_000 // SQLite allows about 32,000 in one statement
+const MAX_INCLUDE_DEPTH = 3
 const MAX_PATTERN = 1000
 
 export type Comparison = "eq" | "ne" | "in" | "notIn" | "gt" | "gte" | "lt" | "lte" | "contains" | "startsWith"
@@ -28,7 +29,16 @@ export type Condition =
   | { kind: "related"; entity: ParsedEntity; field: ParsedField; target: ParsedEntity; where: Condition }
 
 export type Order = { column: string; direction: "asc" | "desc" }
-export type Query = { where: Condition; orderBy: Order[]; limit: number; offset: number; stage: Stage }
+/** A field to replace with the content it points to. `target` is set for relations. */
+export type Include = { field: ParsedField; target?: ParsedEntity; nested: Include[] }
+export type Query = {
+  where: Condition
+  include: Include[]
+  orderBy: Order[]
+  limit: number
+  offset: number
+  stage: Stage
+}
 
 type ValueType = "text" | "number" | "boolean" | "date" | "other"
 
@@ -46,7 +56,7 @@ const SYSTEM_COLUMNS = new Map<string, ValueType>([
   ["updatedAt", "date"],
   ["publishedAt", "date"],
 ])
-const QUERY_KEYS = new Set(["where", "orderBy", "limit", "offset", "stage"])
+const QUERY_KEYS = new Set(["where", "include", "orderBy", "limit", "offset", "stage"])
 
 /** Checks a query from outside against the schema. Throws an ApiError listing every mistake. */
 export function parseQuery(schema: ParsedSchema, entity: ParsedEntity, raw: unknown): Query {
@@ -64,6 +74,7 @@ export function parseQuery(schema: ParsedSchema, entity: ParsedEntity, raw: unkn
 
   const query = {
     where: parseWhere(schema, entity, input.where ?? {}, report),
+    include: parseInclude(schema, entity, input.include ?? {}, "include", 1, report),
     orderBy: parseOrder(entity, input.orderBy ?? [], report),
     limit: limit as number,
     offset: offset as number,
@@ -160,6 +171,30 @@ function parseWhere(schema: ParsedSchema, root: ParsedEntity, input: unknown, re
   if (conditions > MAX_CONDITIONS) report("where", `must have at most ${MAX_CONDITIONS} conditions`)
   if (values > MAX_VALUES) report("where", `must have at most ${MAX_VALUES} values`)
   return where
+}
+
+function parseInclude(
+  schema: ParsedSchema,
+  entity: ParsedEntity,
+  input: unknown,
+  path: string,
+  depth: number,
+  report: Report,
+): Include[] {
+  if (!isObject(input)) return (report(path, "must be an object"), [])
+  if (depth > MAX_INCLUDE_DEPTH) return (report(path, `is nested more than ${MAX_INCLUDE_DEPTH} levels deep`), [])
+  return Object.entries(input).flatMap(([key, value]): Include[] => {
+    const at = `${path}.${key}`
+    const field = entity.fields.get(key)
+    if (field?.type === "blocks" || field?.type === "media")
+      return value === true ? [{ field, nested: [] }] : (report(at, "must be true"), [])
+    if (field?.type !== "relation") return (report(at, "isn't a relation, blocks or media field"), [])
+    const target = schema.entities.get(field.to)!
+    if (value === true) return [{ field, target, nested: [] }]
+    if (!isObject(value)) return (report(at, "must be true or { include }"), [])
+    for (const option of Object.keys(value)) if (option !== "include") report(`${at}.${option}`, "is not a known option")
+    return [{ field, target, nested: parseInclude(schema, target, value.include ?? {}, `${at}.include`, depth + 1, report) }]
+  })
 }
 
 function parseOrder(entity: ParsedEntity, input: unknown, report: Report): Order[] {

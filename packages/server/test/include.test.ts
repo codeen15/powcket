@@ -1,0 +1,159 @@
+import type { LogEvent } from "kysely"
+import { expect, test } from "vitest"
+import { createStore } from "../src/content/store.ts"
+import { createTables } from "../src/db/tables.ts"
+import { describeEachDb, type OpenDb } from "./databases.ts"
+import { failure } from "./failure.ts"
+import { blog } from "./fixtures.ts"
+
+async function setUp(open: OpenDb, log?: (event: LogEvent) => void) {
+  const db = await open({ log })
+  await createTables(db, blog)
+  const store = createStore(db, blog)
+  const publishNew = async (entity: string, data: object) => {
+    const { id } = await store.create(entity, data)
+    await store.publish(entity, id)
+    return id
+  }
+  return { store, publishNew }
+}
+
+describeEachDb("include", (open) => {
+  test("includes one, many in order, and nested relations", async () => {
+    const { store, publishNew } = await setUp(open)
+    const company = await publishNew("companies", { name: "Acme" })
+    const author = await publishNew("authors", { name: "Ann", company })
+    const red = await publishNew("tags", { name: "red" })
+    const blue = await publishNew("tags", { name: "blue" })
+    await publishNew("posts", { title: "Hi", author, tags: [red, blue], cover: "m1" })
+    const include = { author: { include: { company: true } }, tags: true, cover: true }
+    const [post] = await store.find("posts", { include })
+    expect(post).toMatchObject({
+      author: { id: author, name: "Ann", company: { id: company, name: "Acme" }, favourites: [] },
+      tags: [
+        { id: red, name: "red" },
+        { id: blue, name: "blue" },
+      ],
+      cover: { id: "m1" },
+    })
+    const [plain] = await store.find("posts", {})
+    expect(plain).toMatchObject({ author: { id: author }, tags: [{ id: red }, { id: blue }] })
+  })
+
+  test("includes relations inside blocks", async () => {
+    const { store, publishNew } = await setUp(open)
+    const ann = await publishNew("authors", { name: "Ann" })
+    const post = await publishNew("posts", { title: "Hi" })
+    await publishNew("pages", {
+      body: [
+        { type: "hero", id: "h", heading: "x" },
+        { type: "quote", id: "q1", by: ann, related: [post] },
+        { type: "quote", id: "q2" },
+      ],
+    })
+    const [page] = await store.find("pages", { include: { body: true } })
+    expect(page!.body).toMatchObject([
+      { type: "hero", heading: "x" },
+      { type: "quote", by: { id: ann, name: "Ann" }, related: [{ id: post, title: "Hi" }] },
+      { type: "quote", by: null, related: [] },
+    ])
+  })
+
+  test("an unpublished target is null in published reads and present in draft reads", async () => {
+    const { store, publishNew } = await setUp(open)
+    const author = (await store.create("authors", { name: "Secret" })).id
+    const tag = (await store.create("tags", { name: "hidden" })).id
+    await publishNew("posts", { title: "Hi", author, tags: [tag] })
+    await publishNew("pages", { body: [{ type: "quote", by: author }] })
+    const include = { author: true, tags: true }
+    expect((await store.find("posts", { include }))[0]).toMatchObject({ author: null, tags: [] })
+    expect((await store.find("posts", { include, stage: "draft" }))[0]).toMatchObject({
+      author: { name: "Secret" },
+      tags: [{ name: "hidden" }],
+    })
+    const [page] = await store.find("pages", { include: { body: true } })
+    expect(page!.body).toMatchObject([{ by: null }])
+  })
+
+  test("published reads include the target's published values, not its draft", async () => {
+    const { store, publishNew } = await setUp(open)
+    const author = await publishNew("authors", { name: "Ann" })
+    await publishNew("posts", { title: "Hi", author })
+    await store.update("authors", author, { name: "Zed" })
+    expect((await store.find("posts", { include: { author: true } }))[0]).toMatchObject({ author: { name: "Ann" } })
+  })
+
+  test("a deleted target is null, or dropped from a list", async () => {
+    const { store, publishNew } = await setUp(open)
+    const author = await publishNew("authors", { name: "Ann" })
+    const red = await publishNew("tags", { name: "red" })
+    const blue = await publishNew("tags", { name: "blue" })
+    await publishNew("posts", { title: "Hi", author, tags: [red, blue] })
+    await store.delete("authors", author)
+    await store.delete("tags", red)
+    const [post] = await store.find("posts", { include: { author: true, tags: true } })
+    expect(post).toMatchObject({ author: null, tags: [{ name: "blue" }] })
+  })
+
+  test("circular includes stop at the requested depth", async () => {
+    const { store, publishNew } = await setUp(open)
+    const author = await publishNew("authors", { name: "Ann" })
+    const post = await publishNew("posts", { title: "Hi", author })
+    await store.update("authors", author, { favourites: [post] })
+    await store.publish("authors", author)
+    const include = { author: { include: { favourites: { include: { author: true } } } } }
+    const [found] = await store.find("posts", { include })
+    expect(found).toMatchObject({
+      author: { favourites: [{ title: "Hi", author: { name: "Ann", favourites: [{ id: post }] } }] },
+    })
+    expect(JSON.parse(JSON.stringify(found))).toEqual(found)
+  })
+
+  test("works for singletons", async () => {
+    const { store, publishNew } = await setUp(open)
+    const home = await publishNew("pages", { title: "Home" })
+    await store.updateSingleton("siteSettings", { name: "Bakery", home })
+    const found = await store.getSingleton("siteSettings", { include: { home: true }, stage: "draft" })
+    expect(found).toMatchObject({ home: { title: "Home" } })
+  })
+
+  test("uses the same number of queries for 1 row and 20 rows", async () => {
+    let queries = 0
+    const { store, publishNew } = await setUp(open, () => queries++)
+    for (let n = 0; n < 20; n++) {
+      const author = await publishNew("authors", { name: `Author ${n}` })
+      const tag = await publishNew("tags", { name: `tag ${n}` })
+      await publishNew("posts", { title: `Post ${n}`, author, tags: [tag] })
+    }
+    const countFor = async (limit: number) => {
+      queries = 0
+      expect(await store.find("posts", { limit, include: { author: true, tags: true } })).toHaveLength(limit)
+      return queries
+    }
+    const single = await countFor(1)
+    expect(single).toBeGreaterThan(1)
+    expect(await countFor(20)).toBe(single)
+  })
+
+  test("rejects mistakes with the path", async () => {
+    const { store } = await setUp(open)
+    const tooDeep = {
+      author: { include: { favourites: { include: { author: { include: { company: true } } } } } },
+    }
+    const cases: [unknown, string][] = [
+      [{ title: true }, "include.title"],
+      [{ nope: true }, "include.nope"],
+      [{ author: false }, "include.author"],
+      [{ author: { includ: {} } }, "include.author.includ"],
+      [{ author: { include: { nope: true } } }, "include.author.include.nope"],
+      [{ cover: { include: {} } }, "include.cover"],
+      [tooDeep, "include.author.include.favourites.include.author.include"],
+      ["author", "include"],
+    ]
+    for (const [include, path] of cases)
+      expect([include, await failure(store.find("posts", { include }))]).toEqual([
+        include,
+        { code: "bad_query", paths: [path] },
+      ])
+  })
+})
