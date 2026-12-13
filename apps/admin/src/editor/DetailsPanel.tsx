@@ -73,7 +73,7 @@ export function DetailsPanel({
         </dl>
       ) : null}
       {canDelete ? (
-        <Key variant="danger" className="mt-auto self-start" disabled={busy} icon={<TrashIcon className="size-4" />} onClick={onDelete}>
+        <Key variant="danger" className="mt-auto" disabled={busy} icon={<TrashIcon className="size-4" />} onClick={onDelete}>
           Delete entry
         </Key>
       ) : null}

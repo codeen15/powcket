@@ -83,6 +83,14 @@
     background: var(--body);
   }
 
+  /* Utilities win over this, so disabled controls and drag handles keep their own cursors. */
+  button:enabled,
+  select:enabled,
+  :is(input[type="checkbox"], input[type="radio"]):enabled,
+  label:has(input:is([type="checkbox"], [type="radio"]):enabled) {
+    cursor: pointer;
+  }
+
   code,
   kbd,
   pre,
