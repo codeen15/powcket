@@ -330,6 +330,33 @@ describeEachDb("migrate", (open) => {
     expect(plan.changes.length).toBeGreaterThan(7)
   })
 
+  test("reordering fields and changing labels changes no content and loses nothing", async () => {
+    const db = await open()
+    await applySchema(db, base as SchemaDef, { source: "file" })
+    await seed(createStore(db, parseSchema(base)))
+    const { _schema_revisions: before, ...content } = await dump(db)
+    const plan = await applySchema(
+      db,
+      edited((s, posts) => {
+        s.collections.posts.fields = { body: posts.body, ...posts }
+        s.collections.posts.label = "News"
+        s.collections.posts.icon = "newspaper"
+        posts.kind.options = ["b", "a"]
+        posts.kind.label = "Kind of post"
+        s.blocks.hero.fields = { size: s.blocks.hero.fields.size, heading: s.blocks.hero.fields.heading }
+        s.blocks.hero.label = "Banner"
+      }),
+      { source: "live" },
+    )
+    expect(plan).toMatchObject({ losses: [], blocked: [], warnings: [] })
+    expect(plan.changes.map((change) => change.kind).toSorted()).toEqual(
+      ["changeIcon", "relabel", "relabel", "relabel", "reorder", "reorder", "reorder"],
+    )
+    const { _schema_revisions: after, ...contentAfter } = await dump(db)
+    expect(contentAfter).toEqual(content)
+    expect(JSON.parse(after!)).toHaveLength(JSON.parse(before!).length + 1)
+  })
+
   test("planning changes nothing", async () => {
     const { db, store } = await setUp(open)
     await seed(store)

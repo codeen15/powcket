@@ -2,6 +2,7 @@ import type { Stage } from "@powcket/schema"
 import {
   convertValue,
   diffSchemas,
+  DISPLAY_CHANGES,
   hasContent,
   type ParsedEntity,
   type ParsedField,
@@ -49,7 +50,7 @@ export function withChangedFields(pairs: EntityPair[], from: ParsedSchema, to: P
   const changed = new Set<string>()
   for (const change of diffSchemas(from, to)) {
     const { owner, kind } = change
-    if (kind === "renameOwner" || kind === "renameField" || kind === "addOwner") continue
+    if (kind === "renameOwner" || kind === "renameField" || kind === "addOwner" || DISPLAY_CHANGES.has(kind)) continue
     if (owner.kind === "block") changed.add(owner.id)
     else if (kind === "changeField") changed.add(`${owner.id}/${change.to.id}`)
     else if (kind === "addField" || kind === "dropField") changed.add(`${owner.id}/${change.field.id}`)

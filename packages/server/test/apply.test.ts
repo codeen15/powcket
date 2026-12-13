@@ -84,8 +84,12 @@ describeEachDb("apply", (open) => {
   test("a change to an icon is recorded without touching tables", async () => {
     const db = await open()
     await file(db, base)
-    expect((await file(db, edited((posts) => (posts.icon = "star")))).changes).toEqual([])
+    const { _schema_revisions: _before, ...tables } = await dump(db)
+    const { changes } = await file(db, edited((posts) => (posts.icon = "star")))
+    expect(changes).toMatchObject([{ kind: "changeIcon", owner: { name: "posts" }, from: undefined, to: "star" }])
     expect((await newest(db)).schema.collections.posts!.icon).toBe("star")
+    const { _schema_revisions: _after, ...tablesAfter } = await dump(db)
+    expect(tablesAfter).toEqual(tables)
   })
 
   test("losing content needs confirmation, and nothing changes without it", async () => {

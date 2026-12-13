@@ -190,3 +190,84 @@ test("sameSchema ignores key order, the marker and unset options, but not settin
   expect(changed((s) => (s.collections.posts.icon = "star"))).toBe(false)
   expect(changed((s) => rename(s.collections.posts.fields, "title", "name"))).toBe(false)
 })
+
+const fieldNames = (schema: any) => Object.keys(schema.collections.posts.fields)
+const reorder =
+  (...names: string[]): Edit =>
+  (s) => {
+    const fields = s.collections.posts.fields
+    s.collections.posts.fields = Object.fromEntries([...names, ...Object.keys(fields)].map((name) => [name, fields[name]]))
+  }
+
+test("sameSchema notices field order", () => {
+  const { posts, authors } = base.collections
+  const title = posts.fields.title
+  const keysMoved = { ...base, collections: { posts: { fields: posts.fields, id: posts.id }, authors } }
+  expect(sameSchema(base, keysMoved)).toBe(true)
+  const settingsMoved = structuredClone(base)
+  settingsMoved.collections.posts.fields.title = { type: title.type, id: title.id }
+  expect(sameSchema(base, settingsMoved)).toBe(true)
+  const fieldsMoved = structuredClone(base)
+  reorder("body")(fieldsMoved)
+  expect(sameSchema(base, fieldsMoved)).toBe(false)
+})
+
+test("a live reorder survives a pull when the file did not reorder", () => {
+  const { schema, conflicts } = merge(reorder("body", "author"), (s) => {
+    s.collections.posts.fields.local = { id: "f_local", type: "number" }
+    s.collections.posts.fields.title.required = true
+  })
+  expect(conflicts).toEqual([])
+  expect(fieldNames(schema)).toEqual(["body", "author", "title", "local"])
+  expect(schema.collections.posts.fields.title.required).toBe(true)
+})
+
+test("a field the file added comes after live's order, even when it removed others", () => {
+  const { schema } = merge(reorder("body"), (s) => {
+    s.collections.posts.fields = { local: { id: "f_local", type: "number" }, ...s.collections.posts.fields }
+    delete s.collections.posts.fields.author
+  })
+  expect(fieldNames(schema)).toEqual(["body", "title", "local"])
+})
+
+test("both sides reordering the same fields differently is a conflict", () => {
+  const live = reorder("body", "title")
+  const local = (s: any) => {
+    reorder("author")(s)
+    s.collections.posts.fields.local = { id: "f_local", type: "number" }
+  }
+  expect(merge(live, local).conflicts).toEqual([
+    { path: "collections.posts.fields", live: ["body", "title", "author"], local: ["author", "title", "body", "local"] },
+  ])
+  expect(fieldNames(merge(live, local, "live").schema)).toEqual(["body", "title", "author", "local"])
+  expect(fieldNames(merge(live, local, "local").schema)).toEqual(["author", "title", "body", "local"])
+  const same = merge(reorder("body"), (s) => {
+    reorder("body")(s)
+    s.collections.posts.fields.local = { id: "f_local", type: "number" }
+  })
+  expect(same.conflicts).toEqual([])
+  expect(fieldNames(same.schema)).toEqual(["body", "title", "author", "local"])
+})
+
+test("deleting a collection the other side reordered is a conflict", () => {
+  const remove: Edit = (s) => delete s.collections.posts
+  expect(merge(remove, reorder("body")).conflicts).toMatchObject([{ path: "collections.posts", live: undefined }])
+})
+
+test("labels merge like other settings", () => {
+  const { schema, conflicts } = merge(
+    (s) => {
+      s.collections.posts.label = "News"
+      s.collections.posts.fields.title.label = "Headline"
+    },
+    (s) => {
+      s.collections.authors.icon = "user"
+      s.collections.posts.fields.author.required = true
+    },
+  )
+  expect(conflicts).toEqual([])
+  expect(schema.collections.posts.label).toBe("News")
+  expect(schema.collections.authors.icon).toBe("user")
+  expect(schema.collections.posts.fields.title.label).toBe("Headline")
+  expect(schema.collections.posts.fields.author.required).toBe(true)
+})

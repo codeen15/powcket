@@ -9,21 +9,32 @@ export type Change =
   | { kind: "addField" | "dropField"; owner: Owner; field: ParsedField }
   | { kind: "renameField"; owner: Owner; field: ParsedField; from: string }
   | { kind: "changeField"; owner: Owner; from: ParsedField; to: ParsedField }
+  /** Without `field`, the order of the owner's fields. With it, the order of that select's options. */
+  | { kind: "reorder"; owner: Owner; field?: ParsedField }
+  | { kind: "relabel"; owner: Owner; field?: ParsedField; from: string | undefined; to: string | undefined }
+  | { kind: "changeIcon"; owner: Owner; from: string | undefined; to: string | undefined }
 
-type FullOwner = Owner & { fields: Map<string, ParsedField> }
+type FullOwner = Owner & { label?: string | undefined; icon?: string | undefined; fields: Map<string, ParsedField> }
 
-/** Lists what changed, leaving out settings that don't affect content: icons, preview addresses and order. */
+/** Changes that only affect how the admin shows things, never the stored content. */
+export const DISPLAY_CHANGES: ReadonlySet<Change["kind"]> = new Set(["reorder", "relabel", "changeIcon"])
+
+/** Lists what changed, leaving out preview addresses, which only the admin uses. */
 export function diffSchemas(from: ParsedSchema, to: ParsedSchema): Change[] {
   const before = ownersById(from)
   const after = ownersById(to)
   const changes: Change[] = []
-  for (const { fields, ...owner } of after.values()) {
+  for (const full of after.values()) {
+    const { fields } = full
+    const owner: Owner = { kind: full.kind, id: full.id, name: full.name }
     const old = before.get(owner.id)
     if (!old) {
       changes.push({ kind: "addOwner", owner })
       continue
     }
     if (old.name !== owner.name) changes.push({ kind: "renameOwner", owner, from: old.name })
+    if (old.label !== full.label) changes.push({ kind: "relabel", owner, from: old.label, to: full.label })
+    if (old.icon !== full.icon) changes.push({ kind: "changeIcon", owner, from: old.icon, to: full.icon })
     const oldFields = new Map([...old.fields.values()].map((field) => [field.id, field]))
     for (const field of fields.values()) {
       const oldField = oldFields.get(field.id)
@@ -34,13 +45,20 @@ export function diffSchemas(from: ParsedSchema, to: ParsedSchema): Change[] {
       }
       if (oldField.name !== field.name) changes.push({ kind: "renameField", owner, field, from: oldField.name })
       const oldSettings = settings(from, old, oldField)
-      if (changedSettings(oldSettings, settings(to, { ...owner, fields }, field)).length > 0)
+      if (changedSettings(oldSettings, settings(to, full, field)).length > 0)
         changes.push({ kind: "changeField", owner, from: oldField, to: field })
+      else if (oldField.type === "select" && field.type === "select" && !sameOrder(oldField.options, field.options))
+        changes.push({ kind: "reorder", owner, field })
+      if (oldField.label !== field.label)
+        changes.push({ kind: "relabel", owner, field, from: oldField.label, to: field.label })
     }
     for (const field of oldFields.values()) changes.push({ kind: "dropField", owner, field })
+    const [oldIds, newIds] = [old, full].map((side) => [...side.fields.values()].map((field) => field.id))
+    const shared = (ids: string[], other: string[]) => ids.filter((id) => other.includes(id))
+    if (!sameOrder(shared(oldIds!, newIds!), shared(newIds!, oldIds!))) changes.push({ kind: "reorder", owner })
   }
-  for (const { fields: _fields, ...owner } of before.values())
-    if (!after.has(owner.id)) changes.push({ kind: "dropOwner", owner })
+  for (const { kind, id, name } of before.values())
+    if (!after.has(id)) changes.push({ kind: "dropOwner", owner: { kind, id, name } })
   return changes
 }
 
@@ -62,6 +80,16 @@ export function describeChange(change: Change): string {
       return `Rename field "${change.from}" to "${change.field.name}" in "${owner.name}"`
     case "changeField":
       return `Change field "${change.to.name}" in "${owner.name}": ${changedKeys(change.from, change.to).join(", ")}`
+    case "reorder":
+      return change.field
+        ? `Reorder the options of "${change.field.name}" in "${owner.name}"`
+        : `Reorder the fields of "${owner.name}"`
+    case "relabel": {
+      const thing = change.field ? `"${change.field.name}" in "${owner.name}"` : `"${owner.name}"`
+      return change.to === undefined ? `Remove the label of ${thing}` : `Change the label of ${thing} to "${change.to}"`
+    }
+    case "changeIcon":
+      return `Change the icon of "${owner.name}"`
   }
 }
 
@@ -88,6 +116,10 @@ function plainSettings(field: ParsedField): Record<string, unknown> {
     to: field.type === "relation" ? field.targetId : undefined,
     many: field.type === "relation" ? (field.many ?? false) : undefined,
   }
+}
+
+function sameOrder(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((item, n) => item === b[n])
 }
 
 function changedSettings(from: Record<string, unknown>, to: Record<string, unknown>): string[] {

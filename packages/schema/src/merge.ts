@@ -50,7 +50,7 @@ export function mergeSchemas(input: MergeInput): { schema: SchemaDef; conflicts:
     }
     const item = mergeItem(path, old, a, b)!
     const fields = new Map<string, Item>()
-    for (const fieldId of new Set([...b.fields.keys(), ...a.fields.keys()])) {
+    for (const fieldId of fieldOrder(old, a, b, (show) => choose(`${path}.fields`, show, a, b))) {
       const sides = [old?.fields.get(fieldId), a.fields.get(fieldId), b.fields.get(fieldId)] as const
       const field = mergeItem(`${path}.fields.${(sides[2] ?? sides[1])!.name}`, ...sides)
       if (field) fields.set(fieldId, field)
@@ -62,11 +62,39 @@ export function mergeSchemas(input: MergeInput): { schema: SchemaDef; conflicts:
   return { schema: conflicts.length > 0 ? input.local : writeSchema(merged, order, input.local), conflicts }
 }
 
-/** True if two schemas mean the same. Ignores key order, unset options and the `pulledRevision` marker. */
+/**
+ * The order of a merged owner's fields: the order of whichever side reordered the fields it shares with
+ * base, followed by the fields only the other side has. `choose` settles two different reorders.
+ */
+function fieldOrder(old: Owner | undefined, live: Owner, local: Owner, choose: (show: (side: Owner) => string[]) => Owner) {
+  const ids = (side: Owner, other: Owner) => [...side.fields.keys()].filter((id) => other.fields.has(id))
+  const reordered = (side: Owner) => old !== undefined && !sameOrder(ids(side, old), ids(old, side))
+  let first = local
+  if (reordered(live) && !reordered(local)) first = live
+  else if (reordered(live) && !sameOrder(ids(live, local), ids(local, live)))
+    first = choose((side) => [...side.fields.values()].map((field) => field.name))
+  const second = first === local ? live : local
+  return new Set([...first.fields.keys(), ...second.fields.keys()])
+}
+
+function sameOrder(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((item, n) => item === b[n])
+}
+
+/**
+ * True if two schemas mean the same. Ignores key order, unset options and the `pulledRevision` marker,
+ * but not the order of fields.
+ */
 export function sameSchema(a: SchemaDef, b: SchemaDef): boolean {
-  const text = ({ pulledRevision: _marker, ...schema }: SchemaDef) =>
-    canonical({ ...schema, singletons: schema.singletons ?? {}, blocks: schema.blocks ?? {} })
+  const text = (schema: SchemaDef) => canonical(GROUPS.map((group) => ordered(schema[group] ?? {})))
   return text(a) === text(b)
+}
+
+/** Owners with their fields as a list of name and settings, so that comparing them notices field order. */
+function ordered(owners: Readonly<Record<string, EntityDef | BlockDef>>): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(owners).map(([name, owner]) => [name, { ...owner, fields: Object.entries(owner.fields) }]),
+  )
 }
 
 function canonical(value: unknown): string {
@@ -84,7 +112,7 @@ function sameItem(a: Item | undefined, b: Item | undefined): boolean {
 
 function sameOwner(a: Owner, b: Owner): boolean {
   const sameFields = [...a.fields].every(([id, field]) => sameItem(field, b.fields.get(id)))
-  return sameItem(a, b) && a.fields.size === b.fields.size && sameFields
+  return sameItem(a, b) && sameOrder([...a.fields.keys()], [...b.fields.keys()]) && sameFields
 }
 
 function readSide(schema: SchemaDef): Side {
