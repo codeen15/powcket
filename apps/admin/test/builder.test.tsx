@@ -146,10 +146,13 @@ it("locked production shows the banner and disables editing", async () => {
 it("unlocking asks first, then enables editing", async () => {
   const user = userEvent.setup()
   const unlocked = { locked: false, changedBy: { name: "Ada" }, changedAt: "2026-12-13T10:00:00.000Z" }
+  // Each action refreshes the state afterwards, which then has the new lock
+  let lock: unknown = locked.lock
   const mock = serve(locked, {
     handlers: {
-      "POST /api/schema/unlock": { data: unlocked },
-      "POST /api/schema/lock": { data: { ...unlocked, locked: true } },
+      "GET /api/schema/state": () => ({ data: { ...locked, lock } }),
+      "POST /api/schema/unlock": () => ({ data: (lock = unlocked) }),
+      "POST /api/schema/lock": () => ({ data: (lock = { ...unlocked, locked: true }) }),
     },
   })
   await open("/admin/content-types")

@@ -1,31 +1,65 @@
 import type { BlockDef, EntityDef, Field, SchemaDef } from "@powcket/schema"
+import type { Issue } from "@powcket/schema/validate"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useBlocker, useNavigate } from "@tanstack/react-router"
 import { useEffect, useMemo, useReducer, useRef, useState } from "react"
-import { lockSchema, schemaStateQuery, unlockSchema, type SchemaState } from "../api/schema.ts"
+import { ApiFailure } from "../api/client.ts"
+import {
+  checkSchemaChange,
+  lockSchema,
+  saveSchemaChange,
+  schemaStateQuery,
+  unlockSchema,
+  type PlanView,
+  type SchemaState,
+} from "../api/schema.ts"
 import { Confirm } from "../components/Confirm.tsx"
 import { Key } from "../components/Key.tsx"
+import { onBeforeLogout } from "../editor/beforeLogout.ts"
 import { contentTypesRoute, type BuilderSearch } from "../routes/content-types.tsx"
+import { refreshSchema } from "../schema/useSchema.ts"
 import { AddFieldMenu } from "./AddFieldMenu.tsx"
 import { addField, addType, countChanges, deleteField, issuesOf, moveField, type Group, type TypeRef } from "./draft.ts"
 import { FieldList } from "./FieldList.tsx"
 import { FieldSettings } from "./FieldSettings.tsx"
 import { LockBanner } from "./LockBanner.tsx"
+import { SaveBar } from "./SaveBar.tsx"
+import { ReloadDialog, SaveDialog } from "./SaveDialog.tsx"
 import { GROUPS, TypeList } from "./TypeList.tsx"
 import { TypeSettings } from "./TypeSettings.tsx"
 
 type Type = EntityDef | BlockDef
 
-/** The schema as saved (`base`, at `revision`) and the working copy being edited (`current`). */
-export type Draft = { base: SchemaDef; revision: string | null; current: SchemaDef }
-type DraftAction = { kind: "change"; schema: SchemaDef }
+/**
+ * The schema as saved (`base`, at `revision`) and the working copy being edited (`current`). `saved` is true right
+ * after a save, until the next change.
+ */
+export type Draft = { base: SchemaDef; revision: string | null; current: SchemaDef; saved: boolean }
+type DraftAction =
+  | { kind: "change"; schema: SchemaDef }
+  | { kind: "discard" }
+  /** Starts again from the server's schema, after a save or a reload. */
+  | { kind: "reset"; schema: SchemaDef; revision: string | null; saved: boolean }
 
 function reduceDraft(draft: Draft, action: DraftAction): Draft {
   switch (action.kind) {
     case "change":
-      return { ...draft, current: action.schema }
+      return { ...draft, current: action.schema, saved: false }
+    case "discard":
+      return { ...draft, current: draft.base, saved: false }
+    case "reset":
+      return { base: action.schema, revision: action.revision, current: action.schema, saved: action.saved }
   }
 }
+
+/** Where saving is: asking the server what the change would do, showing that, or saying the content types moved on. */
+type Saving =
+  | { step: "checking" }
+  | { step: "summary"; plan: PlanView; notice: string | null; error: string | null; busy: boolean }
+  | { step: "reload"; message: string; canKeep: boolean; error: string | null; busy: boolean }
+
+const STALE = "Someone saved a change to the content types since you opened them. Reload to see it. Your unsaved changes will be lost."
+const LOSE_CHANGES = "Your unsaved changes will be lost."
 
 /** The content type builder: types on the left, the selected type's fields in the middle, a field's settings on the right. */
 export function BuilderPage() {
@@ -54,8 +88,12 @@ function Builder({ state, refreshError }: { state: SchemaState; refreshError: st
   const navigate = useNavigate()
   const search = contentTypesRoute.useSearch()
   // The working copy starts from the schema as first loaded. Later answers only bring a new lock state.
-  const [draft, dispatch] = useReducer(reduceDraft, state, (first): Draft => ({ base: first.schema, revision: first.revision, current: first.schema }))
-  const { base, current } = draft
+  const [draft, dispatch] = useReducer(
+    reduceDraft,
+    state,
+    (first): Draft => ({ base: first.schema, revision: first.revision, current: first.schema, saved: false }),
+  )
+  const { base, revision, current } = draft
   const editable = state.mode === "dev" || state.lock?.locked === false
 
   // Old addresses of renamed types, and old names of renamed fields (after their type's address), so the selection
@@ -72,8 +110,10 @@ function Builder({ state, refreshError }: { state: SchemaState; refreshError: st
   }, [navigate, selection.key, selection.field, search.type, search.field])
 
   // Focus moves after the change it follows has rendered: to a new field's settings, or to the field that took a
-  // deleted one's place
-  const pendingFocus = useRef<{ to: "settings"; field: string } | { to: "row"; field: string } | { to: "add" } | null>(null)
+  // deleted one's place. After a save, to "Saved", and after the changes are dropped, to the top of the builder.
+  const pendingFocus = useRef<
+    { to: "settings"; field: string } | { to: "row"; field: string } | { to: "add" } | { to: "saved" } | { to: "top" } | null
+  >(null)
   useEffect(() => {
     const focus = pendingFocus.current
     if (!focus) return
@@ -83,30 +123,165 @@ function Builder({ state, refreshError }: { state: SchemaState; refreshError: st
       document.querySelector<HTMLElement>("[data-field-heading]")?.focus()
     } else if (focus.to === "row") {
       document.querySelector<HTMLElement>(`[data-field-row="${CSS.escape(focus.field)}"] a`)?.focus()
-    } else {
+    } else if (focus.to === "add") {
       document.querySelector<HTMLElement>("[data-add-field] button")?.focus()
+    } else if (focus.to === "saved") {
+      document.querySelector<HTMLElement>("[data-saved]")?.focus()
+    } else {
+      document.querySelector<HTMLElement>("[data-builder-top]")?.focus()
     }
     pendingFocus.current = null
   })
 
   /** New types (by id) and fields (by type and field id) whose name was typed by hand, so it no longer follows the label. */
   const [namedByHand, setNamedByHand] = useState<ReadonlySet<string>>(new Set())
-  const issues = useMemo(() => issuesOf(current), [current])
+  /** What the server found wrong with the schema it was sent. They stand until the working copy changes. */
+  const [serverIssues, setServerIssues] = useState<{ schema: SchemaDef; issues: Issue[] } | null>(null)
+  const issues = useMemo(() => {
+    const own = issuesOf(current)
+    return serverIssues?.schema === current ? [...own, ...serverIssues.issues] : own
+  }, [current, serverIssues])
 
   // Leaving the builder with unsaved changes asks first. Moving between types and fields doesn't.
+  const count = useMemo(() => countChanges(base, current), [base, current])
+  const hasChanges = count > 0
   const changed = useRef(false)
-  changed.current = useMemo(() => countChanges(base, current), [base, current]) > 0
+  changed.current = hasChanges
   const blocker = useBlocker({
     shouldBlockFn: ({ current: from, next }) => changed.current && from.pathname !== next.pathname,
     enableBeforeUnload: () => changed.current,
     withResolver: true,
   })
+  // Logging out leaves without the router asking, so it asks the same question here
+  const [logoutAsk, setLogoutAsk] = useState<((go: boolean) => void) | null>(null)
+  useEffect(() => {
+    if (!hasChanges) return
+    return onBeforeLogout(
+      () =>
+        new Promise<boolean>((resolve) =>
+          setLogoutAsk(() => (go: boolean) => {
+            setLogoutAsk(null)
+            resolve(go)
+          }),
+        ),
+    )
+  }, [hasChanges])
 
   const [askUnlock, setAskUnlock] = useState(false)
+  const [askLock, setAskLock] = useState(false)
+  const [askDiscard, setAskDiscard] = useState(false)
+  const refreshState = () => queryClient.invalidateQueries({ queryKey: schemaStateQuery.queryKey })
   const lockChange = useMutation({
     mutationFn: (locked: boolean) => (locked ? lockSchema() : unlockSchema()),
-    onSuccess: (lock) => queryClient.setQueryData(schemaStateQuery.queryKey, (old) => (old ? { ...old, lock } : old)),
+    onSuccess: (lock, locked) => {
+      queryClient.setQueryData(schemaStateQuery.queryKey, (old) => (old ? { ...old, lock } : old))
+      // Nothing can be changed while locked, so changes not saved before locking are gone
+      if (locked && changed.current) {
+        dispatch({ kind: "discard" })
+        setServerIssues(null)
+        pendingFocus.current = { to: "top" }
+      }
+      void refreshState()
+    },
   })
+
+  const [saving, setSaving] = useState<Saving | null>(null)
+  /** Why asking the server what the change would do failed, when that doesn't fit anywhere else. */
+  const [checkError, setCheckError] = useState<string | null>(null)
+
+  /** The state as the server has it now. A refresh already on its way may have left before a save, so it is dropped. */
+  async function freshState(): Promise<SchemaState> {
+    await queryClient.cancelQueries({ queryKey: schemaStateQuery.queryKey })
+    return queryClient.fetchQuery(schemaStateQuery)
+  }
+
+  async function startSave() {
+    const sent = current
+    setCheckError(null)
+    setSaving({ step: "checking" })
+    try {
+      const plan = await checkSchemaChange(sent, revision)
+      setSaving({ step: "summary", plan, notice: null, error: null, busy: false })
+    } catch (error) {
+      answer(error, sent, null)
+    }
+  }
+
+  async function confirmSave(plan: PlanView) {
+    const sent = current
+    setSaving((was) => (was?.step === "summary" ? { ...was, error: null, busy: true } : was))
+    try {
+      await saveSchemaChange({ schema: sent, base: revision, allowDestructive: plan.losses.length > 0, losses: plan.losses })
+    } catch (error) {
+      answer(error, sent, plan)
+      return
+    }
+    let fresh: SchemaState | null = null
+    try {
+      fresh = await freshState()
+    } catch {
+      // Saved, but the new revision is unknown: the next save answers stale, and Reload brings it
+    }
+    dispatch({ kind: "reset", schema: fresh?.schema ?? sent, revision: fresh?.revision ?? revision, saved: true })
+    setSaving(null)
+    setServerIssues(null)
+    pendingFocus.current = { to: "saved" }
+    void refreshSchema(queryClient)
+  }
+
+  /** Deals with the server's answer to a check or a save. `shown` is the summary on screen when saving. */
+  function answer(error: unknown, sent: SchemaDef, shown: PlanView | null) {
+    const failure = error instanceof ApiFailure ? error : null
+    const message = error instanceof Error ? error.message : String(error)
+    switch (failure?.code) {
+      case "stale":
+        setSaving({ step: "reload", message: STALE, canKeep: false, error: null, busy: false })
+        return
+      case "file_changed":
+        // The server says which: changed on disk, or hand edits waiting in the terminal
+        setSaving({ step: "reload", message, canKeep: true, error: null, busy: false })
+        return
+      case "locked":
+        // The changes stay, read-only, until editing is unlocked again
+        setSaving(null)
+        void refreshState()
+        return
+      case "invalid":
+        setSaving(null)
+        setServerIssues({ schema: sent, issues: failure.issues })
+        return
+    }
+    // losses_changed, destructive and blocked bring the plan as it is now, which asks again
+    const plan = failure?.extra.plan
+    if (isPlan(plan)) setSaving({ step: "summary", plan, notice: message, error: null, busy: false })
+    else if (shown) setSaving({ step: "summary", plan: shown, notice: null, error: message, busy: false })
+    else {
+      setSaving(null)
+      setCheckError(message)
+    }
+  }
+
+  async function reload() {
+    setSaving((was) => (was?.step === "reload" ? { ...was, error: null, busy: true } : was))
+    try {
+      const fresh = await freshState()
+      dispatch({ kind: "reset", schema: fresh.schema, revision: fresh.revision, saved: false })
+      setSaving(null)
+      setServerIssues(null)
+      pendingFocus.current = { to: "top" }
+      void refreshSchema(queryClient)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      setSaving((was) => (was?.step === "reload" ? { ...was, error: message, busy: false } : was))
+    }
+  }
+
+  function discard() {
+    dispatch({ kind: "discard" })
+    setServerIssues(null)
+    setCheckError(null)
+    pendingFocus.current = { to: "top" }
+  }
 
   function add(group: Group, label: string) {
     const added = addType(current, group, label)
@@ -144,12 +319,14 @@ function Builder({ state, refreshError }: { state: SchemaState; refreshError: st
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <h1 className="sr-only">Content types</h1>
+      <h1 data-builder-top tabIndex={-1} className="sr-only">
+        Content types
+      </h1>
       <LockBanner
         state={state}
         busy={lockChange.isPending}
         onUnlock={() => setAskUnlock(true)}
-        onLock={() => lockChange.mutate(true)}
+        onLock={() => (hasChanges ? setAskLock(true) : lockChange.mutate(true))}
       />
       {refreshError ? (
         <p role="status" className="border-b border-solid border-line bg-surface-2 px-pad py-2">
@@ -161,8 +338,9 @@ function Builder({ state, refreshError }: { state: SchemaState; refreshError: st
           {lockChange.error.message}
         </p>
       ) : null}
-      {/* Read-only shows everything and lets the selection move, but nothing can be changed */}
-      <fieldset disabled={!editable} className="flex min-h-0 min-w-0 flex-1">
+      {/* Read-only shows everything and lets the selection move, but nothing can be changed. Nor can it while the
+          server says what a change would do, so the summary is about the schema on screen. */}
+      <fieldset disabled={!editable || saving?.step === "checking"} className="flex min-h-0 min-w-0 flex-1">
         <TypeList
           schema={current}
           isUnsaved={(group, name) => savedVersion(base, { group, name }, current[group]![name]!) === undefined}
@@ -224,7 +402,69 @@ function Builder({ state, refreshError }: { state: SchemaState; refreshError: st
           )}
         </aside>
       </fieldset>
+      {checkError ? (
+        <p role="alert" className="border-t border-solid border-line bg-surface-2 px-pad py-2 text-danger">
+          {checkError}
+        </p>
+      ) : null}
+      <SaveBar
+        count={count}
+        saved={draft.saved}
+        blockedBy={!editable ? "Unlock editing to save your changes." : issues.length > 0 ? "Fix the problems marked above first" : null}
+        busy={saving !== null}
+        onDiscard={() => setAskDiscard(true)}
+        onSave={() => void startSave()}
+      />
 
+      {saving?.step === "summary" ? (
+        <SaveDialog
+          plan={saving.plan}
+          base={base}
+          current={current}
+          notice={saving.notice}
+          error={saving.error}
+          busy={saving.busy}
+          onConfirm={() => void confirmSave(saving.plan)}
+          onCancel={() => {
+            if (!saving.busy) setSaving(null)
+          }}
+        />
+      ) : null}
+      {saving?.step === "reload" ? (
+        <ReloadDialog
+          message={saving.message}
+          error={saving.error}
+          busy={saving.busy}
+          onReload={() => void reload()}
+          onKeep={saving.canKeep ? () => setSaving(null) : undefined}
+        />
+      ) : null}
+      {askDiscard ? (
+        <Confirm
+          title="Discard changes?"
+          body={LOSE_CHANGES}
+          action="Discard"
+          danger
+          onCancel={() => setAskDiscard(false)}
+          onConfirm={() => {
+            setAskDiscard(false)
+            discard()
+          }}
+        />
+      ) : null}
+      {askLock ? (
+        <Confirm
+          title="Lock editing?"
+          body={LOSE_CHANGES}
+          action="Lock"
+          danger
+          onCancel={() => setAskLock(false)}
+          onConfirm={() => {
+            setAskLock(false)
+            lockChange.mutate(true)
+          }}
+        />
+      ) : null}
       {askUnlock ? (
         <Confirm
           title="Unlock editing?"
@@ -237,19 +477,25 @@ function Builder({ state, refreshError }: { state: SchemaState; refreshError: st
           }}
         />
       ) : null}
-      {blocker.status === "blocked" ? (
+      {blocker.status === "blocked" || logoutAsk ? (
         <Confirm
           title="Leave without saving?"
-          body="Your unsaved changes will be lost."
+          body={LOSE_CHANGES}
           action="Leave"
           cancel="Stay"
           danger
-          onCancel={() => blocker.reset()}
-          onConfirm={() => blocker.proceed()}
+          onCancel={() => (logoutAsk ? logoutAsk(false) : blocker.reset?.())}
+          onConfirm={() => (logoutAsk ? logoutAsk(true) : blocker.proceed?.())}
         />
       ) : null}
     </div>
   )
+}
+
+function isPlan(value: unknown): value is PlanView {
+  if (!value || typeof value !== "object") return false
+  const plan = value as Record<string, unknown>
+  return ["changes", "losses", "blocked", "warnings"].every((key) => Array.isArray(plan[key]))
 }
 
 type Selection = { key?: string; ref?: TypeRef; type?: Type; field?: string }
