@@ -4,3 +4,5 @@ dist
 coverage
 .superpowers
 packages/server/admin
+test-results
+playwright-report

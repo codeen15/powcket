@@ -27,6 +27,32 @@ jobs:
       - run: pnpm check
       - run: node examples/quickstart/main.ts
 
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter admin exec playwright install --with-deps chromium
+      # Builds the admin, runs `powcket dev` with the test schema, and checks it in a browser.
+      - run: pnpm --filter admin e2e
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: admin-screenshots
+          path: apps/admin/e2e/screenshots/
+      - uses: actions/upload-artifact@v7
+        if: ${{ failure() }}
+        with:
+          name: playwright-report
+          path: |
+            apps/admin/e2e/playwright-report/
+            apps/admin/e2e/test-results/
+
   postgres:
     runs-on: ubuntu-latest
     services:
