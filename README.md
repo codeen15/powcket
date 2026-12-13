@@ -54,10 +54,56 @@ still running on the same database can fail on fields that were renamed or delet
 
 ### Schema edits in production
 
-Editing content types in production arrives with the admin. powcket is already prepared for it: if a database has
-edits that your file doesn't include, `start`, `apply` and `check` stop before changing anything. Run
-`powcket pull --database <address>`, commit the file, and deploy again. If you can't reach the database, use
-`powcket pull --url <address of the server>` with a `drafts` token in `POWCKET_TOKEN`.
+Editing content types in production arrives with the content type builder. powcket is already prepared for
+it: if a database has edits that your file doesn't include, `start`, `apply` and `check` stop before changing
+anything. Run `powcket pull --database <address>`, commit the file, and deploy again. If you can't reach the
+database, use `powcket pull --url <address of the server>` with a `drafts` token in `POWCKET_TOKEN`.
+
+## Editing content
+
+powcket has an admin for the people who write content. It runs inside the server, at `/admin`.
+
+1. Start the server with `powcket dev` (or `powcket start`).
+2. The first time, the terminal prints a link: "Open this link to create the owner account". Open it, then
+   choose your email, name and password. The code in the link works once.
+3. After that, open `/admin` on the server's address, such as http://127.0.0.1:4400/admin, and log in.
+
+To let someone else in, run `powcket invite` and send them the link or code it prints.
+
+Each collection has a list you can search, filter and sort, with 25 entries to a page. Select several entries
+to publish, unpublish or delete them at once. Singletons, such as site settings, open straight in the editor.
+
+### What the statuses mean
+
+| Status | Meaning |
+|---|---|
+| Draft | Never published. Websites can't see it, unless they use a `drafts` or `write` token. |
+| Published | Websites see exactly what you see in the editor. |
+| Changed | Published, and edited since. Websites still see the published version until you choose Publish changes. |
+
+### Saving
+
+There is no Save button. Your changes are saved as a draft shortly after you stop typing, and the top of the
+editor says "Saving…", "Saved" or "Not saved". Publishing is a separate step: choose Publish, or Publish changes
+for an entry that's already published.
+
+If the server can't be reached, "Not saved" appears with Retry. powcket tries again by itself a few times, and
+keeps your changes in the meantime. If your session ends, you're asked to log in again, and nothing you typed is
+lost.
+
+### When two people edit the same entry
+
+If someone else saves an entry while you're editing it, you see who it was, and your changes wait. Choose
+Reload to see their version, which discards your unsaved changes, or Overwrite to save yours over theirs. If it
+was you in another tab, it says so.
+
+### Coming later
+
+The admin doesn't have these yet:
+
+- **Media.** Media fields can't be filled in from the admin yet.
+- **The content type builder.** Change your content types in `powcket.schema.ts`.
+- **Preview** of an entry on your website.
 
 ## Accounts and tokens
 
@@ -65,8 +111,9 @@ Everything except `/api/health` and logging in needs an account or a token, incl
 
 ### The first account
 
-While there is no owner, `powcket dev` and `powcket start` print a setup code. It creates the first one.
-There is no login screen until the admin arrives, so for now you send the code yourself:
+While there is no owner, `powcket dev` and `powcket start` print a link with a setup code. Open it to create
+the first one, as described in [Editing content](#editing-content). Without a browser, you can send the code
+yourself:
 
 ```
 curl http://127.0.0.1:4400/api/auth/join -H "Content-Type: application/json" \
@@ -77,7 +124,8 @@ curl http://127.0.0.1:4400/api/auth/join -H "Content-Type: application/json" \
 - **Editors** can only read, change and publish content.
 
 `powcket invite` makes a code for another editor, and `powcket invite --role owner` for another owner. It
-works once, within 7 days, in the same way as the setup code.
+works once, within 7 days, in the same way as the setup code. Add `--url` with the server's address (or set
+`POWCKET_PUBLIC_URL`) to get a link to send instead.
 
 **Lost the only owner's password?** Run `powcket invite --role owner` on the server and create a new account
 with another email address. powcket sends no email, so there is no reset link. Then remove the old account:
@@ -143,7 +191,13 @@ pnpm install
 pnpm check                          # types and tests
 node examples/quickstart/main.ts    # create, publish and query content through the SDK
 pnpm --filter quickstart dev        # run the server on the example's schema file
+pnpm --filter admin dev             # work on the admin at http://localhost:5173/admin/, using the server on port 4400
+pnpm --filter admin e2e             # build the admin and check it in a browser
 ```
+
+`pnpm build` puts the admin in `packages/server/admin`, where the server serves it. For `admin dev`, set
+`POWCKET_PORT` if your server runs on another port. The browser checks need Playwright's Chromium once:
+`pnpm --filter admin exec playwright install chromium`.
 
 Tests run on SQLite and on an in-process Postgres. Set `TEST_DATABASE_URL` to also use a real Postgres server.
 
