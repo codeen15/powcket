@@ -16,7 +16,7 @@ import { fromRow, toColumns, toData, type EntryJson } from "./codec.ts"
 import { applyIncludes } from "./include.ts"
 import { findMissingTargets, knownTargets, loadLinks, saveLinks } from "./links.ts"
 import { parseQuery, type Query, type Status } from "./query.ts"
-import { whereSql } from "./where.ts"
+import { publishedVersionSql, whereSql } from "./where.ts"
 
 /** The id of a singleton's only entry. */
 export const SINGLETON_ID = "singleton"
@@ -68,10 +68,6 @@ export function createStore(db: Db, schema: ParsedSchema): Store {
       throw new ApiError("conflict", `"${path}" ${message}`, [{ path, message }])
     }
   }
-
-  /** The version of an entry's published row, or null. `alias` names the draft row's table in the query. */
-  const publishedVersionSql = (entity: ParsedEntity, alias: string) =>
-    sql<number | null>`(select p.${sql.ref("version")} from ${sql.table(entity.name)} as p where p.${sql.ref("id")} = ${sql.ref(`${alias}.id`)} and p.${sql.ref("stage")} = 'published')`
 
   /** The condition for a status filter on the draft rows of `alias`. */
   function statusSql(entity: ParsedEntity, alias: string, status: Status) {

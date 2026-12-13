@@ -2,11 +2,16 @@ import type { Stage } from "@powcket/schema"
 import { sql, type RawBuilder } from "kysely"
 import type { Db } from "../db/open.ts"
 import { isManyRelation, joinTable } from "../db/tables.ts"
+import type { ParsedEntity } from "@powcket/schema/validate"
 import type { Comparison, Condition } from "./query.ts"
 
 type Sql = RawBuilder<boolean>
 
 const SYMBOLS = { eq: "=", gt: ">", gte: ">=", lt: "<", lte: "<=" } as const
+
+/** The version of an entry's published row, or null if it has none. `alias` names the draft row's table in the query. */
+export const publishedVersionSql = (entity: ParsedEntity, alias: string) =>
+  sql<number | null>`(select p.${sql.ref("version")} from ${sql.table(entity.name)} as p where p.${sql.ref("id")} = ${sql.ref(`${alias}.id`)} and p.${sql.ref("stage")} = 'published')`
 
 /** Turns a checked filter into SQL. `alias` is the name of the table being filtered. */
 export function whereSql(kind: Db["kind"], stage: Stage, condition: Condition, alias: string): Sql {

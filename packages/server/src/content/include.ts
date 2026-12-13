@@ -6,6 +6,7 @@ import { namesOf } from "./actors.ts"
 import { fromRow, type EntryJson } from "./codec.ts"
 import { inBatches, loadLinks } from "./links.ts"
 import type { Include } from "./query.ts"
+import { publishedVersionSql } from "./where.ts"
 
 // Entries shared by several rows are written out for each of them, so nested includes multiply.
 // Without a limit, a short query could produce gigabytes and keep the server from answering anyone else.
@@ -82,8 +83,9 @@ async function loadEntries(
 ): Promise<Map<string, EntryJson>> {
   const entries = new Map<string, EntryJson>()
   for (const batch of inBatches(ids)) {
-    const query = db.kysely.selectFrom(entity.name).selectAll().where("stage", "=", stage).where("id", "in", batch)
-    const rows = await query.execute()
+    let query = db.kysely.selectFrom(`${entity.name} as entry`).selectAll("entry").where("entry.stage", "=", stage)
+    if (stage === "draft") query = query.select(publishedVersionSql(entity, "entry").as("publishedVersion"))
+    const rows = await query.where("entry.id", "in", batch).execute()
     const links = await loadLinks(db.kysely, entity, stage, rows.map((row) => row.id))
     const names = stage === "draft" ? await namesOf(db.kysely, rows.map((row) => row.updatedBy)) : undefined
     for (const row of rows) entries.set(row.id, fromRow(schema, entity, row, links.get(row.id)!, names))

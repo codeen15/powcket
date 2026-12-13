@@ -108,6 +108,24 @@ describeEachDb("include", (open) => {
     expect(JSON.parse(JSON.stringify(found))).toEqual(found)
   })
 
+  test("reports the published version of included drafts", async () => {
+    const { store, publishNew } = await setUp(open)
+    const ann = await publishNew("authors", { name: "Ann" })
+    const red = await publishNew("tags", { name: "red" })
+    const blue = await store.create("tags", { name: "blue" })
+    await store.update("authors", ann, { name: "Ann B" })
+    await publishNew("posts", { title: "Hi", author: ann, tags: [red, blue.id] })
+    const include = { author: true, tags: true }
+    const [post] = await store.find("posts", { include, stage: "draft" })
+    expect(post!.author).toMatchObject({ id: ann, version: 2, publishedVersion: 1 })
+    expect(post!.tags).toMatchObject([
+      { id: red, publishedVersion: 1 },
+      { id: blue.id, publishedVersion: null },
+    ])
+    const [live] = await store.find("posts", { include })
+    expect(live!.author).not.toHaveProperty("publishedVersion")
+  })
+
   test("works for singletons", async () => {
     const { store, publishNew } = await setUp(open)
     const home = await publishNew("pages", { title: "Home" })
