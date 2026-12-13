@@ -71,7 +71,7 @@ describe("issues", () => {
 
 describe("registry", () => {
   it("answers clearly for a type that has no input yet", () => {
-    show("body", { type: "richtext" })
+    show("body", { type: "blocks", allow: ["hero"] })
     expect(screen.getByText("This field type can't be edited here yet.")).toBeInTheDocument()
   })
 })

@@ -32,12 +32,14 @@ type ShellProps = {
   required?: boolean
   issues: string[]
   hint?: ReactNode
-  children(control: ControlAttributes): ReactNode
+  /** The second argument is the id of the label, for a control that a label's `for` cannot name, such as an editable element. */
+  children(control: ControlAttributes, labelId: string): ReactNode
 }
 
 /** A label, one control, and the hint and issues for it, tied together. The label is the control's name. */
 export function FieldShell({ label, required, issues, hint, children }: ShellProps) {
   const id = useId()
+  const labelId = `${id}-label`
   const hintId = `${id}-hint`
   const issuesId = `${id}-issues`
   const invalid = issues.length > 0
@@ -45,15 +47,18 @@ export function FieldShell({ label, required, issues, hint, children }: ShellPro
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-baseline gap-2">
-        <Label htmlFor={id}>{label}</Label>
+        <Label id={labelId} htmlFor={id}>{label}</Label>
         {required ? <span className="text-xs text-muted">Required</span> : null}
       </div>
-      {children({
-        id,
-        "aria-describedby": describedBy || undefined,
-        "aria-invalid": invalid || undefined,
-        "aria-required": required || undefined,
-      })}
+      {children(
+        {
+          id,
+          "aria-describedby": describedBy || undefined,
+          "aria-invalid": invalid || undefined,
+          "aria-required": required || undefined,
+        },
+        labelId,
+      )}
       {hint ? (
         <p id={hintId} className="text-sm text-muted">
           {hint}
