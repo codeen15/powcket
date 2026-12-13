@@ -78,9 +78,10 @@ Edits made in production have to reach your code before your next deploy:
    reach the database, use `powcket pull --url <address of the server>` with a `drafts` token in `POWCKET_TOKEN`.
 2. Commit the file and deploy it.
 
-If a database has edits that your file doesn't include, `start`, `apply` and `check` stop before changing anything
-and ask you to pull first. Restarting the server on the same file you deployed, without pulling, is fine: it keeps
-using the live edits, and prints a reminder to run `powcket pull`.
+If you deploy a changed file that doesn't include the database's live edits, `start` stops before changing anything
+and asks you to pull first. `apply` and `check` stop the same way for any file without them, even the one you
+deployed. Restarting the server on the same file you deployed, without pulling, is fine: it keeps using the live
+edits, and prints a reminder to run `powcket pull`.
 
 If you run several copies of the server on one database, each one picks up the others' live edits within a few
 seconds.
