@@ -1,10 +1,12 @@
+import { availableParallelism } from "node:os"
 import { defineConfig } from "vitest/config"
 
 export default defineConfig({
   test: {
     // With a worker per core, each starting its own PGlite and jsdom, the first tests in some files ran past their
-    // timeouts. Half the cores finished sooner, with nothing timing out.
-    maxWorkers: "50%",
+    // timeouts. Half the cores finished sooner, with nothing timing out. At least two, so a 2-core CI runner doesn't
+    // run every file one after another.
+    maxWorkers: Math.max(2, Math.floor(availableParallelism() / 2)),
     projects: [
       {
         test: {
