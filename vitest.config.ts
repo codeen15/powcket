@@ -1,5 +1,25 @@
 import { defineConfig } from "vitest/config"
 
 export default defineConfig({
-  test: { include: ["packages/*/test/**/*.test.ts"], testTimeout: 20_000, hookTimeout: 20_000 },
+  test: {
+    projects: [
+      {
+        test: {
+          name: "packages",
+          environment: "node",
+          include: ["packages/*/test/**/*.test.ts"],
+          testTimeout: 20_000,
+          hookTimeout: 20_000,
+        },
+      },
+      {
+        test: {
+          name: "admin",
+          environment: "jsdom",
+          include: ["apps/admin/test/**/*.test.{ts,tsx}"],
+          setupFiles: ["apps/admin/test/setup.ts"],
+        },
+      },
+    ],
+  },
 })

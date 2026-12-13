@@ -1,0 +1,100 @@
+/*
+ * Field kit design tokens. Components use these (directly or through the Tailwind theme in app.css)
+ * and never raw colour, spacing, radius or type values.
+ * Colours stay hex: test/tokens.test.ts parses this file and checks WCAG AA contrast.
+ * Values come from docs/superpowers/mockups/2026-12-13-admin-editor-and-builder.html.
+ */
+
+:root {
+  /* Type */
+  --font: "Archivo Variable", system-ui, sans-serif;
+  --mono: "JetBrains Mono Variable", ui-monospace, monospace;
+  --fvs: "wdth" 96;
+  --fs: 13px;
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-lg: 15px;
+  --fs-xl: 18px;
+  --lh: 1.45;
+  --lh-tight: 1.2;
+
+  /* Spacing: a 4px step, plus the sizes the layout is built from */
+  --space: 4px;
+  --row: 34px;
+  --nav-h: 28px;
+  --ctl: 28px;
+  --ctl-sm: 24px;
+  --pad: 16px;
+  --cell: 10px;
+  --side: 186px;
+
+  /* Radius */
+  --r-sm: 6px;
+  --r-md: 9px;
+  --r-lg: 12px;
+  --r-full: 9999px;
+
+  /* Lines and edges */
+  --border: 1px;
+  --edge-h: 2px;
+  --focus-w: 2px;
+
+  /* Motion */
+  --press: 80ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --press: 0ms; }
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --body: #e3e6eb;
+  --surface: #ffffff;
+  --surface-2: #f2f4f7;
+  --surface-3: #e9ecf1;
+  --text: #15181e;
+  --muted: #5a6170;
+  --line: #d4d8df;
+  --line-soft: #e8ebef;
+  --line-strong: #a9afba;
+  --edge: #c3c8d1;
+  --accent: #2f47e8;
+  --accent-edge: #1f31b3;
+  --accent-text: #2f47e8;
+  --accent-soft: #e6e9fd;
+  --on-accent: #ffffff;
+  --ok: #1d8a5a;
+  --ok-soft: #d6efe2;
+  --warn: #c27a00;
+  --warn-soft: #f8e9c9;
+  --warn-text: #7a4b00;
+  --danger: #c4312b;
+  --focus: #2f47e8;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --body: #121418;
+  --surface: #1c1f25;
+  --surface-2: #252930;
+  --surface-3: #2c3139;
+  --text: #eceef2;
+  --muted: #98a0ad;
+  --line: #30353d;
+  --line-soft: #262a31;
+  --line-strong: #4c535e;
+  --edge: #0a0b0d;
+  --accent: #4b62ff;
+  --accent-edge: #2a3cc4;
+  --accent-text: #8e9cff;
+  --accent-soft: #232a52;
+  --on-accent: #ffffff;
+  --ok: #3cc488;
+  --ok-soft: #173a2a;
+  --warn: #f0a92a;
+  --warn-soft: #3d2f12;
+  --warn-text: #f5c56b;
+  --danger: #ff6b63;
+  --focus: #8e9cff;
+}

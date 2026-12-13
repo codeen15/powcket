@@ -8,8 +8,9 @@
   },
   "packageManager": "pnpm@12.14.0",
   "scripts": {
+    "build": "pnpm --filter admin build",
     "test": "vitest run",
-    "typecheck": "tsc -p .",
+    "typecheck": "tsc -p . && tsc -p apps/admin",
     "check": "pnpm typecheck && pnpm test"
   },
   "devDependencies": {

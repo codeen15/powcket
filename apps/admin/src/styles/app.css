@@ -1,0 +1,92 @@
+@import "tailwindcss";
+@import "@fontsource-variable/archivo/wdth.css";
+@import "@fontsource-variable/jetbrains-mono/index.css";
+@import "./tokens.css";
+
+/*
+ * Tailwind's theme points at the Field kit tokens. Tailwind's own palette, fonts, sizes, radii and shadows
+ * are removed, so a utility can only use a token.
+ */
+@theme inline {
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+  --color-body: var(--body);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-text: var(--text);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-line-soft: var(--line-soft);
+  --color-line-strong: var(--line-strong);
+  --color-edge: var(--edge);
+  --color-accent: var(--accent);
+  --color-accent-edge: var(--accent-edge);
+  --color-accent-text: var(--accent-text);
+  --color-accent-soft: var(--accent-soft);
+  --color-on-accent: var(--on-accent);
+  --color-ok: var(--ok);
+  --color-ok-soft: var(--ok-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-warn-text: var(--warn-text);
+  --color-danger: var(--danger);
+  --color-focus: var(--focus);
+
+  --font-*: initial;
+  --font-sans: var(--font);
+  --font-mono: var(--mono);
+
+  --text-*: initial;
+  --text-xs: var(--fs-xs);
+  --text-xs--line-height: var(--lh-tight);
+  --text-sm: var(--fs-sm);
+  --text-sm--line-height: var(--lh);
+  --text-base: var(--fs);
+  --text-base--line-height: var(--lh);
+  --text-lg: var(--fs-lg);
+  --text-lg--line-height: var(--lh-tight);
+  --text-xl: var(--fs-xl);
+  --text-xl--line-height: var(--lh-tight);
+
+  --spacing: var(--space);
+  --spacing-row: var(--row);
+  --spacing-nav: var(--nav-h);
+  --spacing-ctl: var(--ctl);
+  --spacing-ctl-sm: var(--ctl-sm);
+  --spacing-pad: var(--pad);
+  --spacing-cell: var(--cell);
+  --spacing-side: var(--side);
+
+  --radius-*: initial;
+  --radius-sm: var(--r-sm);
+  --radius-md: var(--r-md);
+  --radius-lg: var(--r-lg);
+  --radius-full: var(--r-full);
+
+  --shadow-*: initial;
+  --shadow-key: 0 var(--edge-h) 0 var(--edge);
+  --shadow-key-accent: 0 var(--edge-h) 0 var(--accent-edge);
+
+  --default-transition-duration: var(--press);
+}
+
+@layer base {
+  html {
+    font-family: var(--font);
+    font-size: var(--fs);
+    line-height: var(--lh);
+    font-variation-settings: var(--fvs);
+    color: var(--text);
+    background: var(--body);
+  }
+
+  code,
+  kbd,
+  pre,
+  samp {
+    font-family: var(--mono);
+    font-variation-settings: normal;
+  }
+}
