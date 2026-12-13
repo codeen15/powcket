@@ -1,5 +1,4 @@
 import type { Db } from "../db/open.ts"
-import { FILES } from "../files/files.ts"
 import { SETTINGS } from "../migrate/lock.ts"
 import { lockSchema } from "../migrate/revisions.ts"
 
@@ -8,6 +7,7 @@ export const USERS = "_users"
 export const SESSIONS = "_sessions"
 export const INVITES = "_invites"
 export const TOKENS = "_tokens"
+export const FILES = "_files"
 
 /**
  * Creates the tables for accounts, tokens, settings and files where they don't exist yet. Passwords, session ids, codes and

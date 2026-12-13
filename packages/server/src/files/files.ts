@@ -1,6 +1,7 @@
 import type { UpdatedBy } from "@powcket/schema"
 import { isStorableText, type Issue } from "@powcket/schema/validate"
 import { sql } from "kysely"
+import { FILES } from "../auth/tables.ts"
 import { actorValue, namesOf, type Actor } from "../content/actors.ts"
 import { inBatches } from "../content/links.ts"
 import { escapeLike } from "../content/where.ts"
@@ -8,9 +9,6 @@ import type { Db } from "../db/open.ts"
 import { ApiError } from "../errors.ts"
 import { cleanName, detectType, HEAD_BYTES, imageSize, kindOf, KINDS, type Kind } from "./inspect.ts"
 import type { Storage } from "./storage.ts"
-
-// Names in a schema start with a letter, so this can't clash with one.
-export const FILES = "_files"
 
 /** The most bytes a preview can have. */
 export const MAX_THUMBNAIL = 500 * 1024
