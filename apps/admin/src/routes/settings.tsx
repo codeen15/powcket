@@ -1,5 +1,4 @@
 import { Link, Outlet, createRoute, lazyRouteComponent, redirect } from "@tanstack/react-router"
-import type { ReactNode } from "react"
 import { Key } from "../components/Key.tsx"
 import { shellRoute } from "./shell.tsx"
 
@@ -82,13 +81,20 @@ export const teamRoute = createRoute({
   errorComponent: failed,
 })
 
-const soon = (title: string): (() => ReactNode) =>
-  function Soon() {
-    return <h2 className="text-lg font-semibold">{title}</h2>
-  }
+export const invitesRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/invites",
+  beforeLoad: ownersOnly,
+  component: lazyRouteComponent(() => import("../settings/InviteSettings.tsx"), "InviteSettings"),
+  errorComponent: failed,
+})
 
-// The invite and token screens arrive in the next task.
-export const invitesRoute = createRoute({ getParentRoute: () => settingsRoute, path: "/invites", beforeLoad: ownersOnly, component: soon("Invites") })
-export const tokensRoute = createRoute({ getParentRoute: () => settingsRoute, path: "/tokens", beforeLoad: ownersOnly, component: soon("Tokens") })
+export const tokensRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/tokens",
+  beforeLoad: ownersOnly,
+  component: lazyRouteComponent(() => import("../settings/TokenSettings.tsx"), "TokenSettings"),
+  errorComponent: failed,
+})
 
 export const settingsRoutes = settingsRoute.addChildren([settingsIndexRoute, accountRoute, teamRoute, invitesRoute, tokensRoute])

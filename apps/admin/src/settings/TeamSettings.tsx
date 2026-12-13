@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useRouteContext } from "@tanstack/react-router"
 import { useState } from "react"
-import { ApiFailure } from "../api/client.ts"
 import type { Role, User } from "../api/content.ts"
 import { removeUser, setRole, usersQuery } from "../api/settings.ts"
 import { Confirm } from "../components/Confirm.tsx"
@@ -9,16 +8,7 @@ import { Key } from "../components/Key.tsx"
 import { FormError } from "../components/ui/form.tsx"
 import { Select } from "../components/ui/select.tsx"
 import { formatDay } from "../format/updated.ts"
-
-const headCell = "border-b border-solid border-line px-cell pb-1.5 text-left text-sm font-medium text-muted first:pl-0"
-const cell = "h-row border-b border-solid border-line-soft px-cell whitespace-nowrap first:pl-0"
-
-const roles: { value: Role; label: string }[] = [
-  { value: "owner", label: "Owner" },
-  { value: "editor", label: "Editor" },
-]
-
-const messageOf = (error: unknown) => (error instanceof ApiFailure ? error.message : "Could not reach the server. Check the connection, then try again.")
+import { cell, headCell, messageOf, roles } from "./shared.ts"
 
 /** Everyone who can log in. Owners change roles and remove people here, except for themselves. */
 export function TeamSettings() {

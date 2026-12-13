@@ -9,6 +9,7 @@ export function Confirm({
   action,
   cancel = "Cancel",
   danger = false,
+  busy = false,
   onConfirm,
   onCancel,
 }: {
@@ -17,6 +18,8 @@ export function Confirm({
   action: string
   cancel?: string
   danger?: boolean
+  /** The action is under way. Its button is off, so a second press can't send it twice. */
+  busy?: boolean
   onConfirm(): void
   onCancel(): void
 }) {
@@ -31,7 +34,7 @@ export function Confirm({
         <Key data-autofocus onClick={onCancel}>
           {cancel}
         </Key>
-        <Key variant={danger ? "danger" : "primary"} onClick={onConfirm}>
+        <Key variant={danger ? "danger" : "primary"} disabled={busy} onClick={onConfirm}>
           {action}
         </Key>
       </div>

@@ -150,6 +150,21 @@ test("behind an https proxy the cookie is Secure and the public origin is accept
   expect((await send(app, "POST", "auth/logout", { cookie, origin })).headers.get("set-cookie")).toMatch(/; Secure/)
 })
 
+test("an invite comes with a join link on the public address", async () => {
+  const { options, cookies } = await openApp(emptyDb(), blogSchema)
+  const app = createApp({ ...options, publicUrl: "https://cms.example.com" })
+  const origin = "https://cms.example.com"
+  const answer = await send(app, "POST", "invites", { cookie: cookies.owner, origin, body: { role: "editor" } })
+  const { code, link } = answer.body.data
+  expect([answer.status, link]).toEqual([201, `https://cms.example.com/admin/join?code=${encodeURIComponent(code)}`])
+})
+
+test("without a public address the link uses the request's", async () => {
+  const { app, cookies } = await openApp(emptyDb(), blogSchema)
+  const { code, link } = (await send(app, "POST", "invites", { cookie: cookies.owner, body: { role: "editor" } })).body.data
+  expect(link).toBe(`http://localhost/admin/join?code=${encodeURIComponent(code)}`)
+})
+
 test("looking up the account keeps the browser's cookie as long as the session", async () => {
   const { app, cookies } = await openApp(emptyDb(), blogSchema)
   const { headers } = await send(app, "GET", "auth", { cookie: cookies.owner })

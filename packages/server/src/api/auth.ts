@@ -3,6 +3,7 @@ import { deleteCookie, setCookie } from "hono/cookie"
 import { SESSION_DAYS, type Auth } from "../auth/auth.ts"
 import { LIMIT_WINDOW_MS, type Limiter } from "../auth/limiter.ts"
 import { hashSecret } from "../auth/secrets.ts"
+import { joinLink } from "../cli/output.ts"
 import { ApiError } from "../errors.ts"
 import { bodyOf, idOf, SESSION_COOKIE, sessionOf, visitorOf, type AddRoute, type Env } from "./access.ts"
 
@@ -90,9 +91,11 @@ export function addAuthRoutes(route: AddRoute, { auth, limiter, publicUrl, trust
   })
 
   route("GET", "/api/invites", "manage", async (c) => c.json({ data: await auth.listInvites() }))
-  route("POST", "/api/invites", "manage", async (c) =>
-    c.json({ data: await auth.createInvite(await roleIn(c), c.get("access").id) }, 201),
-  )
+  route("POST", "/api/invites", "manage", async (c) => {
+    const created = await auth.createInvite(await roleIn(c), c.get("access").id)
+    // The admin shows the link, so the server, which knows its public address, is the one to make it.
+    return c.json({ data: { ...created, link: joinLink(publicUrl ?? new URL(c.req.url).origin, created.code) } }, 201)
+  })
   route("DELETE", "/api/invites/:id", "manage", async (c) => {
     await auth.removeInvite(idOf(c, "invite"))
     return c.json({ data: null })

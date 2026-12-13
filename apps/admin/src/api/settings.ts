@@ -32,8 +32,8 @@ export const setRole = (id: string, role: Role) => api<User>("PATCH", `/api/user
 export const removeUser = (id: string) => api<null>("DELETE", `/api/users/${encodeURIComponent(id)}`)
 
 export const listInvites = () => api<Invite[]>("GET", "/api/invites")
-/** The code is shown once: the server keeps only a hash of it. */
-export const createInvite = (role: Role) => api<{ invite: Invite; code: string }>("POST", "/api/invites", { role })
+/** The code is shown once: the server keeps only a hash of it. The link is the join page's address with the code in it. */
+export const createInvite = (role: Role) => api<{ invite: Invite; code: string; link: string }>("POST", "/api/invites", { role })
 export const removeInvite = (id: string) => api<null>("DELETE", `/api/invites/${encodeURIComponent(id)}`)
 
 export const listTokens = () => api<Token[]>("GET", "/api/tokens")
