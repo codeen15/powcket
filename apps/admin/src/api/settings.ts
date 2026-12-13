@@ -45,3 +45,15 @@ export const removeToken = (id: string) => api<null>("DELETE", `/api/tokens/${en
 export const usersQuery = queryOptions({ queryKey: ["users"], queryFn: listUsers, staleTime: 0 })
 export const invitesQuery = queryOptions({ queryKey: ["invites"], queryFn: listInvites, staleTime: 0 })
 export const tokensQuery = queryOptions({ queryKey: ["tokens"], queryFn: listTokens, staleTime: 0 })
+
+export type FilesSettings = {
+  /** The domain files are served from, or null for `defaultUrl`. */
+  url: string | null
+  defaultUrl: string
+  /** Where files are kept, and why that doesn't work if it doesn't. */
+  storage: { label: string; problem: string | null }
+}
+
+/** The server checks that the domain leads to it, unless forced. */
+export const saveFilesUrl = (input: { url: string | null; force?: boolean }) => api<FilesSettings>("PUT", "/api/settings/files", input)
+export const filesSettingsQuery = queryOptions({ queryKey: ["files-settings"], queryFn: () => api<FilesSettings>("GET", "/api/settings/files"), staleTime: 0 })

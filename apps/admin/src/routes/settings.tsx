@@ -14,7 +14,7 @@ export const settingsRoute = createRoute({
   component: function Settings() {
     const { auth } = settingsRoute.useRouteContext()
     const owner = auth.user?.role === "owner"
-    const link = (to: "/settings/account" | "/settings/team" | "/settings/invites" | "/settings/tokens", label: string) => (
+    const link = (to: "/settings/account" | "/settings/team" | "/settings/invites" | "/settings/tokens" | "/settings/files", label: string) => (
       <Link to={to} className={item} activeProps={{ className: `${item} ${current}` }}>
         {label}
       </Link>
@@ -32,6 +32,7 @@ export const settingsRoute = createRoute({
                 {link("/settings/team", "Team")}
                 {link("/settings/invites", "Invites")}
                 {link("/settings/tokens", "Tokens")}
+                {link("/settings/files", "Files")}
               </>
             ) : null}
           </nav>
@@ -53,7 +54,7 @@ const settingsIndexRoute = createRoute({
   },
 })
 
-// Only owners manage the team, invites and tokens. The server decides again for every request.
+// Only owners manage the team, invites, tokens and the files domain. The server decides again for every request.
 const ownersOnly = ({ context }: { context: { auth: { user: { role: string } | null } } }) => {
   if (context.auth.user?.role !== "owner") throw redirect({ to: "/", replace: true })
 }
@@ -97,4 +98,12 @@ export const tokensRoute = createRoute({
   errorComponent: failed,
 })
 
-export const settingsRoutes = settingsRoute.addChildren([settingsIndexRoute, accountRoute, teamRoute, invitesRoute, tokensRoute])
+export const filesRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/files",
+  beforeLoad: ownersOnly,
+  component: lazyRouteComponent(() => import("../settings/FileSettings.tsx"), "FileSettings"),
+  errorComponent: failed,
+})
+
+export const settingsRoutes = settingsRoute.addChildren([settingsIndexRoute, accountRoute, teamRoute, invitesRoute, tokensRoute, filesRoute])
