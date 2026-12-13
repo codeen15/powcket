@@ -105,7 +105,7 @@ function EntryList({ collection, entity }: { collection: string; entity: EntityD
         {/* The empty collection has its own New entry button below. */}
         {empty && !filtered ? null : newEntry}
       </div>
-      <Filters entity={entity} params={params} onChange={(patch) => update(patch)} />
+      <Filters entity={entity} params={params} onChange={(patch, options) => update(patch, options)} />
       <BulkBar
         collection={collection}
         entity={entity}

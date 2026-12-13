@@ -111,6 +111,22 @@ it("sends one request 250 ms after the last key", async () => {
   expect(router.history.location.search).toBe("?q=fib")
 })
 
+it("does not add a history entry for each pause in typing a search", async () => {
+  serve([], 0)
+  const { router } = await open()
+  await screen.findByText("No entries yet")
+  const before = router.history.length
+  const user = userEvent.setup()
+  const search = screen.getByRole("searchbox", { name: "Search titles" })
+  await user.type(search, "fib")
+  await waitFor(() => expect(router.history.location.search).toBe("?q=fib"), { timeout: 1000 })
+  await user.type(search, "re")
+  await waitFor(() => expect(router.history.location.search).toBe("?q=fibre"), { timeout: 1000 })
+  await user.clear(search)
+  await waitFor(() => expect(router.history.location.search).toBe(""), { timeout: 1000 })
+  expect(router.history.length).toBe(before)
+})
+
 it("filters by a select field and by status, and counts with the same filters", async () => {
   const mock = serve(two, 2)
   await open()

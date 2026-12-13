@@ -33,7 +33,10 @@ const statusOptions: [StatusFilter | "", string][] = [
   ["changed", "Changed"],
 ]
 
-/** Title search and the filters. `onChange` takes what to set in the address; undefined removes it. */
+/**
+ * Title search and the filters. `onChange` takes what to set in the address (undefined removes it), and whether it
+ * replaces the current history entry.
+ */
 export function Filters({
   entity,
   params,
@@ -41,7 +44,7 @@ export function Filters({
 }: {
   entity: EntityDef
   params: ListParams
-  onChange: (patch: Record<string, string | undefined>) => void
+  onChange: (patch: Record<string, string | undefined>, options?: { replace?: boolean }) => void
 }) {
   const [text, setText] = useState(params.q ?? "")
   // The last search this component put in the address, so a change from elsewhere (Clear filters, Back) can be told apart from our own.
@@ -63,7 +66,8 @@ export function Filters({
     timer.current = setTimeout(() => {
       const q = value.trim() === "" ? undefined : value
       sent.current = q
-      onChange({ q })
+      // A search replaces the address instead of adding to history, so Back doesn't step through each pause in typing.
+      onChange({ q }, { replace: true })
     }, SEARCH_DELAY)
   }
 
