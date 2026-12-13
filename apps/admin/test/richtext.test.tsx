@@ -11,7 +11,7 @@ const context: FieldContext = { entry: {}, published: false, setFollowing: vi.fn
 const RichText = fieldInput("richtext")
 
 /** A richtext input kept in state the way the entry editor keeps it, recording every value it reports. */
-function show(initial: Doc = null, { issues = [] as string[], required = false } = {}) {
+function show(initial: Doc = null, { issues = [] as string[], required = false, echoAfter = 0 } = {}) {
   const seen: Doc[] = []
   let set: (value: Doc) => void = () => {}
   function Host() {
@@ -24,7 +24,9 @@ function show(initial: Doc = null, { issues = [] as string[], required = false }
         value={value}
         onChange={(next: Doc) => {
           seen.push(next)
-          setValue(next)
+          // A parent that saves, or re-renders late, hands the value back after the editor has moved on.
+          if (echoAfter) setTimeout(() => setValue(next), echoAfter)
+          else setValue(next)
         }}
         issues={issues}
         context={context}
@@ -161,6 +163,34 @@ describe("rich text field", () => {
     expect(seen).toEqual([])
   })
 
+  it("keeps fast typing when the parent hands each value back late", async () => {
+    const user = userEvent.setup({ delay: 8 })
+    const { seen } = show(null, { echoAfter: 30 })
+    const box = await editor()
+    await user.click(box)
+    // No wait between keys: the value of the first key comes back after a few more keys have been typed.
+    await user.keyboard("abcdefgh")
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    expect(box).toHaveTextContent("abcdefgh")
+    expect(last(seen)).toEqual({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "abcdefgh" }] }] })
+  })
+
+  it("replaces the content with a value that is really new", async () => {
+    const user = typist()
+    const { seen, setFromOutside } = show(null, { echoAfter: 10 })
+    const box = await editor()
+    await user.click(box)
+    await write(user, seen, letters("old"))
+    await waitFor(() => expect(box).toHaveTextContent("old"))
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    const other = { type: "doc" as const, content: [{ type: "paragraph", content: [{ type: "text", text: "another entry" }] }] }
+    setFromOutside(other)
+    await waitFor(() => expect(box).toHaveTextContent("another entry"))
+    expect(box).not.toHaveTextContent("old")
+    setFromOutside(null)
+    await waitFor(() => expect(box).not.toHaveTextContent("another entry"))
+  })
+
   it("keeps only what the schema allows when HTML is pasted", async () => {
     const { seen } = show()
     const box = await editor()
@@ -209,7 +239,7 @@ describe("link addresses", () => {
   it.each(["https://example.com", "http://example.com/a?b=c", "mailto:a@example.com", "/about", "/", "HTTPS://EXAMPLE.COM"])("accepts %s", (url) => {
     expect(isAllowedLink(url)).toBe(true)
   })
-  it.each(["javascript:alert(1)", "JaVaScRiPt:alert(1)", " javascript:alert(1)", "java\nscript:alert(1)", "data:text/html,x", "ftp://example.com", "tel:123", "//evil.example", "example.com", "about", "", "https://", "/a b"])(
+  it.each(["javascript:alert(1)", "JaVaScRiPt:alert(1)", " javascript:alert(1)", "java\nscript:alert(1)", "data:text/html,x", "ftp://example.com", "tel:123", "//evil.example", "/\\evil.example", "/\\\\evil.example", "example.com", "about", "", "https://", "/a b"])(
     "rejects %j",
     (url) => {
       expect(isAllowedLink(url)).toBe(false)
@@ -276,6 +306,49 @@ describe("link button", () => {
     expect(box.querySelector("a")).toBeNull()
     expect(JSON.stringify(last(seen))).not.toContain("link")
     expect(JSON.stringify(last(seen))).toContain("docs")
+  })
+
+  it("applies on Enter in the address, but Enter on Remove removes", async () => {
+    const user = typist()
+    const { seen } = show({
+      type: "doc",
+      content: [{ type: "paragraph", content: [{ type: "text", text: "docs", marks: [{ type: "link", attrs: { href: "/docs" } }] }] }],
+    })
+    const box = await editor()
+    await user.click(box.querySelector("a")!)
+    await user.click(screen.getByRole("button", { name: "Link" }))
+    const address = screen.getByLabelText("Link address")
+    await user.clear(address)
+    await user.type(address, "/guide{Enter}")
+    expect(screen.queryByLabelText("Link address")).toBeNull()
+    expect(JSON.stringify(last(seen))).toContain('"href":"/guide"')
+
+    await user.click(box.querySelector("a")!)
+    await user.click(screen.getByRole("button", { name: "Link" }))
+    await user.tab()
+    await user.tab()
+    expect(screen.getByRole("button", { name: "Remove" })).toHaveFocus()
+    await user.keyboard("{Enter}")
+    expect(box.querySelector("a")).toBeNull()
+    expect(JSON.stringify(last(seen))).not.toContain("link")
+  })
+
+  it("returns focus to the editor when the panel closes by Escape or by the Link key", async () => {
+    const user = typist()
+    const { seen } = show()
+    await selectAll(user, seen)
+    const box = await editor()
+    await user.click(screen.getByRole("button", { name: "Link" }))
+    expect(screen.getByLabelText("Link address")).toHaveFocus()
+    await user.keyboard("{Escape}")
+    expect(screen.queryByLabelText("Link address")).toBeNull()
+    await waitFor(() => expect(box).toHaveFocus())
+
+    await user.click(screen.getByRole("button", { name: "Link" }))
+    expect(screen.getByLabelText("Link address")).toHaveFocus()
+    await user.click(screen.getByRole("button", { name: "Link" }))
+    expect(screen.queryByLabelText("Link address")).toBeNull()
+    await waitFor(() => expect(box).toHaveFocus())
   })
 
   it("closes without changing anything on Escape", async () => {

@@ -24,7 +24,7 @@ const LINK_HELP = "Use a web address, an email (mailto:) or a path starting with
 
 // A link goes to a web address, an email address or a path on this site, and nowhere else. Allowing only these
 // shapes, instead of refusing known bad schemes, leaves no scheme that slips through by its spelling.
-const ALLOWED_LINK = [/^https?:\/\/\S+$/i, /^mailto:\S+$/i, /^\/(?!\/)\S*$/]
+const ALLOWED_LINK = [/^https?:\/\/\S+$/i, /^mailto:\S+$/i, /^\/(?![\/\\])\S*$/]
 
 /** Whether an address may be linked to. */
 export function isAllowedLink(address: string): boolean {
@@ -83,7 +83,15 @@ function valueOf(editor: Editor): RichTextValue {
   return editor.state.doc.textContent === "" ? null : (editor.getJSON() as RichTextValue)
 }
 
-const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
+/** A value as text that does not depend on the order of keys, so equal documents compare equal however they were built. */
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`
+  if (value && typeof value === "object") {
+    const entries = Object.entries(value).filter(([, v]) => v !== undefined)
+    return `{${entries.sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`).join(",")}}`
+  }
+  return JSON.stringify(value ?? null)
+}
 
 function LinkPanel({ editor, onClose }: { editor: Editor; onClose(): void }) {
   const [address, setAddress] = useState(() => (editor.getAttributes("link").href as string | undefined) ?? "")
@@ -118,9 +126,6 @@ function LinkPanel({ editor, onClose }: { editor: Editor; onClose(): void }) {
           event.stopPropagation()
           onClose()
           editor.commands.focus()
-        } else if (event.key === "Enter") {
-          event.preventDefault()
-          apply()
         }
       }}
     >
@@ -136,6 +141,13 @@ function LinkPanel({ editor, onClose }: { editor: Editor; onClose(): void }) {
           onChange={(event) => {
             setAddress(event.target.value)
             setRefused(false)
+          }}
+          // Enter applies from the address only. On a key it does what that key does.
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault()
+              apply()
+            }
           }}
         />
       </div>
@@ -190,7 +202,10 @@ function Toolbar({ editor }: { editor: Editor }) {
           aria-pressed={pressed[tools.length]}
           aria-expanded={linking}
           onMouseDown={(event) => event.preventDefault()}
-          onClick={() => setLinking((open) => !open)}
+          onClick={() => {
+            if (linking) editor.commands.focus()
+            setLinking(!linking)
+          }}
         />
       </div>
       {linking ? <LinkPanel editor={editor} onClose={() => setLinking(false)} /> : null}
@@ -221,11 +236,18 @@ export default function RichTextEditor({ value, onChange, control, labelId }: { 
   useEffect(() => {
     report.current = onChange
   })
+  const sent = useRef<string[]>([])
   const editor = useEditor({
     extensions,
     content: (value ?? undefined) as JSONContent | undefined,
     editorProps: { attributes },
-    onUpdate: ({ editor }) => report.current(valueOf(editor)),
+    onUpdate: ({ editor }) => {
+      const next = valueOf(editor)
+      // Remember what was sent until the parent hands it back, so a late or out of order echo is not taken for news.
+      sent.current.push(canonical(next))
+      if (sent.current.length > 200) sent.current.shift()
+      report.current(next)
+    },
   })
 
   // The attributes follow the shell's: the editable element is the control that its label and issues describe.
@@ -235,9 +257,18 @@ export default function RichTextEditor({ value, onChange, control, labelId }: { 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editor, key])
 
-  // A value that changed from outside is shown without being reported back. One the editor itself produced is left alone.
+  // A value that changed from outside is shown without being reported back. One the editor itself sent is left alone,
+  // even when it comes back after the person has typed more, or out of order, as a slow save would return it.
   useEffect(() => {
-    if (!editor || same(valueOf(editor), value)) return
+    if (!editor) return
+    const incoming = canonical(value)
+    const echoed = sent.current.indexOf(incoming)
+    if (echoed >= 0) {
+      sent.current.splice(0, echoed + 1)
+      return
+    }
+    sent.current = []
+    if (canonical(valueOf(editor)) === incoming) return
     editor.commands.setContent((value ?? "") as JSONContent | string, { emitUpdate: false })
   }, [editor, value])
 
