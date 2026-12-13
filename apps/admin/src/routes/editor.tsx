@@ -3,7 +3,7 @@ import { Link, createRoute, useBlocker, useMatch, useNavigate, useParams } from 
 import type { EntityDef } from "@powcket/schema"
 import { CaretRightIcon } from "@phosphor-icons/react/dist/csr/CaretRight"
 import { UploadSimpleIcon } from "@phosphor-icons/react/dist/csr/UploadSimple"
-import { useId, useRef, useState, type FormEvent } from "react"
+import { useEffect, useId, useRef, useState, type FormEvent } from "react"
 import { ApiFailure } from "../api/client.ts"
 import { login } from "../api/content.ts"
 import { authQuery } from "../api/queries.ts"
@@ -14,6 +14,7 @@ import { StatusLabel } from "../components/StatusLabel.tsx"
 import { Dialog } from "../components/ui/dialog.tsx"
 import { Field, Form, FormError } from "../components/ui/form.tsx"
 import { Input } from "../components/ui/input.tsx"
+import { onBeforeLogout } from "../editor/beforeLogout.ts"
 import { ConflictBanner } from "../editor/ConflictBanner.tsx"
 import { DetailsPanel } from "../editor/DetailsPanel.tsx"
 import { IssueSummary } from "../editor/IssueSummary.tsx"
@@ -92,6 +93,28 @@ function EntryEditorScreen({ target, entity, onCreated }: { target: EditorTarget
   const navigate = useNavigate()
   const form = useRef<HTMLDivElement>(null)
   const [confirm, setConfirm] = useState<"reload" | "delete" | null>(null)
+  /** Set while logging out waits for the person to choose whether to log out without saving. */
+  const [logoutAsk, setLogoutAsk] = useState<((go: boolean) => void) | null>(null)
+  const latest = useRef(editor)
+  latest.current = editor
+
+  // Logging out sends what is waiting first, and asks only if it could not be saved.
+  useEffect(
+    () =>
+      onBeforeLogout(async () => {
+        const now = latest.current
+        if (now.leaving()) return true
+        await now.flush()
+        if (!latest.current.stuck()) return true
+        return new Promise<boolean>((resolve) =>
+          setLogoutAsk(() => (go: boolean) => {
+            setLogoutAsk(null)
+            resolve(go)
+          }),
+        )
+      }),
+    [],
+  )
 
   const singleton = target.kind === "singleton"
   const collection = target.kind === "new" ? target.collection : target.name
@@ -272,6 +295,17 @@ function EntryEditorScreen({ target, entity, onCreated }: { target: EditorTarget
           danger
           onCancel={() => blocker.reset()}
           onConfirm={() => blocker.proceed()}
+        />
+      ) : null}
+      {logoutAsk ? (
+        <Confirm
+          title="Log out without saving?"
+          body="Your latest changes couldn't be saved."
+          action="Log out"
+          cancel="Stay"
+          danger
+          onCancel={() => logoutAsk(false)}
+          onConfirm={() => logoutAsk(true)}
         />
       ) : null}
       {editor.sessionEnded || state.kind === "loggedOut" ? <SessionEnded editor={editor} /> : null}

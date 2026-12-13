@@ -2,8 +2,8 @@ import { useQueryClient } from "@tanstack/react-query"
 import { useRouter } from "@tanstack/react-router"
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react"
 import { SignOutIcon } from "@phosphor-icons/react/dist/csr/SignOut"
-import { authQuery } from "../api/queries.ts"
 import { logout, type User } from "../api/content.ts"
+import { beforeLogout } from "../editor/beforeLogout.ts"
 import { applyTheme, darkQuery, readTheme, saveTheme, type ThemeChoice } from "../theme.ts"
 import { Key } from "./Key.tsx"
 
@@ -62,6 +62,12 @@ export function AccountMenu({ user }: { user: User }) {
   async function logOut() {
     setBusy(true)
     setFailed(false)
+    // An open editor sends what is waiting first, while the session still works. If that can't be saved, it asks;
+    // choosing to stay keeps the person here and logged in.
+    if (!(await beforeLogout())) {
+      setBusy(false)
+      return
+    }
     try {
       await logout()
     } catch {
@@ -69,9 +75,10 @@ export function AccountMenu({ user }: { user: User }) {
       setBusy(false)
       return
     }
-    // The auth answer is cached for a while. Dropping it keeps the next visitor from seeing this user.
-    queryClient.removeQueries({ queryKey: authQuery.queryKey })
-    await router.navigate({ to: "/login", replace: true })
+    // Everything cached belongs to this person: who they are, their lists and the schema. The next person on this tab fetches their own.
+    queryClient.clear()
+    // Nothing more can be saved now, so an open editor doesn't hold the way out.
+    await router.navigate({ to: "/login", replace: true, ignoreBlocker: true })
   }
 
   return (

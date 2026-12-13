@@ -123,6 +123,59 @@ it("logs out, forgets who was logged in and goes to the login page", async () =>
   expect(mock).toHaveBeenCalledWith("/api/auth/logout", expect.objectContaining({ method: "POST" }))
 })
 
+it("forgets everything the last person saw when logging out, so the next login fetches it again", async () => {
+  let who: typeof owner | null = owner
+  let gate: Promise<void> | null = null
+  let release = () => {}
+  const row = (title: string) => ({
+    id: "e1",
+    title,
+    version: 1,
+    publishedVersion: null,
+    updatedBy: null,
+    createdAt: "2026-12-01T00:00:00.000Z",
+    updatedAt: "2026-12-01T00:00:00.000Z",
+    publishedAt: null,
+  })
+  mockFetch({
+    "GET /api/auth": () => ({ data: { needsSetup: false, user: who } }),
+    "GET /api/schema": { data: schema },
+    "POST /api/content/posts/query": () => ({ data: [row(who === owner ? "Owner's secret plan" : "Eli's post")] }),
+    "POST /api/content/posts/query/count": { data: 1 },
+    "POST /api/auth/logout": () => {
+      who = null
+      return { data: null }
+    },
+    "POST /api/auth/login": () => {
+      who = editor
+      return { data: editor }
+    },
+  })
+  // Once the next person has logged in, their list waits until the test lets it through.
+  const answer = globalThis.fetch
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (gate && String(input) === "/api/content/posts/query") await gate
+    return answer(input, init)
+  })
+  await open("/admin/c/posts")
+  const user = userEvent.setup()
+  expect(await screen.findByText("Owner's secret plan")).toBeInTheDocument()
+  await user.click(screen.getByRole("button", { name: /Ada/ }))
+  await user.click(screen.getByRole("button", { name: "Log out" }))
+  await screen.findByRole("heading", { name: "Log in" })
+
+  gate = new Promise<void>((resolve) => (release = resolve))
+  await user.type(screen.getByLabelText("Email"), "eli@example.com")
+  await user.type(screen.getByLabelText("Password"), "password")
+  await user.click(screen.getByRole("button", { name: "Log in" }))
+  expect(await screen.findByRole("button", { name: /Eli/ })).toBeInTheDocument()
+  expect(await screen.findByText("Loading entries")).toBeInTheDocument()
+  expect(screen.queryByText("Owner's secret plan")).toBeNull()
+  release()
+  expect(await screen.findByText("Eli's post")).toBeInTheDocument()
+  expect(screen.queryByText("Owner's secret plan")).toBeNull()
+})
+
 it("keeps login and join outside the shell", async () => {
   mockFetch({ "GET /api/auth": { data: { needsSetup: false, user: null } } })
   await open("/admin/login")

@@ -736,6 +736,63 @@ it("drops a field a block type no longer has, says so, and keeps saving the bloc
   await waitFor(() => expect(saveState()).toHaveTextContent("Saved"))
 })
 
+it("saves what is waiting before logging out", async () => {
+  let loggedOut = false
+  const { mock } = serve({
+    handlers: {
+      "GET /api/auth": () => ({ data: { needsSetup: false, user: loggedOut ? null : owner } }),
+      "POST /api/auth/logout": () => {
+        loggedOut = true
+        return { data: null }
+      },
+    },
+  })
+  await open("/admin/c/pages/p1")
+  const user = setup()
+  await user.type(await title(), "!")
+  await user.click(screen.getByRole("button", { name: /Ada/ }))
+  await user.click(screen.getByRole("button", { name: "Log out" }))
+  expect(await screen.findByRole("heading", { name: "Log in" })).toBeInTheDocument()
+  const order = sent(mock).filter((key) => key === "PATCH /api/content/pages/p1" || key === "POST /api/auth/logout")
+  expect(order).toEqual(["PATCH /api/content/pages/p1", "POST /api/auth/logout"])
+  expect(calls(mock, "PATCH")[0]?.body).toEqual({ title: "Home!", version: 3 })
+})
+
+it("asks before logging out when the changes could not be saved, and stays if the person chooses to", async () => {
+  let loggedOut = false
+  const { mock } = serve({
+    handlers: {
+      "PATCH /api/content/pages/p1": { status: 500, error: { code: "internal", message: "The database is busy" } },
+      "POST /api/auth/logout": () => {
+        loggedOut = true
+        return { data: null }
+      },
+      "GET /api/auth": () => ({ data: { needsSetup: false, user: loggedOut ? null : owner } }),
+    },
+  })
+  await open("/admin/c/pages/p1")
+  const user = setup()
+  await user.type(await title(), "!")
+  await tick(800)
+  await waitFor(() => expect(saveState()).toHaveTextContent("Not saved"))
+  await user.click(screen.getByRole("button", { name: /Ada/ }))
+  await user.click(screen.getByRole("button", { name: "Log out" }))
+  const dialog = await screen.findByRole("dialog", { name: "Log out without saving?" })
+  await user.click(within(dialog).getByRole("button", { name: "Stay" }))
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+  expect(screen.getByRole("textbox", { name: "Title" })).toHaveValue("Home!")
+  expect(calls(mock, "POST", "/api/auth/logout")).toHaveLength(0)
+
+  // Choosing to log out anyway does.
+  if (!screen.queryByRole("button", { name: "Log out" })) await user.click(screen.getByRole("button", { name: /Ada/ }))
+  await user.click(screen.getByRole("button", { name: "Log out" }))
+  await user.click(within(await screen.findByRole("dialog", { name: "Log out without saving?" })).getByRole("button", { name: "Log out" }))
+  await waitFor(() => expect(calls(mock, "POST", "/api/auth/logout")).toHaveLength(1))
+  // Without asking a second time on the way out.
+  expect(await screen.findByRole("heading", { name: "Log in" })).toBeInTheDocument()
+  expect(screen.queryByRole("dialog")).toBeNull()
+})
+
 it("names the block and field for an issue inside a block", async () => {
   const blockSchema = {
     collections: {
