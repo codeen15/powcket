@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url"
 import type { SchemaDef } from "@powcket/schema"
 import type { ParsedSchema } from "@powcket/schema/validate"
 import { Hono } from "hono"
@@ -7,13 +8,23 @@ import type { Store } from "../content/store.ts"
 import type { Db } from "../db/open.ts"
 import { ApiError } from "../errors.ts"
 import { checkOrigin, identify, routesOf, type Env } from "./access.ts"
+import { addAdminRoutes } from "./admin.ts"
 import { addAuthRoutes, type AuthRouteOptions } from "./auth.ts"
 import { addContentRoutes } from "./content.ts"
 import { addSchemaRoutes } from "./schema.ts"
 
 const MAX_BODY = 5 * 1024 * 1024
 
-export type AppOptions = AuthRouteOptions & { db: Db; store: Store; def: SchemaDef; schema: ParsedSchema }
+const ADMIN_DIR = fileURLToPath(new URL("../../admin/", import.meta.url))
+
+export type AppOptions = AuthRouteOptions & {
+  db: Db
+  store: Store
+  def: SchemaDef
+  schema: ParsedSchema
+  /** The built admin. Defaults to `admin/` in this package. */
+  adminDir?: string
+}
 
 /**
  * The REST API. `limiter` is shared by the apps before and after a reload. `publicUrl` is the address people
@@ -68,5 +79,6 @@ export function createApp(options: AppOptions): Hono {
   addAuthRoutes(route, options)
   addContentRoutes(route, store, schema)
   addSchemaRoutes(route, db, def)
+  addAdminRoutes(app, options.adminDir ?? ADMIN_DIR)
   return app as unknown as Hono
 }

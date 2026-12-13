@@ -3,3 +3,4 @@ powcket-data
 dist
 coverage
 .superpowers
+packages/server/admin

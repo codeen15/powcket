@@ -68,7 +68,8 @@ function callers({ tokens, cookies }: TestApp): Record<string, Call> {
 }
 
 test("every route is in the permission table", () => {
-  const registered = shared.app.routes.filter((route) => route.method !== "ALL")
+  // The admin's files and the redirect to them are public. Everything else in the API needs a permission.
+  const registered = shared.app.routes.filter((route) => route.method !== "ALL" && route.path.startsWith("/api/"))
   const names = new Set(registered.map((route) => `${route.method} ${route.path}`))
   // A route may be in the table more than once, with different bodies.
   expect([...names].sort()).toEqual([...new Set(routes.map(([method, path]) => `${method} ${path}`))].sort())

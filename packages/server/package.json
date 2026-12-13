@@ -7,11 +7,19 @@
   "engines": {
     "node": ">=24"
   },
+  "files": [
+    "src",
+    "admin",
+    "LICENSE"
+  ],
   "bin": {
     "powcket": "./src/bin.ts"
   },
   "exports": {
     ".": "./src/index.ts"
+  },
+  "scripts": {
+    "prepack": "pnpm --filter admin build"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",
