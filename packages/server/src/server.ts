@@ -1,6 +1,6 @@
 import { serve, type ServerType } from "@hono/node-server"
 import type { SchemaDef } from "@powcket/schema"
-import { parseSchema } from "@powcket/schema/validate"
+import { parseSchema, sameSchema } from "@powcket/schema/validate"
 import { Hono } from "hono"
 import { createApp } from "./api/app.ts"
 import { createAuth, type Auth } from "./auth/auth.ts"
@@ -65,8 +65,13 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     let served = started.schema
     let current!: Hono
     // The revision this copy serves, to tell when another copy has written a newer one.
-    const newestId = async () => (await latestRevision(db.kysely, db.kind))?.id ?? null
-    let servedId = await newestId()
+    // Only when the newest revision holds the schema being served. Another copy may have written one since it
+    // was applied, and then `otherwise` keeps the next check from taking the newer one for this one.
+    const idServing = async (def: SchemaDef, otherwise: string | null) => {
+      const newest = await latestRevision(db.kysely, db.kind)
+      return newest && sameSchema(newest.schema, def) ? newest.id : otherwise
+    }
+    let servedId = await idServing(started.schema, null)
     let switches = 0
     let noting: Promise<void> = Promise.resolve()
     // Requests that already started finish on the app they started with.
@@ -81,7 +86,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       serveSchema(def)
       // The change was just applied, so it is the newest revision, unless another copy wrote one since.
       noting = noting.then(async () => {
-        servedId = await newestId().catch(() => servedId)
+        servedId = await idServing(def, servedId).catch(() => servedId)
       })
     }
     const schemaControl = createSchemaControl({ db, auth, current: () => served, switchTo, file: options.schemaFile })

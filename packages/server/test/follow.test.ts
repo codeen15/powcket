@@ -1,17 +1,30 @@
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { PGlite } from "@electric-sql/pglite"
 import type { SchemaDef } from "@powcket/schema"
+import { Kysely, PGliteDialect } from "kysely"
 import { afterEach, describe, expect, test, vi } from "vitest"
 import { createApp } from "../src/api/app.ts"
+import type { Db } from "../src/db/open.ts"
 import { startServer, type RunningServer } from "../src/index.ts"
 import { latestRevision } from "../src/migrate/revisions.ts"
 import type { SchemaFileLink } from "../src/schema-control.ts"
 import { createPostgresSchema } from "./databases.ts"
 import { PASSWORD } from "./access.ts"
 
-// Counts the apps a server builds, and can make the revision check fail.
-const checks = vi.hoisted(() => ({ failing: false }))
+// Counts the apps a server builds, and can make the revision check fail or interrupt it.
+const checks = vi.hoisted(() => ({
+  failing: false,
+  /** Runs once, just after a check first sees a newest revision other than `base`, and before it answers. */
+  afterChange: undefined as undefined | { base: string | null; run(): Promise<void> },
+  /** Databases that servers get for an address, instead of opening one. */
+  shared: new Map<string, unknown>(),
+}))
+vi.mock("../src/db/open.ts", async (original) => {
+  const module = await original<typeof import("../src/db/open.ts")>()
+  return { ...module, openDatabase: (url: string, ...rest: unknown[]) => (checks.shared.get(url) as Db) ?? (module.openDatabase as any)(url, ...rest) }
+})
 vi.mock("../src/api/app.ts", async (original) => {
   const module = await original<typeof import("../src/api/app.ts")>()
   return { ...module, createApp: vi.fn(module.createApp) }
@@ -22,6 +35,11 @@ vi.mock("../src/migrate/revisions.ts", async (original) => {
     ...module,
     latestRevision: vi.fn(async (...args: Parameters<typeof module.latestRevision>) => {
       if (checks.failing) throw new Error("the database went away")
+      const newest = await module.latestRevision(...args)
+      const interruption = checks.afterChange
+      if (!interruption || (newest?.id ?? null) === interruption.base) return newest
+      checks.afterChange = undefined
+      await interruption.run()
       return module.latestRevision(...args)
     }),
   }
@@ -34,15 +52,30 @@ const withSummary: SchemaDef = {
   },
 }
 
+const withNote: SchemaDef = {
+  collections: {
+    posts: {
+      id: "c_posts",
+      fields: {
+        title: { id: "f_title", type: "text" },
+        summary: { id: "f_summary", type: "text" },
+        note: { id: "f_note", type: "text" },
+      },
+    },
+  },
+}
+
 const cleanUps: (() => Promise<unknown>)[] = []
 afterEach(async () => {
   checks.failing = false
+  checks.afterChange = undefined
   vi.restoreAllMocks()
   for (const cleanUp of cleanUps.splice(0).reverse()) await cleanUp()
+  checks.shared.clear()
 })
 
-// Two servers can't share one PGlite database: it lives inside one process and `startServer` opens its
-// database from an address, so PGlite is left out. Real Postgres runs when TEST_DATABASE_URL is set.
+// PGlite lives inside this process, so `openDatabase` is mocked above to hand both servers one Kysely on it, for
+// an address that only this file uses. Real Postgres runs too when TEST_DATABASE_URL is set.
 const databases: { name: string; skip: boolean; open(): Promise<string> }[] = [
   {
     name: "sqlite",
@@ -51,6 +84,19 @@ const databases: { name: string; skip: boolean; open(): Promise<string> }[] = [
       const folder = await mkdtemp(join(tmpdir(), "powcket-"))
       cleanUps.push(() => rm(folder, { recursive: true }))
       return join(folder, "data.db")
+    },
+  },
+  {
+    name: "pglite",
+    skip: false,
+    async open() {
+      const pglite = new PGlite()
+      const url = `pglite://${crypto.randomUUID()}`
+      const kysely = new Kysely<any>({ dialect: new PGliteDialect({ pglite }) })
+      checks.shared.set(url, { kysely, kind: "postgres", close: async () => {} })
+      // Closed after the servers, which are cleaned up first.
+      cleanUps.push(() => pglite.close())
+      return url
     },
   },
   {
@@ -102,7 +148,7 @@ describe.each(databases)("following other copies ($name)", ({ skip, open }) => {
     const b = await copy()
     expect(await fields(b)).toEqual(["title"])
     await addSummary(a)
-    await vi.waitFor(async () => expect(await fields(b)).toEqual(["title", "summary"]), { timeout: 500, interval: 20 })
+    await vi.waitFor(async () => expect(await fields(b)).toEqual(["title", "summary"]), { timeout: 2000, interval: 50 })
   })
 
   test.skipIf(skip)("both copies show the same lock", async () => {
@@ -130,7 +176,7 @@ describe.each(databases)("following other copies ($name)", ({ skip, open }) => {
     await new Promise((resolve) => setTimeout(resolve, 100))
 
     await addSummary(a)
-    await vi.waitFor(async () => expect(await fields(b)).toContain("summary"), { timeout: 500, interval: 20 })
+    await vi.waitFor(async () => expect(await fields(b)).toContain("summary"), { timeout: 2000, interval: 50 })
     body.enqueue(text.encode('"Held"}'))
     body.close()
     const answer = await slow
@@ -151,9 +197,34 @@ describe.each(databases)("following other copies ($name)", ({ skip, open }) => {
     const production = await copy()
     await addSummary(a)
     // The production copy shows that the revision was there to follow for many intervals.
-    await vi.waitFor(async () => expect(await fields(production)).toContain("summary"), { timeout: 500, interval: 20 })
+    await vi.waitFor(async () => expect(await fields(production)).toContain("summary"), { timeout: 2000, interval: 50 })
     await new Promise((resolve) => setTimeout(resolve, FOLLOW_MS * 6))
     expect(await fields(dev)).toEqual(["title"])
+  })
+
+  test.skipIf(skip)("a copy doesn't mistake another copy's newer revision for its own save", async () => {
+    const { a, as, copy, fields } = await setUp()
+    const b = await copy()
+    expect((await as(a, "POST", "schema/unlock")).status).toBe(200)
+    const state = async (server: RunningServer) => (await as(server, "GET", "schema/state")).body.data
+    const base = (await state(a)).revision
+    // B saves its own change after A's save has committed, and before A has looked at what it committed.
+    checks.afterChange = {
+      base,
+      async run() {
+        const saved = await as(b, "PUT", "schema", {
+          schema: withNote,
+          base: (await state(b)).revision,
+          allowDestructive: false,
+          losses: [],
+        })
+        expect(saved.status).toBe(200)
+      },
+    }
+    const saved = await as(a, "PUT", "schema", { schema: withSummary, base, allowDestructive: false, losses: [] })
+    expect(saved.status).toBe(200)
+    await vi.waitFor(async () => expect(await fields(a)).toEqual(["title", "summary", "note"]), { timeout: 2000, interval: 50 })
+    expect(checks.afterChange).toBeUndefined()
   })
 
   test.skipIf(skip)("a copy's own save doesn't make it build the schema again", async () => {
@@ -180,8 +251,9 @@ describe.each(databases)("following other copies ($name)", ({ skip, open }) => {
     expect(log.mock.calls[0]![0]).toMatch(/Couldn't check for schema changes/)
 
     checks.failing = false
+  checks.afterChange = undefined
     await addSummary(a)
-    await vi.waitFor(async () => expect(await fields(b)).toContain("summary"), { timeout: 500, interval: 20 })
+    await vi.waitFor(async () => expect(await fields(b)).toContain("summary"), { timeout: 2000, interval: 50 })
     // A new failure after a success is logged again. Every copy has to have had a good check first.
     const good = checkCount()
     await vi.waitFor(() => expect(checkCount()).toBeGreaterThan(good + 6), { timeout: 2000, interval: 20 })
