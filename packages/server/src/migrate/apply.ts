@@ -33,10 +33,13 @@ export class MigrationError extends Error {
   }
 }
 
-/** Shows what applying a schema file would do, without changing anything. Throws if it couldn't even be tried. */
-export async function checkSchema(db: Db, next: SchemaDef): Promise<MigrationPlan> {
+/** Shows what applying a schema would do, without changing anything. Throws if it couldn't even be tried. */
+export async function checkSchema(db: Db, next: SchemaDef, source: Revision["source"] = "file"): Promise<MigrationPlan> {
   const to = parseSchema(next)
-  return db.kysely.transaction().execute(async (trx) => (await inspect(trx, db.kind, next, to, { source: "file" })).plan)
+  return db.kysely.transaction().execute(async (trx) => {
+    const revisions = await listRevisions(trx, db.kind)
+    return (await inspect(trx, db.kind, revisions, next, to, { source })).plan
+  })
 }
 
 /**
@@ -47,15 +50,35 @@ export async function applySchema(db: Db, next: SchemaDef, options: ApplyOptions
   const to = parseSchema(next)
   return db.kysely.transaction().execute(async (trx) => {
     await lockSchema(trx, db.kind)
-    const { from, plan, isCurrent } = await inspect(trx, db.kind, next, to, { source: options.source, lock: true })
-    if (isCurrent) return plan
-    if (plan.blocked.length > 0)
-      throw new MigrationError("blocked", withList("Some content has to be fixed first:", plan.blocked), plan)
-    if (plan.losses.length > 0 && !options.allowDestructive)
-      throw new MigrationError("destructive", withList("This would delete content:", plan.losses), plan)
-    await executeMigration(trx, db.kind, from, to)
-    await addRevision(trx, options.source, next)
-    return plan
+    return apply(trx, db.kind, await listRevisions(trx, db.kind), next, to, options)
+  })
+}
+
+/**
+ * Applies the schema file a server starts with. A plain restart, with the same file as the last deploy, starts
+ * on the live edits made since then instead of refusing, and changes nothing. A file with changes of its own
+ * is applied as usual, so it has to include the live edits first.
+ */
+export async function startSchema(
+  db: Db,
+  file: SchemaDef,
+  { allowDestructive }: { allowDestructive?: boolean | undefined },
+): Promise<{ plan: MigrationPlan; schema: SchemaDef; behindLive: boolean }> {
+  const to = parseSchema(file)
+  return db.kysely.transaction().execute(async (trx) => {
+    await lockSchema(trx, db.kind)
+    const revisions = await listRevisions(trx, db.kind)
+    const newest = revisions.at(-1)
+    const newestFile = revisions.findLast((revision) => revision.source === "file")
+    if (newest?.source === "live" && newestFile && sameSchema(newestFile.schema, file)) {
+      const { plan } = await inspect(trx, db.kind, revisions, newest.schema, parseSchema(newest.schema), {
+        source: "live",
+        lock: true,
+      })
+      return { plan, schema: newest.schema, behindLive: true }
+    }
+    const plan = await apply(trx, db.kind, revisions, file, to, { source: "file", allowDestructive })
+    return { plan, schema: file, behindLive: false }
   })
 }
 
@@ -68,14 +91,40 @@ export function countEntries(entries: number): string {
   return `(${entries} ${entries === 1 ? "entry" : "entries"})`
 }
 
+/** Run in the transaction that holds the schema lock. */
+async function apply(
+  trx: Kysely<any>,
+  kind: Db["kind"],
+  revisions: Revision[],
+  next: SchemaDef,
+  to: ParsedSchema,
+  options: ApplyOptions,
+): Promise<MigrationPlan> {
+  const { from, plan, isCurrent } = await inspect(trx, kind, revisions, next, to, { source: options.source, lock: true })
+  if (isCurrent) {
+    // Every deployed file is recorded, even one that changes nothing, so a restart can tell it from a new deploy.
+    const newestFile = revisions.findLast((revision) => revision.source === "file")
+    if (options.source === "file" && !(newestFile && sameSchema(newestFile.schema, next)))
+      await addRevision(trx, "file", next)
+    return plan
+  }
+  if (plan.blocked.length > 0)
+    throw new MigrationError("blocked", withList("Some content has to be fixed first:", plan.blocked), plan)
+  if (plan.losses.length > 0 && !options.allowDestructive)
+    throw new MigrationError("destructive", withList("This would delete content:", plan.losses), plan)
+  await executeMigration(trx, kind, from, to)
+  await addRevision(trx, options.source, next)
+  return plan
+}
+
 async function inspect(
   trx: Kysely<any>,
   kind: Db["kind"],
+  revisions: Revision[],
   next: SchemaDef,
   to: ParsedSchema,
   { source, lock = false }: { source: Revision["source"]; lock?: boolean },
 ): Promise<{ from: ParsedSchema; plan: MigrationPlan; isCurrent: boolean }> {
-  const revisions = await listRevisions(trx, kind)
   const current = revisions.at(-1)
   const from = parseSchema(current?.schema ?? { collections: {} })
   // Applying holds the schema lock, so it also brings tables made by older versions up to date, even when nothing else changes.

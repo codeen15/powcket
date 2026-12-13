@@ -19,6 +19,16 @@ export async function listRevisions(db: Kysely<any>, kind: Db["kind"]): Promise<
   return rows.map(({ id, seq, source, schema, createdAt }) => ({ id, seq, source, schema: JSON.parse(schema), createdAt }))
 }
 
+/** The newest applied schema, reading only its row. Null for a new database. */
+export async function latestRevision(
+  db: Kysely<any>,
+  kind: Db["kind"],
+): Promise<{ id: string; schema: SchemaDef } | null> {
+  if (!(await tableExists(db, kind, TABLE))) return null
+  const row = await db.selectFrom(TABLE).select(["id", "schema"]).orderBy("seq", "desc").limit(1).executeTakeFirst()
+  return row ? { id: row.id, schema: JSON.parse(row.schema) } : null
+}
+
 export async function addRevision(
   trx: Kysely<any>,
   source: Revision["source"],

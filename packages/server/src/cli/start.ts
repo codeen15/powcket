@@ -16,6 +16,10 @@ export async function start({ schemaPath, databaseUrl, port, host, publicUrl, tr
     return 1
   }
   if (server.applied.changes.length > 0) io.out(`${formatPlan(server.applied, true)}\n`)
+  if (server.behindLive)
+    io.error(
+      `This database has schema edits made in the admin that ${schemaPath} doesn't include. The server uses them. Run powcket pull to bring them into your code.\n`,
+    )
   io.out(`powcket is running at ${publicUrl ?? server.url}`)
   describeAccess(server, { publicUrl, trustProxy }, io)
   await stopped(io.signal)

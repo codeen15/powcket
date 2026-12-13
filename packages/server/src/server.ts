@@ -8,7 +8,7 @@ import { createLimiter } from "./auth/limiter.ts"
 import { createAuthTables } from "./auth/tables.ts"
 import { createStore } from "./content/store.ts"
 import { defaultDatabaseUrl, openDatabase } from "./db/open.ts"
-import { applySchema } from "./migrate/apply.ts"
+import { applySchema, startSchema } from "./migrate/apply.ts"
 import type { MigrationPlan } from "./migrate/plan.ts"
 
 export type ServerOptions = {
@@ -29,6 +29,8 @@ export type RunningServer = {
   url: string
   /** What starting the server changed in the database. */
   applied: MigrationPlan
+  /** The database has live edits that the schema file doesn't include, and the server uses them. */
+  behindLive: boolean
   /** Accounts, invites and tokens. */
   auth: Auth
   /** Creates the first owner. Null once there is one. */
@@ -38,7 +40,10 @@ export type RunningServer = {
   close(): Promise<void>
 }
 
-/** Applies the schema to the database, then serves the API. Throws a MigrationError if it can't be applied. */
+/**
+ * Applies the schema to the database, then serves the API. After a plain restart it serves the live edits
+ * made since the file was deployed. Throws a MigrationError if the schema can't be applied.
+ */
 export async function startServer(options: ServerOptions): Promise<RunningServer> {
   const { port = 4400, host = "127.0.0.1", trustProxy } = options
   const publicUrl = options.publicUrl === undefined ? undefined : parsePublicUrl(options.publicUrl)
@@ -51,10 +56,10 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       const schema = parseSchema(def)
       return createApp({ db, store: createStore(db, schema), def, schema, auth, limiter, publicUrl, trustProxy })
     }
-    const applied = await applySchema(db, options.schema, { source: "file", allowDestructive: options.allowDestructive })
+    const started = await startSchema(db, options.schema, { allowDestructive: options.allowDestructive })
     await createAuthTables(db)
     const setupCode = await auth.createSetupCode()
-    let current = appFor(options.schema)
+    let current = appFor(started.schema)
     const app = new Hono()
     app.all("*", (c) => current.fetch(c.req.raw, c.env))
 
@@ -63,7 +68,8 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     const actualPort = typeof address === "object" && address ? address.port : port
     return {
       url: `http://${host.includes(":") ? `[${host}]` : host}:${actualPort}`,
-      applied,
+      applied: started.plan,
+      behindLive: started.behindLive,
       auth,
       setupCode,
       async reload(schema, { allowDestructive } = {}) {

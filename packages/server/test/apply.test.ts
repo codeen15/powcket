@@ -8,8 +8,8 @@ import { sql } from "kysely"
 import { describe, expect, test } from "vitest"
 import { createStore } from "../src/content/store.ts"
 import { openDatabase, type Db } from "../src/db/open.ts"
-import { applySchema, checkSchema, MigrationError } from "../src/migrate/apply.ts"
-import { listRevisions } from "../src/migrate/revisions.ts"
+import { applySchema, checkSchema, MigrationError, startSchema } from "../src/migrate/apply.ts"
+import { latestRevision, listRevisions } from "../src/migrate/revisions.ts"
 import { createTables, createPostgresSchema, describeEachDb, dump } from "./databases.ts"
 import { blogSchema } from "./fixtures.ts"
 
@@ -151,12 +151,95 @@ describeEachDb("apply", (open) => {
     expect((await refusal(db, () => file(db, addField("old")))).reason).toBe("unpulled")
   })
 
-  test("a file identical to the live schema is accepted without a pull", async () => {
+  test("a file identical to the live schema is accepted without a pull, and recorded once", async () => {
     const db = await open()
     await file(db, base)
     await live(db, addField("live"))
     expect((await file(db, addField("live"))).changes).toEqual([])
-    expect(await sources(db)).toEqual(["file", "live"])
+    expect(await sources(db)).toEqual(["file", "live", "file"])
+    await file(db, addField("live"))
+    expect(await sources(db)).toEqual(["file", "live", "file"])
+  })
+
+  test("a deploy that matches the database is still recorded", async () => {
+    const db = await open()
+    await file(db, base)
+    const withLive = addField("live")
+    await live(db, withLive)
+    const pulled = { ...withLive, pulledRevision: (await newest(db)).id }
+    expect((await file(db, pulled)).changes).toEqual([])
+    expect(await newest(db)).toMatchObject({ source: "file", schema: withLive })
+    expect(await sources(db)).toEqual(["file", "live", "file"])
+  })
+
+  test("a plain restart after live edits starts on the live schema", async () => {
+    const db = await open()
+    await file(db, base)
+    const withLive = addField("live")
+    await live(db, withLive)
+    const before = await dump(db)
+    const started = await startSchema(db, structuredClone(base), {})
+    expect(started).toEqual({
+      plan: { changes: [], losses: [], blocked: [], warnings: [] },
+      schema: withLive,
+      behindLive: true,
+    })
+    expect(await dump(db)).toEqual(before)
+  })
+
+  test("a restart after pull-and-deploy, then another live edit, still starts", async () => {
+    const db = await open()
+    await file(db, base)
+    await live(db, addField("live"))
+    const pulled = { ...addField("live"), pulledRevision: (await newest(db)).id }
+    await file(db, pulled)
+    const later = addField("later", addField("live"))
+    await live(db, later)
+    expect(await startSchema(db, pulled, {})).toMatchObject({ schema: later, behindLive: true })
+    expect(await sources(db)).toEqual(["file", "live", "file", "live"])
+  })
+
+  test("a restart with nothing live after the file starts on the file", async () => {
+    const db = await open()
+    const first = await startSchema(db, base, {})
+    expect(first).toMatchObject({ plan: { changes: [{ kind: "addOwner" }] }, schema: base, behindLive: false })
+    expect(await startSchema(db, base, {})).toMatchObject({ plan: { changes: [] }, schema: base, behindLive: false })
+    expect(await sources(db)).toEqual(["file"])
+  })
+
+  test("a deploy with its own changes is refused until pulled", async () => {
+    const db = await open()
+    await file(db, base)
+    await live(db, addField("live"))
+    const deploy = () => startSchema(db, addField("local"), { allowDestructive: true })
+    expect((await refusal(db, deploy)).reason).toBe("unpulled")
+  })
+
+  test("rolling back to an older file is refused", async () => {
+    const db = await open()
+    await file(db, base)
+    await live(db, addField("live"))
+    const pulled = { ...addField("live"), pulledRevision: (await newest(db)).id }
+    await file(db, pulled)
+    await live(db, addField("later", addField("live")))
+    expect((await refusal(db, () => startSchema(db, base, {}))).reason).toBe("unpulled")
+  })
+
+  test("powcket check still fails while live edits are unpulled", async () => {
+    const db = await open()
+    await file(db, base)
+    await live(db, addField("live"))
+    expect((await refusal(db, () => checkSchema(db, base))).reason).toBe("unpulled")
+    expect((await checkSchema(db, addField("other"), "live")).changes).toHaveLength(2)
+  })
+
+  test("latestRevision reads the newest revision", async () => {
+    const db = await open()
+    expect(await latestRevision(db.kysely, db.kind)).toBeNull()
+    await file(db, base)
+    await live(db, addField("live"))
+    const { id, schema } = await newest(db)
+    expect(await latestRevision(db.kysely, db.kind)).toEqual({ id, schema })
   })
 
   test("a table powcket didn't create is never taken over", async () => {

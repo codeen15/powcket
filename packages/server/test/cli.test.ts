@@ -223,6 +223,18 @@ test("start applies the schema and serves until stopped", async () => {
 
 const SETUP = /Open this link to create the owner account:\n  (\S+)\/admin\/join\?code=((?:\w{5}-){3}\w{5})\nOr enter this code: \2\n/
 
+test("start reminds to pull when behind live edits", async () => {
+  await cli("apply")
+  await liveEdit(withLive)
+  const { url, output } = await startCli()
+  expect(output()).toContain(
+    `This database has schema edits made in the admin that ${schemaPath} doesn't include. The server uses them. Run powcket pull to bring them into your code.`,
+  )
+  const headers = { authorization: `Bearer ${await tokenFor(database, "read")}` }
+  const { data } = await (await fetch(`${url}/api/schema`, { headers })).json()
+  expect(Object.keys(data.collections.posts.fields)).toEqual(["title", "note", "live"])
+})
+
 test("start prints a setup code until there is an owner", async () => {
   const first = await startCli()
   const code = SETUP.exec(first.output())![2]
