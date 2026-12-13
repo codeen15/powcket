@@ -159,7 +159,7 @@ function EntryEditorScreen({ target, entity, onCreated }: { target: EditorTarget
   const withIssues = fields.filter(([name]) => (editor.publishIssues[name]?.length ?? 0) > 0)
   const nothingYet = entry === null && state.kind === "saved"
   // While the entry is loaded again, the form waits: anything typed would be replaced by what arrives.
-  const loading = editor.busy === "reload" || editor.busy === "overwrite"
+  const loading = editor.busy === "reload"
   const publish = {
     label: entry?.publishedVersion != null ? "Publish changes" : "Publish",
     disabled: editor.busy !== null || editor.banner !== null || nothingYet || (status === "published" && state.kind === "saved"),
@@ -223,6 +223,7 @@ function EntryEditorScreen({ target, entity, onCreated }: { target: EditorTarget
         <ConflictBanner
           by={editor.banner.by}
           me={me}
+          from={editor.banner.from}
           busy={editor.busy !== null}
           onReload={() => (state.kind === "saved" ? void editor.reload() : setConfirm("reload"))}
           onOverwrite={() => void editor.overwrite()}

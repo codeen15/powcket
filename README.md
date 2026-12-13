@@ -95,7 +95,8 @@ lost.
 
 If someone else saves an entry while you're editing it, you see who it was, and your changes wait. Choose
 Reload to see their version, which discards your unsaved changes, or Overwrite to save yours over theirs. If it
-was you in another tab, it says so.
+was you in another tab, it says so. If you find this out by publishing, you can only Reload, so you see their
+version before anything is published.
 
 ### Coming later
 

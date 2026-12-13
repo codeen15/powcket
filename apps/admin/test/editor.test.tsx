@@ -325,23 +325,27 @@ it("overwrites over the newer version and shows what was kept", async () => {
   expect(screen.queryByRole("alert")).toBeNull()
 })
 
-it("shows the same banner when a publish finds a newer version", async () => {
+it.each([
+  [{ kind: "user", name: "Aisyah" }, "Aisyah saved this entry after your last save. Reload to see their version before publishing."],
+  [{ kind: "token", name: "Website build" }, "The token Website build saved this entry after your last save. Reload to see their version before publishing."],
+  [null, "Someone saved this entry after your last save. Reload to see their version before publishing."],
+  [{ kind: "user", name: "Ada" }, "You saved this entry in another tab after your last save here. Reload to see that version before publishing."],
+])("says who saved a newer version when a publish finds it, and offers only Reload: %o", async (updatedBy, words) => {
   serve({
     handlers: {
-      "POST /api/content/pages/p1/publish": {
-        status: 409,
-        error: { code: "stale", message: "stale", issues: [], version: 4, updatedBy: { kind: "token", name: "Website build" } },
-      },
+      "POST /api/content/pages/p1/publish": { status: 409, error: { code: "stale", message: "stale", issues: [], version: 4, updatedBy } },
     },
   })
   await open("/admin/c/pages/p1")
   const user = setup()
   await title()
   await user.click(screen.getAllByRole("button", { name: "Publish" })[0]!)
-  expect(await screen.findByRole("alert")).toHaveTextContent("The token Website build saved this entry while you were editing.")
+  const banner = await screen.findByRole("alert")
+  expect(banner).toHaveTextContent(words)
+  expect(within(banner).getAllByRole("button").map((button) => button.textContent)).toEqual(["Reload"])
 })
 
-it("after a publish finds a newer version, Overwrite keeps the other person's edits to fields saved here before", async () => {
+it("after a publish finds a newer version, Reload shows it without asking when nothing is unsaved, and does not publish", async () => {
   const { mock, db } = serve({
     handlers: {
       "POST /api/content/pages/p1/publish": () => {
@@ -357,13 +361,31 @@ it("after a publish finds a newer version, Overwrite keeps the other person's ed
   await tick(800)
   await waitFor(() => expect(saveState()).toHaveTextContent("Saved"))
   await user.click(screen.getAllByRole("button", { name: "Publish" })[0]!)
-  await user.click(within(await screen.findByRole("alert")).getByRole("button", { name: "Overwrite" }))
+  await user.click(within(await screen.findByRole("alert")).getByRole("button", { name: "Reload" }))
+  expect(screen.queryByRole("dialog")).toBeNull()
   await waitFor(() => expect(screen.getByRole("textbox", { name: "Title" })).toHaveValue("Their title"))
   expect(screen.getByRole("textbox", { name: "Summary" })).toHaveValue("Their summary")
   expect(calls(mock, "PATCH")).toHaveLength(1) // Only the earlier save: nothing carries the old title over theirs
   expect(calls(mock, "POST", "/api/content/pages/p1/publish")).toHaveLength(1) // And it is not published blind
   expect(screen.queryByRole("alert")).toBeNull()
   expect(details().getByText("5")).toBeInTheDocument()
+})
+
+it("after a publish finds a newer version, Reload asks first when something was typed since", async () => {
+  serve({
+    handlers: {
+      "POST /api/content/pages/p1/publish": { status: 409, error: { code: "stale", message: "stale", issues: [], version: 4, updatedBy: null } },
+      "PATCH /api/content/pages/p1": { status: 409, error: { code: "stale", message: "stale", issues: [], version: 4, updatedBy: null } },
+    },
+  })
+  await open("/admin/c/pages/p1")
+  const user = setup()
+  await title()
+  await user.click(screen.getAllByRole("button", { name: "Publish" })[0]!)
+  await screen.findByRole("alert")
+  await user.type(screen.getByRole("textbox", { name: "Summary" }), "?")
+  await user.click(within(screen.getByRole("alert")).getByRole("button", { name: "Reload" }))
+  expect(screen.getByRole("dialog", { name: "Discard your unsaved changes?" })).toBeInTheDocument()
 })
 
 it("overwrites a stale save with only the fields changed since the last successful save", async () => {

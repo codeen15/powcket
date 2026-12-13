@@ -28,7 +28,7 @@ export type EditorTarget = Target | { kind: "new"; collection: string }
 export type Banner = { by: UpdatedBy | null; version: number; from: "save" | "publish" }
 
 export type Phase = "loading" | "ready" | "missing" | "error"
-export type Busy = "publish" | "unpublish" | "delete" | "reload" | "overwrite" | null
+export type Busy = "publish" | "unpublish" | "delete" | "reload" | null
 
 export type EntryEditor = {
   phase: Phase
@@ -63,7 +63,7 @@ export type EntryEditor = {
   remove(): Promise<boolean>
   /** Loads the entry again, dropping every change not saved. */
   reload(): Promise<void>
-  /** Saves this person's changes over the newer version, then shows the result. */
+  /** After a stale save: saves this person's changes over the newer version, then shows the result. */
   overwrite(): Promise<void>
   retry(): void
   /** After logging in again: forgets the ended session and saves what is waiting. */
@@ -594,38 +594,12 @@ export function useEntryEditor(target: EditorTarget, options: { onCreated?(id: s
     }
   }
 
+  /** After a save found a newer version. A publish that found one offers only Reload, so nothing is published unseen. */
   async function overwrite() {
     const autosave = r.autosave
-    const found = r.banner
-    if (!autosave || !found) return
-    if (autosave.state.kind === "stale") {
-      r.overwriteFrom = new Map(r.seq)
-      autosave.overwrite()
-      return
-    }
-    // A publish found the newer version. Overwrite sends the fields changed since the last successful save, and
-    // a publish only runs once everything is saved, so first send anything typed since.
-    setBusy("overwrite")
-    setActionError(null)
-    try {
-      await autosave.flush()
-      if (r.autosave !== autosave) return
-      // Read again: the flush has moved it on since the check above.
-      const after: AutosaveState["kind"] = (autosave.state as AutosaveState).kind
-      if (after === "stale") {
-        // What was typed since met the newer version too: overwrite it the usual way.
-        r.overwriteFrom = new Map(r.seq)
-        autosave.overwrite()
-        return
-      }
-      // Nothing unsaved, so nothing of this person's would replace the other edits: show the newer version as it is.
-      // It is not published; the person sees it first and can publish then.
-      if (after === "saved") await loadAgain()
-    } catch (failure) {
-      setActionError(message(failure))
-    } finally {
-      setBusy(null)
-    }
+    if (!autosave || autosave.state.kind !== "stale") return
+    r.overwriteFrom = new Map(r.seq)
+    autosave.overwrite()
   }
 
   function loggedIn(user: User) {
