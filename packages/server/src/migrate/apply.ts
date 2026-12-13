@@ -6,6 +6,7 @@ import { tableExists } from "../db/tables.ts"
 import { executeMigration } from "./execute.ts"
 import { planMigration, type Loss, type MigrationPlan } from "./plan.ts"
 import { addRevision, listRevisions, lockContent, lockSchema, type Revision } from "./revisions.ts"
+import { upgradeTables } from "./upgrade.ts"
 
 export type ApplyOptions = {
   source: Revision["source"]
@@ -77,6 +78,8 @@ async function inspect(
   const revisions = await listRevisions(trx, kind)
   const current = revisions.at(-1)
   const from = parseSchema(current?.schema ?? { collections: {} })
+  // Applying holds the schema lock, so it also brings tables made by older versions up to date, even when nothing else changes.
+  if (lock) await upgradeTables(trx, kind, current ? from : null)
   if (current && sameSchema(current.schema, next))
     return { from, plan: { changes: [], losses: [], blocked: [], warnings: [] }, isCurrent: true }
 

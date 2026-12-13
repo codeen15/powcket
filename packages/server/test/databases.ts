@@ -88,3 +88,12 @@ export async function createTables(db: Db, schema: ParsedSchema): Promise<void> 
     for (const entity of schema.entities.values()) await createEntity(trx, db.kind, entity)
   })
 }
+
+/** The columns of a table, to check what a migration added. */
+export async function columnNames(db: Db, table: string): Promise<string[]> {
+  const query =
+    db.kind === "sqlite"
+      ? sql<{ name: string }>`select name from pragma_table_info(${table})`
+      : sql<{ name: string }>`select column_name as name from information_schema.columns where table_schema = current_schema() and table_name = ${table}`
+  return (await query.execute(db.kysely)).rows.map((column) => column.name)
+}

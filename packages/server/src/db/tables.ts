@@ -1,5 +1,6 @@
 import type { ParsedEntity, ParsedField } from "@powcket/schema/validate"
 import { sql, type Kysely, type RawBuilder } from "kysely"
+import { SYSTEM_UPGRADES } from "../migrate/upgrade.ts"
 import type { Db } from "./open.ts"
 
 type Kind = Db["kind"]
@@ -48,6 +49,7 @@ export async function createEntity(trx: Kysely<any>, kind: Kind, entity: ParsedE
     .addColumn("updatedAt", text, (column) => column.notNull())
     .addColumn("publishedAt", text)
     .addPrimaryKeyConstraint(`pk_${entity.id}`, ["id", "stage"])
+  for (const { column } of SYSTEM_UPGRADES) table = table.addColumn(column, text)
   for (const field of fields)
     if (!isManyRelation(field)) table = table.addColumn(field.name, columnType(kind, field))
   await table.execute()
@@ -119,7 +121,7 @@ export async function dropUniqueIndex(trx: Kysely<any>, entity: ParsedEntity, fi
 }
 
 // "C" compares by character code, which is what SQLite does. It keeps sorting the same on both.
-function textType(kind: Kind): RawBuilder<unknown> {
+export function textType(kind: Kind): RawBuilder<unknown> {
   return kind === "postgres" ? sql`text collate "C"` : sql`text`
 }
 

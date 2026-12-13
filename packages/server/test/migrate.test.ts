@@ -3,10 +3,12 @@ import { parseSchema } from "@powcket/schema/validate"
 import { expect, test } from "vitest"
 import { createStore, type Store } from "../src/content/store.ts"
 import type { Db } from "../src/db/open.ts"
+import { applySchema, MigrationError } from "../src/migrate/apply.ts"
 import { executeMigration } from "../src/migrate/execute.ts"
 import { planMigration, type MigrationPlan } from "../src/migrate/plan.ts"
-import { createTables, describeEachDb, dump, type OpenDb } from "./databases.ts"
+import { columnNames, createTables, describeEachDb, dump, type OpenDb } from "./databases.ts"
 import { failure } from "./failure.ts"
+import { blogSchema } from "./fixtures.ts"
 
 const base = {
   collections: {
@@ -421,5 +423,29 @@ describeEachDb("migrate", (open) => {
     await expect(failing).rejects.toThrow("stop")
     expect(await dump(db)).toEqual(before)
     expect((await failure(store.create("posts", { slug: "one" }))).code).toBe("conflict")
+  })
+
+  test("adds updatedBy to tables made before it existed, keeping their content", async () => {
+    const db = await open()
+    await applySchema(db, blogSchema, { source: "file" })
+    const store = createStore(db, parseSchema(blogSchema))
+    await store.create("posts", { title: "Kept" })
+    await db.kysely.schema.alterTable("posts").dropColumn("updatedBy").execute() // what milestone 3 made
+    await applySchema(db, blogSchema, { source: "file" }) // nothing to change in the schema itself
+    expect(await columnNames(db, "posts")).toContain("updatedBy")
+    expect((await store.find("posts", { stage: "draft" }))[0]!.title).toBe("Kept")
+  })
+
+  test("gives new tables an updatedBy column", async () => {
+    const db = await open()
+    await applySchema(db, blogSchema, { source: "file" })
+    for (const table of ["posts", "authors", "pages", "siteSettings"]) expect(await columnNames(db, table)).toContain("updatedBy")
+  })
+
+  test("leaves tables powcket didn't create alone", async () => {
+    const db = await open()
+    await db.kysely.schema.createTable("posts").addColumn("title", "text").execute()
+    await expect(applySchema(db, blogSchema, { source: "file" })).rejects.toThrow(MigrationError)
+    expect(await columnNames(db, "posts")).not.toContain("updatedBy")
   })
 })
