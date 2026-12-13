@@ -9,12 +9,13 @@ import { homeRoute } from "./routes/home.tsx"
 import { listRoute } from "./routes/list.tsx"
 import { rootRoute } from "./routes/root.tsx"
 import { contentTypesRoute } from "./routes/content-types.tsx"
+import { settingsRoutes } from "./routes/settings.tsx"
 import { shellRoute } from "./routes/shell.tsx"
 
 const routeTree = rootRoute.addChildren([
   loginRoute,
   joinRoute,
-  shellRoute.addChildren([homeRoute, listRoute, editorRoute.addChildren([newEntryRoute, entryRoute, singletonRoute]), contentTypesRoute]),
+  shellRoute.addChildren([homeRoute, listRoute, editorRoute.addChildren([newEntryRoute, entryRoute, singletonRoute]), contentTypesRoute, settingsRoutes]),
 ])
 
 export function createAppRouter(queryClient: QueryClient, history?: RouterHistory) {

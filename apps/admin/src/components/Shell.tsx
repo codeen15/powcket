@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router"
+import { GearSixIcon } from "@phosphor-icons/react/dist/csr/GearSix"
 import { ImagesIcon } from "@phosphor-icons/react/dist/csr/Images"
 import { LightningIcon } from "@phosphor-icons/react/dist/csr/Lightning"
 import { ShapesIcon } from "@phosphor-icons/react/dist/csr/Shapes"
@@ -71,6 +72,14 @@ export function Shell({ user, children }: { user: User; children: ReactNode }) {
               )}
             </Link>
           ) : null}
+          <Link to="/settings" className={item} activeProps={{ className: `${item} ${current}` }}>
+            {({ isActive }) => (
+              <>
+                <GearSixIcon aria-hidden="true" weight={isActive ? "fill" : "regular"} className="size-4 shrink-0" />
+                Settings
+              </>
+            )}
+          </Link>
         </nav>
         <AccountMenu user={user} />
       </aside>
