@@ -8,7 +8,7 @@ import { selectFields, type ListParams, type StatusFilter } from "./listQuery.ts
 /** How long to wait after the last key before the list is asked again. */
 export const SEARCH_DELAY = 250
 
-/** The select fields the list shows as columns and offers as filters. */
+/** How many select fields the list shows as columns. Every select field still gets a filter. */
 export const SHOWN_SELECTS = 2
 
 const controlBox =
@@ -82,18 +82,16 @@ export function Filters({
           />
         </label>
       ) : null}
-      {selectFields(entity)
-        .slice(0, SHOWN_SELECTS)
-        .map(({ name, options }) => (
-          <Choice key={name} label={labelOf(name)} value={params[`f.${name}`] ?? ""} onChange={(value) => onChange({ [`f.${name}`]: value || undefined })}>
-            <option value="">All</option>
-            {options.map((option) => (
-              <option key={option} value={option}>
-                {option}
-              </option>
-            ))}
-          </Choice>
-        ))}
+      {selectFields(entity).map(({ name, options }) => (
+        <Choice key={name} label={labelOf(name)} value={params[`f.${name}`] ?? ""} onChange={(value) => onChange({ [`f.${name}`]: value || undefined })}>
+          <option value="">All</option>
+          {options.map((option) => (
+            <option key={option} value={option}>
+              {option}
+            </option>
+          ))}
+        </Choice>
+      ))}
       <Choice label="Status" value={params.status ?? ""} onChange={(value) => onChange({ status: value || undefined })}>
         {statusOptions.map(([value, label]) => (
           <option key={value} value={value}>

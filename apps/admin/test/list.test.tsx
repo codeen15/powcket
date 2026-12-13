@@ -125,6 +125,18 @@ it("filters by a select field and by status, and counts with the same filters", 
   expect(count).not.toHaveProperty("limit")
 })
 
+it("offers a filter for every select field, though only two are columns", async () => {
+  const mock = serve(two, 2)
+  await open()
+  const user = userEvent.setup()
+  await screen.findByRole("table")
+  expect(screen.queryByRole("columnheader", { name: "Kind" })).toBeNull()
+  const kind = screen.getByRole("combobox", { name: "Kind" })
+  expect(within(kind).getAllByRole("option").map((option) => option.textContent)).toEqual(["All", "Short", "Long"])
+  await user.selectOptions(kind, "Long")
+  await waitFor(() => expect(bodies(mock, "/api/content/news/query").at(-1)?.where).toEqual({ kind: "Long" }))
+})
+
 it("offers every status as Any, Draft, Published or Changed", async () => {
   serve(two, 2)
   await open()
