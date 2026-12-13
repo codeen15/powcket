@@ -3,9 +3,12 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router"
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
-import { onUnauthorized } from "../src/api/client.ts"
+import { onUnauthorized, readAnswer } from "../src/api/client.ts"
 import { createAppRouter, watchSession } from "../src/router.ts"
-import { mockFetch, owner, type Handler } from "./fetch.ts"
+import { mediaItem, mockFetch, owner, type Handler } from "./fetch.ts"
+
+const sendFile = vi.hoisted(() => vi.fn())
+vi.mock("../src/api/files.ts", async (original) => ({ ...(await original<object>()), sendFile }))
 
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true })
@@ -842,4 +845,97 @@ it("names the block and field for an issue inside a block", async () => {
   await user.click(screen.getAllByRole("button", { name: "Publish" })[0]!)
   await screen.findByRole("button", { name: "1 field needs a value before publishing" })
   expect(screen.getByRole("group", { name: "Body" })).toHaveAccessibleDescription("Block 2 (Call to action), Label: needs a value before publishing.")
+})
+
+/** The editor of a page with a cover, with an upload that the test finishes. */
+async function openUploading(handlers: Record<string, Handler> = {}) {
+  let finish: { resolve(item: unknown): void; reject(error: unknown): void }
+  sendFile.mockReset()
+  sendFile.mockImplementation(() => new Promise((resolve, reject) => (finish = { resolve, reject })))
+  const pages = { ...fullSchema.collections.pages, fields: { ...fullSchema.collections.pages.fields, cover: { type: "media" } } }
+  const server = serve({
+    schema: () => ({ ...fullSchema, collections: { pages } }),
+    handlers: { "GET /api/files/f1": { data: { ...mediaItem(), usage: [] } }, ...handlers },
+  })
+  const opened = await open("/admin/c/pages/p1")
+  watchSession(opened.router, opened.queryClient)
+  const user = setup()
+  await user.upload(await screen.findByLabelText("Upload a file"), new File(["abc"], "photo.jpg"))
+  return { ...server, ...opened, user, finish: () => finish }
+}
+
+it("saves typing during an upload, and the file once it is uploaded", async () => {
+  const { mock, user, finish } = await openUploading()
+  await user.type(await title(), "!")
+  await tick(800)
+  await waitFor(() => expect(calls(mock, "PATCH")).toHaveLength(1))
+  expect(calls(mock, "PATCH")[0]?.body).toEqual({ title: "Home!", version: 3 })
+  await waitFor(() => expect(saveState()).toHaveTextContent("Saved"))
+  await act(async () => finish().resolve(mediaItem()))
+  await tick(800)
+  await waitFor(() => expect(calls(mock, "PATCH")).toHaveLength(2))
+  expect(calls(mock, "PATCH")[1]?.body).toEqual({ cover: { id: "f1" }, version: 4 })
+})
+
+it("warns before leaving, closing the tab or logging out during an upload", async () => {
+  const { router, user, finish } = await openUploading()
+  const text = "A file isn't uploaded yet. If you leave now, it won't be added to this entry."
+  const closing = () => {
+    const event = new Event("beforeunload", { cancelable: true })
+    window.dispatchEvent(event)
+    return event.defaultPrevented
+  }
+  expect(closing()).toBe(true)
+
+  await user.click(screen.getByRole("link", { name: "Site settings" }))
+  let dialog = within(await screen.findByRole("dialog", { name: "Leave during the upload?" }))
+  expect(dialog.getByText(text)).toBeVisible()
+  await user.click(dialog.getByRole("button", { name: "Stay" }))
+  expect(router.history.location.pathname).toBe("/admin/c/pages/p1")
+
+  await user.click(screen.getByRole("button", { name: /Ada/ }))
+  await user.click(screen.getByRole("button", { name: "Log out" }))
+  dialog = within(await screen.findByRole("dialog", { name: "Log out during the upload?" }))
+  await user.click(dialog.getByRole("button", { name: "Stay" }))
+
+  await act(async () => finish().resolve(mediaItem()))
+  await tick(800)
+  await waitFor(() => expect(saveState()).toHaveTextContent("Saved"))
+  expect(closing()).toBe(false)
+  await user.click(screen.getByRole("link", { name: "Site settings" }))
+  await waitFor(() => expect(router.history.location.pathname).toBe("/admin/s/siteSettings"))
+})
+
+it("leaves when told to during an upload, and forgets it", async () => {
+  const { router, user } = await openUploading()
+  await user.click(screen.getByRole("link", { name: "Site settings" }))
+  await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Leave" }))
+  await waitFor(() => expect(router.history.location.pathname).toBe("/admin/s/siteSettings"))
+  await user.click(await screen.findByRole("link", { name: "Pages" }))
+  await waitFor(() => expect(router.history.location.pathname).toBe("/admin/c/pages"))
+})
+
+it("keeps the typed title and offers Retry when the session ends during an upload", async () => {
+  const { mock, router, user, finish } = await openUploading({ "POST /api/auth/login": { data: owner } })
+  await user.type(await title(), "!")
+  await tick(800)
+  await waitFor(() => expect(saveState()).toHaveTextContent("Saved")) // so only the upload is left
+  await act(async () => {
+    try {
+      readAnswer(401, JSON.stringify({ error: { code: "unauthorized", message: "Log in first" } }))
+    } catch (failure) {
+      finish().reject(failure)
+    }
+  })
+  const dialog = within(await screen.findByRole("dialog", { name: /^Your session ended/ }))
+  await user.type(dialog.getByLabelText("Email"), "ada@example.com")
+  await user.type(dialog.getByLabelText("Password"), "a long password")
+  await user.click(dialog.getByRole("button", { name: "Log in" }))
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+  expect(router.history.location.pathname).toBe("/admin/c/pages/p1")
+  expect(await title()).toHaveValue("Home!")
+  await user.click(screen.getByRole("button", { name: "Retry photo.jpg" }))
+  await act(async () => finish().resolve(mediaItem()))
+  await tick(800)
+  await waitFor(() => expect(calls(mock, "PATCH").at(-1)?.body).toEqual({ cover: { id: "f1" }, version: 4 }))
 })

@@ -118,3 +118,15 @@ export function createUploadQueue(send: typeof sendFile = sendFile, preview: (fi
     },
   }
 }
+
+let pending = 0
+
+/** Counts an upload whose file isn't in its entry yet, until it is done or cancelled. One that failed still counts. */
+export function trackUpload(upload: Promise<unknown>): void {
+  const settled = () => void pending--
+  pending++
+  upload.then(settled, settled)
+}
+
+/** How many uploads the open entry still waits for. */
+export const pendingUploads = (): number => pending

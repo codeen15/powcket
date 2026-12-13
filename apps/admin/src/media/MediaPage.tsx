@@ -11,6 +11,9 @@ import { createUploadQueue } from "./uploads.ts"
 
 // Outside the page, so uploads go on while the person does something else, and are still here when they come back.
 const queue = createUploadQueue()
+window.addEventListener("beforeunload", (event) => {
+  if (queue.getSnapshot().some((upload) => upload.state !== "failed")) event.preventDefault()
+})
 
 export function MediaPage() {
   const { search, kind, file } = useSearch({ from: "/shell/media" })

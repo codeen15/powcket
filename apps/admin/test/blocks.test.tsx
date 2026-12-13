@@ -195,14 +195,13 @@ describe("adding blocks", () => {
     await waitFor(() => expect(card("Rich text").getByRole("textbox", { name: "Text" })).toHaveFocus())
   })
 
-  it("focuses the new block's heading when its first field has nothing to focus", async () => {
+  it("focuses the first button of a new block that starts with a file", async () => {
     const user = userEvent.setup()
     await show([])
     await user.click(screen.getByRole("button", { name: "Add block" }))
     await user.type(screen.getByRole("combobox", { name: "Find a block" }), "pic")
     await user.keyboard("{Enter}")
-    // Picture's first field is a media field, which shows the file but has no control yet.
-    await waitFor(() => expect(card("Picture").getByRole("heading", { name: "Picture" })).toHaveFocus())
+    await waitFor(() => expect(card("Picture").getByRole("button", { name: "Choose a file" })).toHaveFocus())
   })
 })
 

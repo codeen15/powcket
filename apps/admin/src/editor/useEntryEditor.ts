@@ -16,6 +16,7 @@ import {
 } from "../api/content.ts"
 import { authQuery, schemaQuery } from "../api/queries.ts"
 import { stripRemovedFields } from "../blocks/blocks.ts"
+import { pendingUploads } from "../media/uploads.ts"
 import { followsSource, slugify } from "../fields/slug.ts"
 import { labelOf } from "../schema/label.ts"
 import { refreshSchema, useSchema } from "../schema/useSchema.ts"
@@ -434,8 +435,8 @@ export function useEntryEditor(target: EditorTarget, options: { onCreated?(id: s
     autosave.subscribe((next) => onState(autosave, next))
   }
 
-  // Closing the tab sends what is waiting. The browser asks first when saving has already failed, or when what is
-  // waiting is too big to be sent after the page closes.
+  // Closing the tab sends what is waiting. The browser asks first when saving has already failed, when a
+  // file is still being uploaded, or when what is waiting is too big to be sent after the page closes.
   useEffect(() => {
     /** Roughly how big the next save is: every field changed since the last successful save. */
     const waitingBytes = () =>
@@ -454,7 +455,7 @@ export function useEntryEditor(target: EditorTarget, options: { onCreated?(id: s
     const beforeUnload = (event: BeforeUnloadEvent) => {
       const autosave = r.autosave
       if (!autosave || r.leaving) return
-      if (stopped(autosave.state.kind) || !send()) {
+      if (stopped(autosave.state.kind) || !send() || pendingUploads() > 0) {
         event.preventDefault()
         event.returnValue = ""
       }
@@ -468,12 +469,12 @@ export function useEntryEditor(target: EditorTarget, options: { onCreated?(id: s
     }
   }, [r])
 
-  // While this editor has changes to save, it asks the person to log in again here instead of leaving for /login.
+  // While this editor has changes to save, or a file on its way, it asks the person to log in again here instead of leaving for /login.
   useEffect(
     () =>
       claimUnauthorized(() => {
         const autosave = r.autosave
-        if (!autosave || autosave.state.kind === "saved" || r.leaving) return false
+        if (!autosave || r.leaving || (autosave.state.kind === "saved" && pendingUploads() === 0)) return false
         setSessionEnded(true)
         return true
       }),

@@ -22,6 +22,7 @@ import { IssueSummary } from "../editor/IssueSummary.tsx"
 import { SaveState } from "../editor/SaveState.tsx"
 import { useEntryEditor, type EditorTarget, type EntryEditor } from "../editor/useEntryEditor.ts"
 import { fieldInput, type FieldContext } from "../fields/registry.tsx"
+import { pendingUploads } from "../media/uploads.ts"
 import { labelOf } from "../schema/label.ts"
 import { statusOf } from "../schema/status.ts"
 import { titleOf } from "../schema/title.ts"
@@ -99,14 +100,14 @@ function EntryEditorScreen({ target, entity, onCreated }: { target: EditorTarget
   const latest = useRef(editor)
   latest.current = editor
 
-  // Logging out sends what is waiting first, and asks only if it could not be saved.
+  // Logging out sends what is waiting first, and asks only if it could not be saved or a file is still being uploaded.
   useEffect(
     () =>
       onBeforeLogout(async () => {
         const now = latest.current
         if (now.leaving()) return true
         await now.flush()
-        if (!latest.current.stuck()) return true
+        if (!latest.current.stuck() && pendingUploads() === 0) return true
         return new Promise<boolean>((resolve) =>
           setLogoutAsk(() => (go: boolean) => {
             setLogoutAsk(null)
@@ -120,14 +121,14 @@ function EntryEditorScreen({ target, entity, onCreated }: { target: EditorTarget
   const singleton = target.kind === "singleton"
   const collection = target.kind === "new" ? target.collection : target.name
 
-  // Leaving for another page sends what is waiting first, and asks only if it could not be saved.
+  // Leaving for another page sends what is waiting first, and asks only if it could not be saved or a file is still being uploaded.
   const blocker = useBlocker({
     shouldBlockFn: async ({ next }) => {
       if (editor.leaving()) return false
       // The new entry's own move to its id is not leaving.
       if (next.routeId === entryRoute.id && editor.id() !== undefined && (next.params as { id?: string }).id === editor.id()) return false
       await editor.flush()
-      return editor.stuck()
+      return editor.stuck() || pendingUploads() > 0
     },
     enableBeforeUnload: false,
     withResolver: true,
@@ -290,8 +291,7 @@ function EntryEditorScreen({ target, entity, onCreated }: { target: EditorTarget
       ) : null}
       {blocker.status === "blocked" ? (
         <Confirm
-          title="Leave without saving?"
-          body="Your latest changes couldn't be saved."
+          {...leaving(editor.stuck(), "Leave")}
           action="Leave"
           cancel="Stay"
           danger
@@ -301,8 +301,7 @@ function EntryEditorScreen({ target, entity, onCreated }: { target: EditorTarget
       ) : null}
       {logoutAsk ? (
         <Confirm
-          title="Log out without saving?"
-          body="Your latest changes couldn't be saved."
+          {...leaving(editor.stuck(), "Log out")}
           action="Log out"
           cancel="Stay"
           danger
@@ -314,6 +313,12 @@ function EntryEditorScreen({ target, entity, onCreated }: { target: EditorTarget
     </div>
   )
 }
+
+/** What is lost by leaving now. */
+const leaving = (stuck: boolean, action: string) =>
+  stuck
+    ? { title: `${action} without saving?`, body: "Your latest changes couldn't be saved." }
+    : { title: `${action} during the upload?`, body: "A file isn't uploaded yet. If you leave now, it won't be added to this entry." }
 
 /** The session ended with changes waiting. Logging in again here keeps them and saves them. */
 function SessionEnded({ editor }: { editor: EntryEditor }) {

@@ -103,6 +103,21 @@ test("uploads from the button and by drop appear first in the grid", async () =>
   expect(screen.getByText("4 files")).toBeVisible()
 })
 
+test("closing the tab during an upload warns first", async () => {
+  const closing = () => {
+    const event = new Event("beforeunload", { cancelable: true })
+    window.dispatchEvent(event)
+    return event.defaultPrevented
+  }
+  const { user } = await open("/admin/media", [])
+  let finish = (_item: MediaItem) => {}
+  sendFile.mockImplementation(() => new Promise((resolve) => (finish = resolve)))
+  await user.upload(await screen.findByLabelText("Upload files"), new File(["a"], "one.txt"))
+  expect(closing()).toBe(true)
+  await act(async () => finish(mediaItem()))
+  expect(closing()).toBe(false)
+})
+
 test("arrow keys, Home and End move in the grid, and Enter selects", async () => {
   const { router, user } = await open("/admin/media", many(5))
   const options = within(await grid()).getAllByRole("option")

@@ -34,7 +34,6 @@ describe("labels", () => {
     ["publishedAt", { type: "date" }],
     ["kind", { type: "select", options: ["a", "b"] }],
     ["extra", { type: "json" }],
-    ["cover", { type: "media" }],
   ]
   it.each(cases)("%s has a label", (name, field) => {
     show(name, field)
@@ -327,18 +326,6 @@ describe("json", () => {
     const area = screen.getByLabelText("Extra")
     fireEvent.change(area, { target: { value: "{" } })
     expect(area).toHaveValue("{")
-  })
-})
-
-describe("media", () => {
-  it("shows the id", () => {
-    show("cover", { type: "media" }, { value: "med_123" })
-    expect(screen.getByLabelText("Cover")).toHaveTextContent("med_123")
-  })
-
-  it("says there is no file yet", () => {
-    show("cover", { type: "media" }, { value: null })
-    expect(screen.getByLabelText("Cover")).toHaveTextContent("No file yet. The media library arrives in a later update.")
   })
 })
 
