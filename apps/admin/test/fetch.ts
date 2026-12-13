@@ -1,4 +1,5 @@
 import { vi } from "vitest"
+import type { MediaItem } from "../src/api/files.ts"
 
 export type Reply = { status?: number; data?: unknown; error?: Record<string, unknown> }
 export type Handler = Reply | ((request: { url: string; init: RequestInit; body: any }) => Reply)
@@ -24,3 +25,21 @@ export function mockFetch(handlers: Record<string, Handler>) {
 
 export const owner = { id: "u1", email: "ada@example.com", name: "Ada", role: "owner", createdAt: "2026-01-01T00:00:00.000Z" }
 export const schema = { collections: { posts: { fields: { title: { type: "text" } } }, pages: { fields: {} } } }
+
+/** A file as the API gives it. */
+export const mediaItem = (change: Partial<MediaItem> = {}): MediaItem => ({
+  id: "f1",
+  url: "http://localhost/files/f1/photo.jpg",
+  path: "/files/f1/photo.jpg",
+  thumbnailPath: null,
+  name: "photo.jpg",
+  type: "image/jpeg",
+  kind: "image",
+  size: 2_200_000,
+  width: 3000,
+  height: 2000,
+  alt: "",
+  createdAt: "2026-12-01T00:00:00.000Z",
+  createdBy: { kind: "user", name: "Ada" },
+  ...change,
+})

@@ -20,7 +20,7 @@ export class ApiFailure extends Error {
 
 export type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
 
-const unreachable = () => new ApiFailure("network", 0, "Could not reach the server. Check the connection, then try again.")
+export const unreachable = () => new ApiFailure("network", 0, "Could not reach the server. Check the connection, then try again.")
 
 export type RequestOptions = {
   /** Lets the request finish after the page closes, for a save sent while the tab is closing. */
@@ -71,23 +71,35 @@ export async function api<T>(method: Method, path: string, body?: unknown, optio
     }
   }
 
-  type Answer = { data?: T; error?: Record<string, unknown> } | null
-  const answer: Answer = await (response.json() as Promise<Answer>).catch(() => null) // Handled below, with the status
+  return readAnswer(response.status, await response.text().catch(() => "")) as T
+}
 
-  if (response.ok && answer && typeof answer === "object" && "data" in answer) return answer.data as T
+/**
+ * Returns the `data` of an answer, or throws an ApiFailure that says what is wrong. Also tells whoever listens when
+ * the session is gone, so every way of sending a request should end here.
+ */
+export function readAnswer(status: number, text: string): unknown {
+  let answer: { data?: unknown; error?: Record<string, unknown> } | null = null
+  try {
+    answer = JSON.parse(text)
+  } catch {
+    // Not an answer of powcket. Handled below, with the status.
+  }
+
+  if (status >= 200 && status < 300 && answer && typeof answer === "object" && "data" in answer) return answer.data
 
   const error = answer?.error
   if (error && typeof error === "object") {
     const { code, message, issues, ...extra } = error
     const failure = new ApiFailure(
       typeof code === "string" ? code : "unexpected",
-      response.status,
+      status,
       typeof message === "string" ? message : "The server sent an error without a message",
       Array.isArray(issues) ? (issues as Issue[]) : [],
       extra,
     )
-    if (response.status === 401 && !claims.some((claim) => claim())) unauthorized?.()
+    if (status === 401 && !claims.some((claim) => claim())) unauthorized?.()
     throw failure
   }
-  throw new ApiFailure("unexpected", response.status, `The server sent an answer the admin does not understand (${response.status})`)
+  throw new ApiFailure("unexpected", status, `The server sent an answer the admin does not understand (${status})`)
 }
