@@ -55,11 +55,14 @@ export function Shell({ user, children }: { user: User; children: ReactNode }) {
           {singletons.length > 0 ? <Group>Singletons</Group> : null}
           {singletons.map(([name, def]) => entity("singleton", name, def))}
           <div className="min-h-6 flex-1" />
-          <div aria-disabled="true" className={`${item} cursor-not-allowed text-muted hover:bg-transparent`}>
-            <ImagesIcon aria-hidden="true" className="size-4 shrink-0" />
-            Media
-            <span className="ml-auto text-sm">Soon</span>
-          </div>
+          <Link to="/media" className={item} activeProps={{ className: `${item} ${current}` }}>
+            {({ isActive }) => (
+              <>
+                <ImagesIcon aria-hidden="true" weight={isActive ? "fill" : "regular"} className="size-4 shrink-0" />
+                Media
+              </>
+            )}
+          </Link>
           {user.role === "owner" ? (
             <Link to="/content-types" className={item} activeProps={{ className: `${item} ${current}` }}>
               {({ isActive }) => (

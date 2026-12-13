@@ -39,7 +39,7 @@ it("lists collections and singletons in schema order, with the current page mark
   await open("/admin/c/pages")
   const nav = await sidebar()
   const names = nav.getAllByRole("link").map((link) => link.textContent)
-  expect(names).toEqual(["Posts", "Pages", "Site settings", "Content types", "Settings"])
+  expect(names).toEqual(["Posts", "Pages", "Site settings", "Media", "Content types", "Settings"])
   expect(nav.getByRole("link", { name: "Pages" })).toHaveAttribute("aria-current", "page")
   expect(nav.getByRole("link", { name: "Posts" })).not.toHaveAttribute("aria-current")
   expect(nav.getByText("Collections")).toBeInTheDocument()
@@ -57,14 +57,12 @@ it("marks a singleton and the content types page as current", async () => {
   expect(await screen.findByRole("navigation", { name: "Types" })).toBeInTheDocument()
 })
 
-it("shows Media as coming soon and not as a link", async () => {
-  mockFetch(signedIn())
+it.each([owner, editor])("links to Media for an $role", async (user) => {
+  mockFetch(signedIn(user))
   await open("/admin/c/posts")
   const nav = await sidebar()
-  expect(nav.queryByRole("link", { name: /Media/ })).toBeNull()
-  const media = nav.getByText("Media").closest("[aria-disabled]")
-  expect(media).toHaveAttribute("aria-disabled", "true")
-  expect(media).toHaveTextContent("Soon")
+  expect(nav.getByRole("link", { name: "Media" })).toHaveAttribute("href", "/admin/media")
+  expect(nav.queryByText("Soon")).toBeNull()
 })
 
 it("hides Content types from editors, and from the address", async () => {

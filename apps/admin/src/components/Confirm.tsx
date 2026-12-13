@@ -1,4 +1,4 @@
-import { useId } from "react"
+import { useId, type ReactNode } from "react"
 import { Key } from "./Key.tsx"
 import { Dialog } from "./ui/dialog.tsx"
 
@@ -6,6 +6,7 @@ import { Dialog } from "./ui/dialog.tsx"
 export function Confirm({
   title,
   body,
+  children,
   action,
   cancel = "Cancel",
   danger = false,
@@ -15,6 +16,8 @@ export function Confirm({
 }: {
   title: string
   body?: string
+  /** Shown below the body, such as a list of what is affected. */
+  children?: ReactNode
   action: string
   cancel?: string
   danger?: boolean
@@ -30,6 +33,7 @@ export function Confirm({
         {title}
       </h2>
       {body ? <p>{body}</p> : null}
+      {children}
       <div className="flex justify-end gap-2">
         <Key data-autofocus onClick={onCancel}>
           {cancel}
