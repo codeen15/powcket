@@ -32,6 +32,12 @@ async function setUp(build = true) {
   return Object.assign(createApp({ ...options, adminDir }), { token: tokens.read })
 }
 
+/** An app whose admin folder doesn't exist at all. */
+async function setUpEmpty() {
+  const { options } = await openContentApp(db, blogSchema)
+  return createApp({ ...options, adminDir: join(root, "nothing-here") })
+}
+
 test("serves hashed assets for a year and pages with no-store", async () => {
   const app = await setUp()
   const asset = await app.request("/admin/assets/app-abc123.js")
@@ -70,6 +76,36 @@ test("sends the page headers on real .html files too", async () => {
   expect(page.headers.get("referrer-policy")).toBe("same-origin")
 })
 
+test("answers 404 for a missing file under assets, not the page", async () => {
+  const app = await setUp()
+  for (const path of ["/admin/assets/RichTextEditor-old123.js", "/admin/assets/missing.css", "/admin/assets/"]) {
+    const response = await app.request(path)
+    expect([path, response.status]).toEqual([path, 404])
+    expect(response.headers.get("cache-control")).toBe("no-store")
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff")
+    expect(await response.text()).not.toContain('<div id="root">')
+  }
+})
+
+test("serves assets without needing the page", async () => {
+  const app = await setUp()
+  await rm(join(root, "admin", "index.html"))
+  const asset = await app.request("/admin/assets/app-abc123.js")
+  expect(asset.status).toBe(200)
+  expect(await asset.text()).toBe("console.log(1)")
+  expect((await app.request("/admin/c/posts")).status).toBe(503)
+})
+
+test("tells browsers not to guess content types", async () => {
+  const app = await setUp()
+  for (const path of ["/admin/", "/admin/c/posts", "/admin/assets/app-abc123.js", "/admin/favicon.ico", "/admin/index.html"]) {
+    const response = await app.request(path)
+    expect([path, response.headers.get("x-content-type-options")]).toEqual([path, "nosniff"])
+  }
+  const notBuilt = await (await setUpEmpty()).request("/admin/")
+  expect(notBuilt.headers.get("x-content-type-options")).toBe("nosniff")
+})
+
 test("redirects / to /admin/", async () => {
   const app = await setUp()
   const response = await app.request("/")
@@ -95,9 +131,15 @@ test("refuses paths that leave the admin folder", async () => {
   }
 })
 
-test("does not follow links out of the admin folder", async () => {
+test("does not follow links out of the admin folder", async ({ skip }) => {
   const app = await setUp()
-  await symlink(join(root, "secret.txt"), join(root, "admin", "assets", "link.txt"))
+  try {
+    await symlink(join(root, "secret.txt"), join(root, "admin", "assets", "link.txt"))
+  } catch (error) {
+    // Windows only lets administrators and developer mode make symlinks.
+    if ((error as NodeJS.ErrnoException).code === "EPERM") return skip("this account can't make symlinks")
+    throw error
+  }
   const response = await app.request("/admin/assets/link.txt")
   expect(await response.text()).not.toContain("secret")
 })

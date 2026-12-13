@@ -13,6 +13,8 @@ const TYPES: Record<string, string> = {
   ".ico": "image/x-icon",
   ".json": "application/json; charset=utf-8",
 }
+/** Every admin answer: the browser takes the content type as sent, instead of guessing from the bytes. */
+const NOSNIFF = { "X-Content-Type-Options": "nosniff" }
 const PAGE_HEADERS = {
   "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
   "X-Frame-Options": "DENY",
@@ -20,7 +22,11 @@ const PAGE_HEADERS = {
 }
 const NOT_BUILT = "The admin has not been built yet. Run `pnpm --filter admin build` and restart the server.\n"
 
-/** Serves the built admin under /admin, and sends / there. Paths the admin doesn't know get the page, so its own routes work. */
+/**
+ * Serves the built admin under /admin, and sends / there. Paths the admin doesn't know get the page, so its own routes
+ * work, except under assets/: a file missing there is a chunk from another build, and the page in its place would only
+ * fail to run as a script.
+ */
 export function addAdminRoutes(app: Hono<Env>, dir: string): void {
   app.get("/", (c) => c.redirect("/admin/", 302))
   // GET also answers HEAD.
@@ -30,23 +36,34 @@ export function addAdminRoutes(app: Hono<Env>, dir: string): void {
 
 async function serve(c: Context<Env>, dir: string, requested: string): Promise<Response> {
   const root = await realpathOrNull(dir)
-  const page = root === null ? null : await readInside(root, "index.html")
-  if (root === null || page === null) return c.text(NOT_BUILT, 503, { "Cache-Control": "no-store" })
+  if (root === null) return notBuilt(c)
 
   const file = requested === "" || requested.endsWith("/") ? null : await readInside(root, requested)
-  if (file === null) return c.body(page.bytes, 200, { ...PAGE_HEADERS, "Content-Type": TYPES[".html"]!, "Cache-Control": "no-store" })
-  const extension = extname(file.path).toLowerCase()
-  const hashed = file.path.startsWith(root + sep + "assets" + sep)
-  return c.body(file.bytes, 200, {
-    "Content-Type": TYPES[extension] ?? "application/octet-stream",
-    "Cache-Control": hashed ? "public, max-age=31536000, immutable" : "no-store",
-    // A .html or .svg opened on its own can run scripts, so it gets the same limits as a page.
-    ...(extension === ".html" || extension === ".svg" ? PAGE_HEADERS : {}),
-  })
+  if (file !== null) {
+    const extension = extname(file.path).toLowerCase()
+    const hashed = file.path.startsWith(root + sep + "assets" + sep)
+    return c.body(file.bytes, 200, {
+      ...NOSNIFF,
+      "Content-Type": TYPES[extension] ?? "application/octet-stream",
+      "Cache-Control": hashed ? "public, max-age=31536000, immutable" : "no-store",
+      // A .html or .svg opened on its own can run scripts, so it gets the same limits as a page.
+      ...(extension === ".html" || extension === ".svg" ? PAGE_HEADERS : {}),
+    })
+  }
+  if (requested.startsWith("assets/")) return c.text("Not found\n", 404, { ...NOSNIFF, "Cache-Control": "no-store" })
+
+  // Only a page needs index.html, so it is read here and not for every file.
+  const page = await readInside(root, "index.html")
+  if (page === null) return notBuilt(c)
+  return c.body(page.bytes, 200, { ...NOSNIFF, ...PAGE_HEADERS, "Content-Type": TYPES[".html"]!, "Cache-Control": "no-store" })
+}
+
+function notBuilt(c: Context<Env>): Response {
+  return c.text(NOT_BUILT, 503, { ...NOSNIFF, "Cache-Control": "no-store" })
 }
 
 /** The file at `requested` inside `root` (already resolved), or null if it is missing, isn't a file or is outside. */
-async function readInside(root: string, requested: string): Promise<{ path: string; bytes: Uint8Array<ArrayBuffer> } | null> {
+async function readInside(root: string, requested: string): Promise<{ path: string; bytes: Buffer<ArrayBuffer> } | null> {
   let relative: string
   try {
     relative = decodeURIComponent(requested)
@@ -57,7 +74,8 @@ async function readInside(root: string, requested: string): Promise<{ path: stri
   const path = await realpathOrNull(resolve(root, relative))
   if (path === null || !path.startsWith(root + sep)) return null
   try {
-    return { path, bytes: new Uint8Array(await readFile(path)) }
+    // The Buffer goes to the response as it is, without a copy.
+    return { path, bytes: await readFile(path) }
   } catch {
     return null // a folder, or unreadable
   }
