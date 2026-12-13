@@ -45,7 +45,7 @@ const base = (target: Target) =>
 // Queries are posted, so a long filter never makes the address too long.
 export const findEntries = (collection: string, query?: EntryQuery) =>
   api<Entry[]>("POST", `/api/content/${enc(collection)}/query`, draft(query))
-export const countEntries = (collection: string, query?: Pick<EntryQuery, "where">) =>
+export const countEntries = (collection: string, query?: Pick<EntryQuery, "where" | "status">) =>
   api<number>("POST", `/api/content/${enc(collection)}/query/count`, draft(query))
 export async function getEntry(collection: string, id: string): Promise<Entry | null> {
   return (await findEntries(collection, { where: { id }, limit: 1 }))[0] ?? null

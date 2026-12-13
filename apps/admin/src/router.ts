@@ -4,7 +4,8 @@ import { onUnauthorized } from "./api/client.ts"
 import { authQuery } from "./api/queries.ts"
 import { joinRoute } from "./routes/join.tsx"
 import { loginRoute } from "./routes/login.tsx"
-import { collectionRoute, homeRoute, singletonRoute } from "./routes/home.tsx"
+import { homeRoute, singletonRoute } from "./routes/home.tsx"
+import { listRoute } from "./routes/list.tsx"
 import { rootRoute } from "./routes/root.tsx"
 import { contentTypesRoute } from "./routes/content-types.tsx"
 import { shellRoute } from "./routes/shell.tsx"
@@ -12,7 +13,7 @@ import { shellRoute } from "./routes/shell.tsx"
 const routeTree = rootRoute.addChildren([
   loginRoute,
   joinRoute,
-  shellRoute.addChildren([homeRoute, collectionRoute, singletonRoute, contentTypesRoute]),
+  shellRoute.addChildren([homeRoute, listRoute, singletonRoute, contentTypesRoute]),
 ])
 
 export function createAppRouter(queryClient: QueryClient, history?: RouterHistory) {

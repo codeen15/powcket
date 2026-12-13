@@ -20,11 +20,11 @@ it("reads drafts, posting the query", async () => {
     "POST /api/content/posts/query/count": { data: 7 },
   })
   await findEntries("posts", { limit: 25, status: "changed" })
-  expect(await countEntries("posts", { where: { title: { contains: "a" } } })).toBe(7)
+  expect(await countEntries("posts", { where: { title: { contains: "a" } }, status: "changed" })).toBe(7)
   const bodies = mock.mock.calls.map(([, init]) => JSON.parse((init as RequestInit).body as string))
   expect(bodies).toEqual([
     { stage: "draft", limit: 25, status: "changed" },
-    { stage: "draft", where: { title: { contains: "a" } } },
+    { stage: "draft", where: { title: { contains: "a" } }, status: "changed" },
   ])
 })
 

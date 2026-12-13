@@ -28,8 +28,7 @@ export function Shell({ user, children }: { user: User; children: ReactNode }) {
   const entity = (kind: "collection" | "singleton", name: string, def: EntityDef) => (
     <Link
       key={name}
-      to={kind === "collection" ? "/c/$name" : "/s/$name"}
-      params={{ name }}
+      {...(kind === "collection" ? { to: "/c/$collection", params: { collection: name } } : { to: "/s/$name", params: { name } })}
       className={item}
       activeProps={{ className: `${item} ${current}` }}
     >

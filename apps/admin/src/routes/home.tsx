@@ -9,7 +9,7 @@ export const homeRoute = createRoute({
   beforeLoad: async ({ context }) => {
     const schema = await context.queryClient.ensureQueryData(schemaQuery)
     const collection = Object.keys(schema.collections ?? {})[0]
-    if (collection) throw redirect({ to: "/c/$name", params: { name: collection }, replace: true })
+    if (collection) throw redirect({ to: "/c/$collection", params: { collection }, replace: true })
     const singleton = Object.keys(schema.singletons ?? {})[0]
     if (singleton) throw redirect({ to: "/s/$name", params: { name: singleton }, replace: true })
   },
@@ -18,13 +18,7 @@ export const homeRoute = createRoute({
   ),
 })
 
-// The list and the editor arrive with the next tasks. These routes give the redirects above somewhere to land.
-export const collectionRoute = createRoute({
-  getParentRoute: () => shellRoute,
-  path: "/c/$name",
-  component: () => <Placeholder name={collectionRoute.useParams().name} />,
-})
-
+// The singleton editor arrives with a later task. This route gives the redirect above somewhere to land.
 export const singletonRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: "/s/$name",
