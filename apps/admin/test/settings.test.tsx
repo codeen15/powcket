@@ -210,6 +210,33 @@ it("changes the password and clears the fields", async () => {
   expect(screen.getByLabelText("New password")).toHaveValue("")
 })
 
+it("account status messages are spoken from regions already on the page, and go once the person types again", async () => {
+  mockFetch({ ...signedIn(), "PATCH /api/auth/me": { data: owner } })
+  await open("/admin/settings/account")
+  const user = userEvent.setup()
+  const field = await screen.findByLabelText("Name")
+  const statusBy = (key: string) => within(screen.getByRole("button", { name: key }).parentElement!).getByRole("status")
+  const nameStatus = statusBy("Save name")
+  const passwordStatus = statusBy("Change password")
+  expect(nameStatus).toHaveTextContent("")
+  expect(passwordStatus).toHaveTextContent("")
+
+  await user.click(screen.getByRole("button", { name: "Save name" }))
+  await waitFor(() => expect(nameStatus).toHaveTextContent("Saved"))
+  await user.type(field, "!")
+  expect(nameStatus).toHaveTextContent("")
+  expect(statusBy("Save name")).toBe(nameStatus)
+
+  await user.type(screen.getByLabelText("Current password"), "the old password")
+  await user.type(screen.getByLabelText("New password"), "a brand new password")
+  await user.type(screen.getByLabelText("New password again"), "a brand new password")
+  await user.click(screen.getByRole("button", { name: "Change password" }))
+  await waitFor(() => expect(passwordStatus).toHaveTextContent("Password changed"))
+  await user.type(screen.getByLabelText("Current password"), "x")
+  expect(passwordStatus).toHaveTextContent("")
+  expect(statusBy("Change password")).toBe(passwordStatus)
+})
+
 it("password change checks the two new passwords match", async () => {
   const mock = mockFetch(signedIn())
   await open("/admin/settings/account")

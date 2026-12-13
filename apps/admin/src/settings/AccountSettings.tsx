@@ -71,7 +71,8 @@ export function AccountSettings() {
   return (
     <div className="flex max-w-md flex-col gap-6">
       <h2 className="text-lg font-semibold">Your account</h2>
-      <Form onSubmit={saveName}>
+      {/* Typing again means "Saved" no longer describes what is in the box. */}
+      <Form onSubmit={saveName} onInput={() => setNameSaved(false)}>
         <FormError>{nameFailure && !nameFailure.issues.length ? nameFailure.message : undefined}</FormError>
         <p className="text-sm text-muted">{user.email}</p>
         <Field label="Name" error={issue(nameFailure, "name")}>
@@ -81,11 +82,14 @@ export function AccountSettings() {
           <Key type="submit" variant="primary" disabled={nameBusy}>
             Save name
           </Key>
-          {nameSaved ? <p role="status" className="text-sm text-muted">Saved</p> : null}
+          {/* Always on the page, so the words are read out when they appear. */}
+          <p role="status" className="text-sm text-muted">
+            {nameSaved ? "Saved" : ""}
+          </p>
         </div>
       </Form>
 
-      <Form ref={passwordForm} onSubmit={changePassword}>
+      <Form ref={passwordForm} onSubmit={changePassword} onInput={() => setPasswordChanged(false)}>
         <h3 className="font-semibold">Password</h3>
         <FormError>{passwordFailure && !passwordFailure.issues.length ? passwordFailure.message : undefined}</FormError>
         <Field label="Current password" error={issue(passwordFailure, "currentPassword")}>
@@ -101,7 +105,9 @@ export function AccountSettings() {
           <Key type="submit" variant="primary" disabled={passwordBusy}>
             Change password
           </Key>
-          {passwordChanged ? <p role="status" className="text-sm text-muted">Password changed</p> : null}
+          <p role="status" className="text-sm text-muted">
+            {passwordChanged ? "Password changed" : ""}
+          </p>
         </div>
       </Form>
     </div>
