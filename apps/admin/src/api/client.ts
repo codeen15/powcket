@@ -20,6 +20,8 @@ export class ApiFailure extends Error {
 
 export type Method = "GET" | "POST" | "PATCH" | "DELETE"
 
+const unreachable = () => new ApiFailure("network", 0, "Could not reach the server. Check the connection, then try again.")
+
 export type RequestOptions = {
   /** Lets the request finish after the page closes, for a save sent while the tab is closing. */
   keepalive?: boolean
@@ -59,8 +61,14 @@ export async function api<T>(method: Method, path: string, body?: unknown, optio
   let response: Response
   try {
     response = await fetch(path, init)
-  } catch {
-    throw new ApiFailure("network", 0, "Could not reach the server. Check the connection, then try again.")
+  } catch (error) {
+    // The browser refuses a keepalive request at once when its body is too big: send it the usual way.
+    if (!(init.keepalive && error instanceof TypeError)) throw unreachable()
+    try {
+      response = await fetch(path, { ...init, keepalive: false })
+    } catch {
+      throw unreachable()
+    }
   }
 
   type Answer = { data?: T; error?: Record<string, unknown> } | null

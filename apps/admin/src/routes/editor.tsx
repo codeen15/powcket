@@ -135,6 +135,8 @@ function EntryEditorScreen({ target, entity, onCreated }: { target: EditorTarget
   const fields = Object.entries(entity.fields)
   const withIssues = fields.filter(([name]) => (editor.publishIssues[name]?.length ?? 0) > 0)
   const nothingYet = entry === null && state.kind === "saved"
+  // While the entry is loaded again, the form waits: anything typed would be replaced by what arrives.
+  const loading = editor.busy === "reload" || editor.busy === "overwrite"
   const publish = {
     label: entry?.publishedVersion != null ? "Publish changes" : "Publish",
     disabled: editor.busy !== null || editor.banner !== null || nothingYet || (status === "published" && state.kind === "saved"),
@@ -189,7 +191,7 @@ function EntryEditorScreen({ target, entity, onCreated }: { target: EditorTarget
           <StatusLabel status={status} />
         </span>
         <span className="flex-1" />
-        <SaveState state={state} idle={nothingYet} onRetry={editor.retry} />
+        <SaveState state={state} idle={nothingYet} loading={loading} onRetry={editor.retry} />
         <Key variant="primary" icon={<UploadSimpleIcon className="size-4" />} disabled={publish.disabled} onClick={publish.onClick}>
           {publish.label}
         </Key>
@@ -214,7 +216,7 @@ function EntryEditorScreen({ target, entity, onCreated }: { target: EditorTarget
         </p>
       ) : null}
       <div className="flex min-h-0 flex-1">
-        <div ref={form} className="flex min-w-0 flex-1 flex-col gap-4 px-6 py-5">
+        <div ref={form} inert={loading} aria-busy={loading} className="flex min-w-0 flex-1 flex-col gap-4 px-6 py-5">
           <IssueSummary count={withIssues.length} onGo={goToFirstIssue} />
           <div key={editor.formKey} className="flex flex-col gap-4">
             {fields.map(([name, field]) => {
@@ -336,9 +338,8 @@ function SessionEnded({ editor }: { editor: EntryEditor }) {
     // It stays until the person logs in: closing it would leave the changes with nowhere to go.
     <Dialog labelledBy={id} onClose={() => {}}>
       <h2 id={id} className="text-lg font-semibold">
-        Your session ended
+        Your session ended. Log in again to keep editing; your changes are kept.
       </h2>
-      <p>Your session ended. Log in again to keep editing; your changes are kept.</p>
       <Form onSubmit={submit}>
         <FormError>{error}</FormError>
         <Field label="Email">

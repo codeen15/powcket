@@ -76,6 +76,9 @@ export type EntryEditor = {
 /** Keys every draft entry has besides its fields. They are not values the person edits. */
 const SYSTEM = ["id", "version", "publishedVersion", "updatedBy", "createdAt", "updatedAt", "publishedAt"] as const
 
+/** Browsers refuse a request that outlives the page when its body is over 64 KB, so a larger save is not sent that way. */
+const KEEPALIVE_LIMIT = 60_000
+
 const stopped = (kind: AutosaveState["kind"]) => kind === "failed" || kind === "stale" || kind === "loggedOut"
 const fieldOf = (path: string) => path.split(".")[0] ?? ""
 const UNKNOWN_FIELD = /there is no field named/
@@ -185,7 +188,7 @@ export function useEntryEditor(target: EditorTarget, options: { onCreated?(id: s
     values: {} as Record<string, unknown>,
     /** How many times each field has changed, to tell a newer local change from what a save sent. */
     seq: new Map<string, number>(),
-    /** Fields changed since the entry was loaded. */
+    /** Fields changed since the last successful save: what an overwrite may send. */
     edited: new Set<string>(),
     following: new Set<string>(),
     banner: null as Banner | null,
@@ -315,12 +318,17 @@ export function useEntryEditor(target: EditorTarget, options: { onCreated?(id: s
       const from = r.overwriteFrom
       r.overwriteFrom = null
       showResult(next.entry, from)
-    }
+    } else if (stopped(next.kind)) r.overwriteFrom = null // The overwrite did not go through; nothing to show
     const error = next.error
     if (next.kind === "failed" && error?.code === "invalid" && error !== r.refreshedFor && error.issues.some((issue) => UNKNOWN_FIELD.test(issue.message))) {
       r.refreshedFor = error
       void refreshThenRetry(autosave, error)
     }
+  }
+
+  /** After a successful save, the fields not changed since it was sent are saved. */
+  function markSaved(sentAt: Map<string, number>) {
+    for (const field of [...r.edited]) if ((r.seq.get(field) ?? 0) === (sentAt.get(field) ?? 0)) r.edited.delete(field)
   }
 
   /** One autosave per loaded version. A new entry keeps its autosave when it gets an id. */
@@ -335,6 +343,7 @@ export function useEntryEditor(target: EditorTarget, options: { onCreated?(id: s
               const made = await createEntry(name, body, keep())
               if (r.autosave === autosave) {
                 r.id = made.id
+                markSaved(sentAt)
                 applyServer(made, sentAt)
               }
               return { id: made.id, version: made.version, entry: made }
@@ -343,7 +352,10 @@ export function useEntryEditor(target: EditorTarget, options: { onCreated?(id: s
       save: async (changes, saveVersion) => {
         const sentAt = new Map(r.seq)
         const saved = await saveEntry(targetNow(), changes, saveVersion, keep())
-        if (r.autosave === autosave) applyServer(saved, sentAt)
+        if (r.autosave === autosave) {
+          markSaved(sentAt)
+          applyServer(saved, sentAt)
+        }
         return { version: saved.version, entry: saved }
       },
       isFollowingSlug: (field) => r.following.has(field),
@@ -354,29 +366,37 @@ export function useEntryEditor(target: EditorTarget, options: { onCreated?(id: s
     autosave.subscribe((next) => onState(autosave, next))
   }
 
-  // Closing the tab sends what is waiting. The browser asks first only when saving has already failed.
+  // Closing the tab sends what is waiting. The browser asks first when saving has already failed, or when what is
+  // waiting is too big to be sent after the page closes.
   useEffect(() => {
-    const send = () => {
+    /** Roughly how big the next save is: every field changed since the last successful save. */
+    const waitingBytes = () =>
+      new Blob([JSON.stringify(Object.fromEntries([...r.edited].map((field) => [field, r.values[field] ?? null])))]).size
+    /** Starts sending what is waiting. Returns false when it may not arrive if the page closes now. */
+    const send = (): boolean => {
       const autosave = r.autosave
-      if (!autosave || autosave.state.kind === "saved" || stopped(autosave.state.kind)) return
-      r.unloading = true
+      if (!autosave || autosave.state.kind === "saved" || stopped(autosave.state.kind)) return true
+      const fits = waitingBytes() <= KEEPALIVE_LIMIT
+      r.unloading = fits
       void autosave.flush().finally(() => {
         r.unloading = false
       })
+      return fits
     }
     const beforeUnload = (event: BeforeUnloadEvent) => {
       const autosave = r.autosave
       if (!autosave || r.leaving) return
-      if (stopped(autosave.state.kind)) {
+      if (stopped(autosave.state.kind) || !send()) {
         event.preventDefault()
         event.returnValue = ""
-      } else send()
+      }
     }
     window.addEventListener("beforeunload", beforeUnload)
-    window.addEventListener("pagehide", send)
+    const pageHide = () => void send()
+    window.addEventListener("pagehide", pageHide)
     return () => {
       window.removeEventListener("beforeunload", beforeUnload)
-      window.removeEventListener("pagehide", send)
+      window.removeEventListener("pagehide", pageHide)
     }
   }, [r])
 
@@ -425,7 +445,20 @@ export function useEntryEditor(target: EditorTarget, options: { onCreated?(id: s
       if (saved.kind !== "saved" || r.autosave !== autosave) return
       if (kind === "collection" && r.id === undefined) return
       const published = await publishEntry(targetNow(), saved.version)
-      setEntry((current) => (current ? { ...current, publishedVersion: published.version, publishedAt: published.publishedAt } : current))
+      // Publishing records the publisher on the draft. The published entry it returns may not name them, so use who is logged in.
+      const me = queryClient.getQueryData(authQuery.queryKey)?.user?.name
+      const updatedBy = published.updatedBy ?? (me === undefined ? undefined : { kind: "user", name: me })
+      setEntry((current) =>
+        current
+          ? {
+              ...current,
+              publishedVersion: published.version,
+              publishedAt: published.publishedAt,
+              ...(updatedBy ? { updatedBy } : {}),
+              ...(published.updatedAt ? { updatedAt: published.updatedAt } : {}),
+            }
+          : current,
+      )
       setIssues({})
     } catch (failure) {
       if (failure instanceof ApiFailure && failure.code === "stale") {
@@ -470,13 +503,18 @@ export function useEntryEditor(target: EditorTarget, options: { onCreated?(id: s
     }
   }
 
+  /** Starts over from the entry as the server has it now. */
+  async function loadAgain() {
+    const loaded = await fetchEntry()
+    if (loaded === null && kind === "collection") setPhase("missing")
+    else start(loaded)
+  }
+
   async function reload() {
     setBusy("reload")
     setActionError(null)
     try {
-      const loaded = await fetchEntry()
-      if (loaded === null && kind === "collection") setPhase("missing")
-      else start(loaded)
+      await loadAgain()
     } catch (failure) {
       setActionError(message(failure))
     } finally {
@@ -493,18 +531,26 @@ export function useEntryEditor(target: EditorTarget, options: { onCreated?(id: s
       autosave.overwrite()
       return
     }
-    // A publish found the newer version and everything here was saved: save the fields this person changed over it.
+    // A publish found the newer version. Overwrite sends the fields changed since the last successful save, and
+    // a publish only runs once everything is saved, so first send anything typed since.
     setBusy("overwrite")
     setActionError(null)
     try {
-      const mine = Object.fromEntries([...r.edited].filter((field) => knownFields().has(field)).map((field) => [field, r.values[field]]))
-      // Nothing changed here since it was loaded, so there is nothing to keep: show the newer version.
-      start(Object.keys(mine).length === 0 ? await fetchEntry() : await saveEntry(targetNow(), mine, found.version))
+      await autosave.flush()
+      if (r.autosave !== autosave) return
+      // Read again: the flush has moved it on since the check above.
+      const after: AutosaveState["kind"] = (autosave.state as AutosaveState).kind
+      if (after === "stale") {
+        // What was typed since met the newer version too: overwrite it the usual way.
+        r.overwriteFrom = new Map(r.seq)
+        autosave.overwrite()
+        return
+      }
+      // Nothing unsaved, so nothing of this person's would replace the other edits: show the newer version as it is.
+      // It is not published; the person sees it first and can publish then.
+      if (after === "saved") await loadAgain()
     } catch (failure) {
-      if (failure instanceof ApiFailure && failure.code === "stale") {
-        const version = typeof failure.extra.version === "number" ? failure.extra.version : found.version
-        setBanner({ by: (failure.extra.updatedBy as UpdatedBy | null | undefined) ?? null, version, from: "publish" })
-      } else setActionError(message(failure))
+      setActionError(message(failure))
     } finally {
       setBusy(null)
     }

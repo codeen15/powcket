@@ -74,3 +74,24 @@ it("reports a server that cannot be reached, and an answer that is not JSON", as
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("<html>Bad gateway</html>", { status: 502 })))
   await expect(api("GET", "/api/auth")).rejects.toMatchObject({ code: "unexpected", status: 502 })
 })
+
+it("sends a keepalive request the usual way when the browser refuses it", async () => {
+  const mock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.keepalive) throw new TypeError("Failed to fetch: keepalive body too large")
+    return new Response(JSON.stringify({ data: { ok: true } }), { status: 200, headers: { "content-type": "application/json" } })
+  })
+  vi.stubGlobal("fetch", mock)
+  await expect(api("PATCH", "/api/x", { big: true }, { keepalive: true })).resolves.toEqual({ ok: true })
+  expect(mock).toHaveBeenCalledTimes(2)
+  expect(mock.mock.calls[0]?.[1]?.keepalive).toBe(true)
+  expect(mock.mock.calls[1]?.[1]?.keepalive).toBe(false)
+})
+
+it("does not send a request twice when it was not a keepalive request", async () => {
+  const mock = vi.fn(async () => {
+    throw new TypeError("Failed to fetch")
+  })
+  vi.stubGlobal("fetch", mock)
+  await expect(api("GET", "/api/x")).rejects.toMatchObject({ code: "network" })
+  expect(mock).toHaveBeenCalledTimes(1)
+})

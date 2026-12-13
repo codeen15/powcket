@@ -7,9 +7,10 @@ import type { AutosaveState } from "./autosave.ts"
 /**
  * Whether the latest changes are saved, read out politely as it changes. A wait before saving and the save itself
  * both read "Saving…", so a slug retry does not flicker. "Not saved" opens the error, with Retry beside it when
- * trying again could help. Nothing shows for a new entry before its first change.
+ * trying again could help. Nothing shows for a new entry before its first change. "Loading…" shows while the
+ * entry is loaded again.
  */
-export function SaveState({ state, idle, onRetry }: { state: AutosaveState; idle: boolean; onRetry(): void }) {
+export function SaveState({ state, idle, loading = false, onRetry }: { state: AutosaveState; idle: boolean; loading?: boolean; onRetry(): void }) {
   const [open, setOpen] = useState(false)
   const errorId = useId()
   const failed = state.kind === "failed"
@@ -18,7 +19,8 @@ export function SaveState({ state, idle, onRetry }: { state: AutosaveState; idle
   }, [failed])
 
   let content = null
-  if (state.kind === "pending" || state.kind === "saving") content = <span>Saving…</span>
+  if (loading) content = <span>Loading…</span>
+  else if (state.kind === "pending" || state.kind === "saving") content = <span>Saving…</span>
   else if (state.kind === "saved") {
     content = idle ? null : (
       <span className="inline-flex items-center gap-1">
