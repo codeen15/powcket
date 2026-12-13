@@ -2,7 +2,6 @@ import type { BlockDef } from "@powcket/schema"
 import { useSortable } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
 import { ArrowDownIcon } from "@phosphor-icons/react/dist/csr/ArrowDown"
-import { ArrowsDownUpIcon } from "@phosphor-icons/react/dist/csr/ArrowsDownUp"
 import { ArrowUpIcon } from "@phosphor-icons/react/dist/csr/ArrowUp"
 import { CaretDownIcon } from "@phosphor-icons/react/dist/csr/CaretDown"
 import { CaretRightIcon } from "@phosphor-icons/react/dist/csr/CaretRight"
@@ -13,13 +12,11 @@ import { RowsPlusBottomIcon } from "@phosphor-icons/react/dist/csr/RowsPlusBotto
 import { TrashIcon } from "@phosphor-icons/react/dist/csr/Trash"
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 import { EntityIcon } from "../components/EntityIcon.tsx"
+import { MoveHint, type MovePosition } from "../components/sortable.tsx"
 import { Key } from "../components/Key.tsx"
 import { fieldInput, type FieldContext } from "../fields/registry.tsx"
 import { labelOf } from "../schema/label.ts"
 import { summaryOf, type BlockItem } from "./blocks.ts"
-
-/** Where a keyboard move has taken the block so far, for the hint under it. */
-export type MoveHint = { position: number; count: number }
 
 export type BlockCardProps = {
   item: BlockItem
@@ -29,7 +26,7 @@ export type BlockCardProps = {
   count: number
   folded: boolean
   /** Set while this block is being moved with the keyboard. */
-  hint: MoveHint | null
+  hint: MovePosition | null
   /** Turns off the transition dnd-kit gives cards making way, for people who ask for less motion. */
   reduceMotion: boolean
   context: FieldContext
@@ -167,17 +164,7 @@ export function BlockCard(props: BlockCardProps) {
           </div>
         )}
       </div>
-      {hint ? (
-        // Screen readers hear the same from dnd-kit's live region, so this is for the eyes only.
-        <p data-testid="move-hint" aria-hidden="true" className="flex items-center gap-1.5 pt-1.5 pl-10 text-sm text-accent-text">
-          <ArrowsDownUpIcon aria-hidden="true" className="size-3.5 shrink-0" />
-          {`Moving ${label}: position ${hint.position} of ${hint.count}.`}{" "}
-          <span>
-            <kbd className="rounded-sm bg-accent-soft px-1 font-semibold">↑</kbd> <kbd className="rounded-sm bg-accent-soft px-1 font-semibold">↓</kbd> to move,{" "}
-            <kbd className="rounded-sm bg-accent-soft px-1 font-semibold">Space</kbd> to drop, <kbd className="rounded-sm bg-accent-soft px-1 font-semibold">Esc</kbd> to cancel
-          </span>
-        </p>
-      ) : null}
+      {hint ? <MoveHint label={label} hint={hint} className="pt-1.5 pl-10" /> : null}
       {addMenu ? <div className="relative">{addMenu}</div> : null}
     </li>
   )

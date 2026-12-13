@@ -89,7 +89,7 @@ function Builder({ state, refreshError }: { state: SchemaState; refreshError: st
     pendingFocus.current = null
   })
 
-  /** New types and fields (by id) whose name was typed by hand, so it no longer follows the label. */
+  /** New types (by id) and fields (by type and field id) whose name was typed by hand, so it no longer follows the label. */
   const [namedByHand, setNamedByHand] = useState<ReadonlySet<string>>(new Set())
   const issues = useMemo(() => issuesOf(current), [current])
 
@@ -119,7 +119,8 @@ function Builder({ state, refreshError }: { state: SchemaState; refreshError: st
   const savedType = ref && type ? savedVersion(base, ref, type) : undefined
   const handKey = ref && type ? (type.id ?? selection.key!) : ""
   const field: Field | undefined = selection.field && type ? type.fields[selection.field] : undefined
-  const fieldHandKey = field ? (field.id ?? `${selection.key}.${selection.field}`) : ""
+  // Field ids are only unique within a type, so the type's own key comes first
+  const fieldHandKey = field ? `${handKey}.${field.id ?? selection.field}` : ""
   const savedField = field !== undefined && savedType !== undefined && hasField(savedType, selection.field!, field.id)
   const markNamedByHand = (key: string) => setNamedByHand((before) => (before.has(key) ? before : new Set(before).add(key)))
 

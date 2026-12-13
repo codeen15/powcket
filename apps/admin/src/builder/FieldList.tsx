@@ -1,20 +1,7 @@
-import {
-  closestCenter,
-  DndContext,
-  KeyboardSensor,
-  PointerSensor,
-  useSensor,
-  useSensors,
-  type Announcements,
-  type DragEndEvent,
-  type DragOverEvent,
-  type DragStartEvent,
-  type UniqueIdentifier,
-} from "@dnd-kit/core"
-import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable"
+import { DndContext, type UniqueIdentifier } from "@dnd-kit/core"
+import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
 import type { Icon } from "@phosphor-icons/react"
-import { ArrowsDownUpIcon } from "@phosphor-icons/react/dist/csr/ArrowsDownUp"
 import { BracketsCurlyIcon } from "@phosphor-icons/react/dist/csr/BracketsCurly"
 import { CalendarBlankIcon } from "@phosphor-icons/react/dist/csr/CalendarBlank"
 import { DotsSixVerticalIcon } from "@phosphor-icons/react/dist/csr/DotsSixVertical"
@@ -28,9 +15,8 @@ import { TextTIcon } from "@phosphor-icons/react/dist/csr/TextT"
 import { ToggleLeftIcon } from "@phosphor-icons/react/dist/csr/ToggleLeft"
 import type { Field, SchemaDef } from "@powcket/schema"
 import { Link } from "@tanstack/react-router"
-import { useRef, useState } from "react"
 import { EntityIcon } from "../components/EntityIcon.tsx"
-import { useReducedMotion } from "../components/useReducedMotion.ts"
+import { MoveHint, useSortableList, type MovePosition } from "../components/sortable.tsx"
 import { labelOf } from "../schema/label.ts"
 import { Sep, Tag } from "./Tag.tsx"
 
@@ -70,11 +56,6 @@ const rowClasses =
 
 const focusRing = "focus-visible:outline-solid focus-visible:outline-(length:--focus-w) focus-visible:outline-focus"
 
-const instructions =
-  "To move a field, focus its handle and press Space to pick it up. Use the up and down arrow keys to move it, press Space to drop it, or Esc to cancel."
-
-type Moving = { id: UniqueIdentifier; position: number; keyboard: boolean }
-
 /**
  * The fields of the selected type, in order: label, name, a short summary of the type, and tags. Each opens its
  * settings, and the open one is marked as current. A handle on each moves it, by dragging or with the keyboard.
@@ -99,63 +80,23 @@ export function FieldList({
 }) {
   const entries = Object.entries(fields)
   const ids = entries.map(([name, field]) => field.id ?? name)
-  const reduceMotion = useReducedMotion()
-  const announcedOver = useRef<UniqueIdentifier | null>(null)
-  const [moving, setMoving] = useState<Moving | null>(null)
-
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates, scrollBehavior: reduceMotion ? "auto" : "smooth" }),
-  )
-  const nameOf = (id: UniqueIdentifier) => {
-    const entry = entries[ids.indexOf(id as string)]
-    return entry ? (entry[1].label ?? labelOf(entry[0])) : "The field"
-  }
-  const positionOf = (id: UniqueIdentifier) => ids.indexOf(id as string) + 1
-
-  const announcements: Announcements = {
-    onDragStart: ({ active }) => {
-      announcedOver.current = active.id
-      return `Picked up ${nameOf(active.id)} at position ${positionOf(active.id)} of ${ids.length}`
+  const sortable = useSortableList({
+    ids,
+    noun: "field",
+    nameOf: (id: UniqueIdentifier) => {
+      const entry = entries[ids.indexOf(id as string)]
+      return entry ? (entry[1].label ?? labelOf(entry[0])) : "The field"
     },
-    onDragOver: ({ active, over }) => {
-      // dnd-kit reports the row over its own place as soon as it is picked up; that is not a move.
-      if (!over || over.id === announcedOver.current) return undefined
-      announcedOver.current = over.id
-      return `${nameOf(active.id)} is at position ${positionOf(over.id)} of ${ids.length}`
+    onMove: (active, over) => {
+      const entry = entries[ids.indexOf(active as string)]
+      const to = ids.indexOf(over as string)
+      if (entry && to !== -1) onMove(entry[0], to)
     },
-    onDragEnd: ({ active, over }) => {
-      if (!over || over.id === active.id) return `Dropped ${nameOf(active.id)}. It stays at position ${positionOf(active.id)} of ${ids.length}`
-      return `Moved ${nameOf(active.id)} to position ${positionOf(over.id)} of ${ids.length}`
-    },
-    onDragCancel: ({ active }) => `Cancelled. ${nameOf(active.id)} stays at position ${positionOf(active.id)} of ${ids.length}`,
-  }
-
-  function onDragStart({ active, activatorEvent }: DragStartEvent) {
-    setMoving({ id: active.id, position: positionOf(active.id), keyboard: activatorEvent instanceof KeyboardEvent })
-  }
-  function onDragOver({ active, over }: DragOverEvent) {
-    if (over) setMoving((before) => (before && before.id === active.id ? { ...before, position: positionOf(over.id) } : before))
-  }
-  function onDragEnd({ active, over }: DragEndEvent) {
-    setMoving(null)
-    if (!over || over.id === active.id) return
-    const entry = entries[ids.indexOf(active.id as string)]
-    const to = ids.indexOf(over.id as string)
-    if (entry && to !== -1) onMove(entry[0], to)
-  }
+  })
 
   if (entries.length === 0) return <p className="text-muted">No fields yet.</p>
   return (
-    <DndContext
-      sensors={sensors}
-      collisionDetection={closestCenter}
-      accessibility={{ announcements, screenReaderInstructions: { draggable: instructions } }}
-      onDragStart={onDragStart}
-      onDragOver={onDragOver}
-      onDragEnd={onDragEnd}
-      onDragCancel={() => setMoving(null)}
-    >
+    <DndContext {...sortable.context}>
       <SortableContext items={ids} strategy={verticalListSortingStrategy}>
         <ul aria-label="Fields" className="flex flex-col divide-y divide-line-soft rounded-md ring-1 ring-inset ring-line">
           {entries.map(([name, field], index) => (
@@ -169,8 +110,8 @@ export function FieldList({
               fields={fields}
               unsaved={isUnsaved(name, field)}
               movable={movable}
-              reduceMotion={reduceMotion}
-              hint={moving && moving.keyboard && moving.id === ids[index] ? { position: moving.position, count: ids.length } : null}
+              reduceMotion={sortable.reduceMotion}
+              hint={sortable.hintFor(ids[index]!)}
             />
           ))}
         </ul>
@@ -201,7 +142,7 @@ function FieldRow({
   movable: boolean
   reduceMotion: boolean
   /** Where a keyboard move has taken the row so far. */
-  hint: { position: number; count: number } | null
+  hint: MovePosition | null
 }) {
   const label = field.label ?? labelOf(name)
   const TypeIcon = field.type === "relation" ? null : typeIcons[field.type]
@@ -262,17 +203,7 @@ function FieldRow({
           </span>
         </Link>
       </div>
-      {hint ? (
-        // Screen readers hear the same from dnd-kit's live region, so this is for the eyes only.
-        <p data-testid="move-hint" aria-hidden="true" className="flex items-center gap-1.5 pb-1.5 pl-9 text-sm text-accent-text">
-          <ArrowsDownUpIcon aria-hidden="true" className="size-3.5 shrink-0" />
-          {`Moving ${label}: position ${hint.position} of ${hint.count}.`}{" "}
-          <span>
-            <kbd className="rounded-sm bg-accent-soft px-1 font-semibold">↑</kbd> <kbd className="rounded-sm bg-accent-soft px-1 font-semibold">↓</kbd> to move,{" "}
-            <kbd className="rounded-sm bg-accent-soft px-1 font-semibold">Space</kbd> to drop, <kbd className="rounded-sm bg-accent-soft px-1 font-semibold">Esc</kbd> to cancel
-          </span>
-        </p>
-      ) : null}
+      {hint ? <MoveHint label={label} hint={hint} className="pb-1.5 pl-9" /> : null}
     </li>
   )
 }

@@ -422,6 +422,7 @@ describe("reordering fields", () => {
     await user.keyboard(" ")
     await waitFor(() => expect(rowLabels().slice(0, 3)).toEqual(["Summary", "Title", "Slug"]))
     await waitFor(() => expect(live()).toContain("Moved Title to position 2 of 12"))
+    expect(fields().getByRole("button", { name: "Move Title" })).toHaveFocus()
     expect(screen.queryByTestId("move-hint")).toBeNull()
 
     // Esc puts it back

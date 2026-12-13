@@ -1,26 +1,14 @@
-import {
-  closestCenter,
-  DndContext,
-  KeyboardSensor,
-  PointerSensor,
-  useSensor,
-  useSensors,
-  type Announcements,
-  type DragEndEvent,
-  type DragOverEvent,
-  type DragStartEvent,
-  type UniqueIdentifier,
-} from "@dnd-kit/core"
-import { SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy } from "@dnd-kit/sortable"
+import { DndContext, type UniqueIdentifier } from "@dnd-kit/core"
+import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable"
 import { PlusIcon } from "@phosphor-icons/react/dist/csr/Plus"
 import { useEffect, useId, useRef, useState } from "react"
 import { Key } from "../components/Key.tsx"
-import { useReducedMotion } from "../components/useReducedMotion.ts"
+import { useSortableList } from "../components/sortable.tsx"
 import type { FieldContext, FieldProps } from "../fields/FieldShell.tsx"
 import { labelOf } from "../schema/label.ts"
 import { useSchema } from "../schema/useSchema.ts"
 import { AddBlockMenu } from "./AddBlockMenu.tsx"
-import { BlockCard, blockLabel, type MoveHint } from "./BlockCard.tsx"
+import { BlockCard, blockLabel } from "./BlockCard.tsx"
 import { addBlock, duplicateBlock, itemsOf, moveBlock, removeBlock, type BlockItem } from "./blocks.ts"
 
 /** How long a removed block can be brought back. */
@@ -31,14 +19,10 @@ const noFollow = () => {}
 
 const FOCUSABLE = 'input:not([type="hidden"]), textarea, select, button, [contenteditable="true"], [tabindex]:not([tabindex="-1"])'
 
-const instructions =
-  "To move a block, focus its handle and press Space to pick it up. Use the up and down arrow keys to move it, press Space to drop it, or Esc to cancel."
-
 type Focus = { id: string; to: "field" | "heading" | "more" } | { to: "add" }
 type Removed = { item: BlockItem; index: number }
 /** Where the Add block menu was opened: under a block (its id), or at the end (null). */
 type Adding = { from: string | null }
-type Moving = { id: UniqueIdentifier; position: number; keyboard: boolean }
 
 /**
  * A blocks field: a card per block, an Add block menu, keyboard and pointer reordering with dnd-kit, and Undo after
@@ -54,7 +38,6 @@ export default function BlocksInput({ name, field, value, onChange, issues, cont
   const uid = useId()
   const labelId = `${uid}-label`
   const issuesId = `${uid}-issues`
-  const reduceMotion = useReducedMotion()
 
   // The list as last sent, so two changes before the next render build on each other.
   const latest = useRef(items)
@@ -62,13 +45,11 @@ export default function BlocksInput({ name, field, value, onChange, issues, cont
   const root = useRef<HTMLDivElement>(null)
   const addButton = useRef<HTMLButtonElement>(null)
   const pendingFocus = useRef<Focus | null>(null)
-  const announcedOver = useRef<UniqueIdentifier | null>(null)
 
   const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set())
   const [adding, setAdding] = useState<Adding | null>(null)
   const [removed, setRemoved] = useState<Removed | null>(null)
   const [said, setSaid] = useState("")
-  const [moving, setMoving] = useState<Moving | null>(null)
 
   // A removal can be undone for 8 seconds. A newer removal replaces it and has its own 8 seconds.
   useEffect(() => {
@@ -107,7 +88,6 @@ export default function BlocksInput({ name, field, value, onChange, issues, cont
     const item = items.find((one) => one.id === id)
     return item ? blockLabel(item) : "The block"
   }
-  const positionOf = (id: UniqueIdentifier) => ids.indexOf(id as string) + 1
 
   function add(type: string, at: number) {
     const place = Math.max(0, Math.min(at, latest.current.length))
@@ -185,42 +165,16 @@ export default function BlocksInput({ name, field, value, onChange, issues, cont
   }
 
   // Reordering. dnd-kit moves the cards on screen while a block is carried; the list changes only when it is dropped.
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates, scrollBehavior: reduceMotion ? "auto" : "smooth" }),
-  )
-
-  const announcements: Announcements = {
-    onDragStart: ({ active }) => {
-      announcedOver.current = active.id
-      return `Picked up ${nameOf(active.id)} at position ${positionOf(active.id)} of ${ids.length}`
+  const sortable = useSortableList({
+    ids,
+    noun: "block",
+    nameOf,
+    onMove: (active, over) => {
+      const from = indexOf(active)
+      const to = indexOf(over)
+      if (from !== -1 && to !== -1) send(moveBlock(latest.current, from, to))
     },
-    onDragOver: ({ active, over }) => {
-      // dnd-kit reports the block over its own place as soon as it is picked up; that is not a move.
-      if (!over || over.id === announcedOver.current) return undefined
-      announcedOver.current = over.id
-      return `${nameOf(active.id)} is at position ${positionOf(over.id)} of ${ids.length}`
-    },
-    onDragEnd: ({ active, over }) => {
-      if (!over || over.id === active.id) return `Dropped ${nameOf(active.id)}. It stays at position ${positionOf(active.id)} of ${ids.length}`
-      return `Moved ${nameOf(active.id)} to position ${positionOf(over.id)} of ${ids.length}`
-    },
-    onDragCancel: ({ active }) => `Cancelled. ${nameOf(active.id)} stays at position ${positionOf(active.id)} of ${ids.length}`,
-  }
-
-  function onDragStart({ active, activatorEvent }: DragStartEvent) {
-    setMoving({ id: active.id, position: positionOf(active.id), keyboard: activatorEvent instanceof KeyboardEvent })
-  }
-  function onDragOver({ active, over }: DragOverEvent) {
-    if (over) setMoving((before) => (before && before.id === active.id ? { ...before, position: positionOf(over.id) } : before))
-  }
-  function onDragEnd({ active, over }: DragEndEvent) {
-    setMoving(null)
-    if (!over || over.id === active.id) return
-    const from = indexOf(active.id)
-    const to = indexOf(over.id)
-    if (from !== -1 && to !== -1) send(moveBlock(latest.current, from, to))
-  }
+  })
 
   // Fields inside a block see the block as their entry. Their slugs never follow another field on their own.
   const contextOf = (item: BlockItem): FieldContext => ({ entry: item, published: context.published, following: NO_FOLLOWING, setFollowing: noFollow })
@@ -244,21 +198,12 @@ export default function BlocksInput({ name, field, value, onChange, issues, cont
         <span className="text-sm text-muted">{items.length === 1 ? "1 block" : `${items.length} blocks`}</span>
         {field.required ? <span className="text-xs text-muted">Required</span> : null}
       </div>
-      <DndContext
-        sensors={sensors}
-        collisionDetection={closestCenter}
-        accessibility={{ announcements, screenReaderInstructions: { draggable: instructions } }}
-        onDragStart={onDragStart}
-        onDragOver={onDragOver}
-        onDragEnd={onDragEnd}
-        onDragCancel={() => setMoving(null)}
-      >
+      <DndContext {...sortable.context}>
         <SortableContext items={ids} strategy={verticalListSortingStrategy}>
           {items.length > 0 ? (
             <ol role="list" aria-labelledby={labelId} className="m-0 flex list-none flex-col gap-2 p-0">
               {items.map((item, index) => {
                 const def = allow.includes(item.type) ? defs[item.type] : undefined
-                const hint: MoveHint | null = moving && moving.keyboard && moving.id === item.id ? { position: moving.position, count: items.length } : null
                 return (
                   <BlockCard
                     key={item.id}
@@ -267,8 +212,8 @@ export default function BlocksInput({ name, field, value, onChange, issues, cont
                     index={index}
                     count={items.length}
                     folded={folded.has(item.id)}
-                    hint={hint}
-                    reduceMotion={reduceMotion}
+                    hint={sortable.hintFor(item.id)}
+                    reduceMotion={sortable.reduceMotion}
                     context={contextOf(item)}
                     addMenu={menu(item.id)}
                     onToggle={() => toggle(item.id)}
