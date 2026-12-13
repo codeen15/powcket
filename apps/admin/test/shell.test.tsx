@@ -17,6 +17,7 @@ const schema = {
 const signedIn = (user = owner) => ({
   "GET /api/auth": { data: { needsSetup: false, user } },
   "GET /api/schema": { data: schema },
+  "GET /api/schema/state": { data: { schema, revision: null, mode: "dev", file: "powcket.schema.ts", lock: null } },
 })
 
 async function open(url: string) {
@@ -52,8 +53,8 @@ it("marks a singleton and the content types page as current", async () => {
   expect(nav.getByRole("link", { name: "Site settings" })).toHaveAttribute("aria-current", "page")
   await router.navigate({ to: "/content-types" })
   await waitFor(() => expect(nav.getByRole("link", { name: "Content types" })).toHaveAttribute("aria-current", "page"))
-  expect(screen.getByRole("heading", { name: "Content types" })).toBeInTheDocument()
-  expect(screen.getByText(/The content type builder arrives in a later update\. Until then, edit powcket\.schema\.ts\. powcket dev applies each change\./)).toBeInTheDocument()
+  expect(await screen.findByRole("heading", { name: "Content types" })).toBeInTheDocument()
+  expect(await screen.findByRole("navigation", { name: "Types" })).toBeInTheDocument()
 })
 
 it("shows Media as coming soon and not as a link", async () => {

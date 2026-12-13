@@ -7,6 +7,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react"
 import { ApiFailure } from "../api/client.ts"
 import { login } from "../api/content.ts"
 import { authQuery } from "../api/queries.ts"
+import { Confirm } from "../components/Confirm.tsx"
 import { EntityIcon } from "../components/EntityIcon.tsx"
 import { EntryTitle } from "../components/EntryTitle.tsx"
 import { Key } from "../components/Key.tsx"
@@ -311,42 +312,6 @@ function EntryEditorScreen({ target, entity, onCreated }: { target: EditorTarget
       ) : null}
       {editor.sessionEnded || state.kind === "loggedOut" ? <SessionEnded editor={editor} /> : null}
     </div>
-  )
-}
-
-function Confirm({
-  title,
-  body,
-  action,
-  cancel = "Cancel",
-  danger = false,
-  onConfirm,
-  onCancel,
-}: {
-  title: string
-  body?: string
-  action: string
-  cancel?: string
-  danger?: boolean
-  onConfirm(): void
-  onCancel(): void
-}) {
-  const id = useId()
-  return (
-    <Dialog labelledBy={id} onClose={onCancel}>
-      <h2 id={id} className="text-lg font-semibold">
-        {title}
-      </h2>
-      {body ? <p>{body}</p> : null}
-      <div className="flex justify-end gap-2">
-        <Key data-autofocus onClick={onCancel}>
-          {cancel}
-        </Key>
-        <Key variant={danger ? "danger" : "primary"} onClick={onConfirm}>
-          {action}
-        </Key>
-      </div>
-    </Dialog>
   )
 }
 

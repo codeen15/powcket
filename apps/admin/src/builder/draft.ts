@@ -1,5 +1,6 @@
 import type { BlockDef, EntityDef, Field, SchemaDef } from "@powcket/schema"
 import { newId, parseSchema, SchemaError, type Issue } from "@powcket/schema/validate"
+import { labelOf as wordsOf } from "../schema/label.ts"
 import { nameFromLabel } from "./names.ts"
 
 /**
@@ -66,7 +67,7 @@ export function deleteType(schema: SchemaDef, ref: TypeRef): { schema: SchemaDef
     forEachField(schema, (field, name, owner, ownerRef) => {
       if (field.type !== "relation" || field.to !== ref.name) return
       if (ownerRef.group === "collections" && ownerRef.name === ref.name) return // It goes with the collection
-      refusedBy.push(`${field.label ?? name} on ${owner.label ?? ownerRef.name}`)
+      refusedBy.push(`${field.label ?? wordsOf(name)} on ${owner.label ?? wordsOf(ownerRef.name)}`)
     })
     if (refusedBy.length > 0) return { refusedBy }
   }

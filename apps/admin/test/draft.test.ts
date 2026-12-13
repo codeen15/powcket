@@ -153,7 +153,7 @@ describe("deleting", () => {
     const schema = sample()
     // Singleton and block fields count too, and so does a field without a label
     expect(deleteType(schema, { group: "collections", name: "authors" })).toEqual({ refusedBy: ["Author on News"] })
-    expect(deleteType(schema, news)).toEqual({ refusedBy: ["featured on site"] })
+    expect(deleteType(schema, news)).toEqual({ refusedBy: ["Featured on Site"] })
   })
 
   it("deletes a collection nothing refers to, and one that refers to itself", () => {
