@@ -40,8 +40,8 @@ async function serve(c: Context<Env>, dir: string, requested: string): Promise<R
   return c.body(file.bytes, 200, {
     "Content-Type": TYPES[extension] ?? "application/octet-stream",
     "Cache-Control": hashed ? "public, max-age=31536000, immutable" : "no-store",
-    // A .svg opened on its own can run scripts, so it gets the same limits as a page.
-    ...(extension === ".svg" ? PAGE_HEADERS : {}),
+    // A .html or .svg opened on its own can run scripts, so it gets the same limits as a page.
+    ...(extension === ".html" || extension === ".svg" ? PAGE_HEADERS : {}),
   })
 }
 

@@ -60,6 +60,16 @@ test("sends the security headers on pages", async () => {
   }
 })
 
+test("sends the page headers on real .html files too", async () => {
+  const app = await setUp()
+  const page = await app.request("/admin/index.html")
+  expect(page.status).toBe(200)
+  expect(page.headers.get("cache-control")).toBe("no-store")
+  expect(page.headers.get("content-security-policy")).toContain("default-src 'self'")
+  expect(page.headers.get("x-frame-options")).toBe("DENY")
+  expect(page.headers.get("referrer-policy")).toBe("same-origin")
+})
+
 test("redirects / to /admin/", async () => {
   const app = await setUp()
   const response = await app.request("/")
