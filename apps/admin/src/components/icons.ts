@@ -55,8 +55,29 @@ export const commonIcons: Readonly<Record<string, Icon>> = {
 
 const full = new Map<string, Promise<Icon | null>>()
 
+/** The whole set, one chunk fetched on first use and shared by every lookup. A failed fetch is not kept, so asking again retries. */
+let fullSet: Promise<Record<string, unknown>> | undefined
+function loadSet(): Promise<Record<string, unknown>> {
+  fullSet ??= import("@phosphor-icons/react").then(
+    (set) => set as unknown as Record<string, unknown>,
+    (error: unknown) => {
+      fullSet = undefined
+      throw error
+    },
+  )
+  return fullSet
+}
+
 /** "flag-banner" is exported as FlagBannerIcon. */
 const exportName = (name: string) => `${name.split("-").map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join("")}Icon`
+
+/** "FlagBannerIcon" is "flag-banner". */
+const iconName = (exported: string) =>
+  exported
+    .slice(0, -"Icon".length)
+    .replace(/([a-z0-9])([A-Z])/g, "$1-$2")
+    .replace(/([A-Z])([A-Z][a-z])/g, "$1-$2")
+    .toLowerCase()
 
 /**
  * Any other icon comes from the full set, which is a separate chunk fetched on first use. Resolves to null for a
@@ -65,11 +86,25 @@ const exportName = (name: string) => `${name.split("-").map((word) => word.charA
 export function loadIcon(name: string): Promise<Icon | null> {
   let found = full.get(name)
   if (!found) {
-    found = import("@phosphor-icons/react").then((set) => {
-      const icon = (set as unknown as Record<string, Icon | undefined>)[exportName(name)]
-      return icon ?? null
-    })
+    found = loadSet().then((set) => (set[exportName(name)] as Icon | undefined) ?? null)
     full.set(name, found)
   }
   return found
+}
+
+/**
+ * The name of every icon in the full set, sorted, for the icon picker. The set also exports other things, and the
+ * older names without "Icon" next to each new one, so only the `…Icon` exports that are components and that
+ * `loadIcon` can find again by their name count.
+ */
+export async function loadIconNames(): Promise<string[]> {
+  const set = await loadSet()
+  const names = new Set<string>()
+  for (const [key, value] of Object.entries(set)) {
+    if (key.length <= "Icon".length || !key.endsWith("Icon")) continue
+    if (value === null || (typeof value !== "object" && typeof value !== "function")) continue
+    const name = iconName(key)
+    if (exportName(name) === key) names.add(name)
+  }
+  return [...names].sort()
 }

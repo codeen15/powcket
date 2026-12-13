@@ -4,7 +4,8 @@ import { commonIcons, loadIcon } from "./icons.ts"
 
 export type EntityKind = "collection" | "singleton" | "block"
 
-const defaults: Record<EntityKind, string> = { collection: "browsers", singleton: "gear-six", block: "cube" }
+/** The icon each kind of type has until the schema gives it one. */
+export const kindIcons: Readonly<Record<EntityKind, string>> = { collection: "browsers", singleton: "gear-six", block: "cube" }
 
 // Phosphor's names: lowercase words joined by hyphens. Anything else cannot be an icon, so it is not looked up.
 const isName = (name: string) => /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(name)
@@ -36,7 +37,7 @@ export function EntityIcon({
     }
   }, [wanted, common])
 
-  const fallback = defaults[kind]
+  const fallback = kindIcons[kind]
   const shown = common ? { name: wanted as string, icon: common } : loaded && loaded.name === wanted ? loaded : null
   const id = shown?.name ?? fallback
   const Glyph = shown?.icon ?? (commonIcons[fallback] as Icon)

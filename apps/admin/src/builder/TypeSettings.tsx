@@ -10,6 +10,7 @@ import { Input } from "../components/ui/input.tsx"
 import { labelOf } from "../schema/label.ts"
 import { deleteType, renameType, setTypeSettings, type TypeRef } from "./draft.ts"
 import { BAD_NAME, followingName, RENAME_NOTE, unusableName } from "./names.ts"
+import { IconPicker } from "./IconPicker.tsx"
 import { GROUPS } from "./TypeList.tsx"
 
 const MAX_NAME = 30
@@ -109,6 +110,7 @@ export function TypeSettings({
             />
           </Field>
         </div>
+        <IconPicker kind={kind.kind} value={type.icon} onChange={(icon) => onChange(setTypeSettings(schema, typeRef, { icon: icon ?? "" }))} />
       </div>
       <div className="flex flex-col items-start gap-1">
         <Key variant="danger" icon={<TrashIcon className="size-4" />} onClick={startDelete}>
