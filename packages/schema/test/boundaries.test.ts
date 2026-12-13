@@ -23,3 +23,11 @@ test.each(["schema", "sdk"])("%s is MIT, so it never uses the AGPL server", (nam
     expect([file, imports.filter((from) => /^powcket($|\/)|\/server\//.test(from))]).toEqual([file, []])
   }
 })
+
+test("@powcket/schema/slug imports nothing, so the admin can use it without the parser and zod", async () => {
+  expect(manifest("schema").exports["./slug"]).toBe("./src/slug.ts")
+  expect(read("schema/src/slug.ts")).not.toMatch(/\b(?:from|import)\s*\(?\s*"/)
+  const [{ slugify }, validate] = await Promise.all([import("@powcket/schema/slug"), import("@powcket/schema/validate")])
+  expect(validate.slugify).toBe(slugify)
+  expect(slugify("Hello, World")).toBe("hello-world")
+})

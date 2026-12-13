@@ -1,5 +1,5 @@
 import type { ParsedField } from "./parse.ts"
-import { slugify } from "./values.ts"
+import { slugify } from "./slug.ts"
 
 /**
  * Converts a stored value for a field whose settings changed. Values that don't fit are cleared, and

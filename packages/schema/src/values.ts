@@ -1,27 +1,12 @@
 import type { Issue, ParsedBlock, ParsedEntity, ParsedField, ParsedSchema } from "./parse.ts"
+import { slugify } from "./slug.ts"
 
 /** A block item as stored: item id, block id, and values by field id, so renames never touch content. */
 export type StoredBlock = { i: string; b: string; f: Record<string, unknown> }
 
-const MAX_SLUG = 80
 // Postgres can't index much longer values, so unique text is limited on both databases.
 export const MAX_UNIQUE_TEXT = 500
 const DATE = /^(\d{4})-(\d{2})-(\d{2})(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2}))?$/
-
-/** Turns text into a URL-friendly slug, keeping letters from every script. Returns "" if nothing is left. */
-export function slugify(text: string): string {
-  const words = text
-    .normalize("NFKD") // also spells out characters such as the trademark sign, so lowercase comes after
-    .toLowerCase()
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .normalize("NFC")
-    .replace(/[^\p{L}\p{M}\p{N}]+/gu, "-")
-    .replace(/^-/, "")
-  let end = Math.min(words.length, MAX_SLUG)
-  if (end < words.length && /[\ud800-\udbff]/.test(words[end - 1]!)) end--
-  return words.slice(0, end).replace(/-$/, "")
-}
 
 /** Returns the date in UTC ISO form, or undefined if it isn't an unambiguous date. */
 export function normalizeDate(value: unknown): string | undefined {

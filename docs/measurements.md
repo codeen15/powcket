@@ -94,16 +94,76 @@ for reuse instead of giving it back to the system.
 
 ### The built admin
 
-`pnpm build` now writes 32 files, 6.4 MB in all. Sizes gzipped with Node's zlib at its default level, as before. To
+`pnpm build` now writes 31 files, 6.4 MB in all. Sizes gzipped with Node's zlib at its default level, as before. To
 compare like with like, the milestone 4 code (commit `0632bab`) was built and measured the same way on the same day.
 
 | What | When it's loaded | Size | Gzipped | Milestone 4, gzipped |
 |---|---|---|---|---|
-| Main JavaScript | Every visit | 601 kB | 180 kB | 178 kB |
+| Main JavaScript | Every visit | 511 kB | 154 kB | 178 kB |
 | CSS | Every visit | 32 kB | 7.2 kB | 6.6 kB |
-| Content type builder | Opening Content types | 51 kB | 16 kB | |
-| Builder with what it shares | Opening Content types the first time | 128 kB | 39 kB | |
-| All four settings screens, with what they share | Each as it's opened | 19 kB | 7.8 kB | |
+| Content type builder, with the schema parser and zod | Opening Content types | 142 kB | 42 kB | |
+| Builder with what it shares | Opening Content types the first time | 219 kB | 65 kB | |
+| All four settings screens, with what they share | Each as it's opened | 19 kB | 7.7 kB | |
+| Rich text editor | The first rich text field | 409 kB | 128 kB | 128 kB |
+| Block editor, with the sortable list it now shares with the builder | The first blocks field | 60 kB | 20 kB | 19 kB |
+| All other icons | Only for an icon the admin doesn't include | 4.9 MB | 1.0 MB | 1.0 MB |
+
+The builder and the settings screens are lazy chunks. The main chunk is 24 kB gzipped smaller than milestone 4's (and
+26 kB smaller than the 180 kB it was earlier in this milestone): the slug fields imported `slugify` from
+`@powcket/schema/validate`, which brought the schema parser and zod with it. `slugify` now comes from
+`@powcket/schema/slug`, which has no zod, so the parser and zod (91 kB, 26 kB gzipped) load with the builder, the only
+screen that parses a schema. The builder's 65 kB is its own 16 kB, the parser and zod, the sortable list (15 kB, which
+the block editor also uses), the lock icons (4.4 kB) and three small shared files. Settings screens are 1 to 2 kB
+each. A first visit to a list loads 162 kB of gzipped JavaScript and CSS, plus fonts.
+
+### The server
+
+The same method as before: `startServer` with the quickstart schema and a new SQLite file, run from source, three
+runs each. This was measured on a different computer from the sections above, an Intel i7-1255U with Linux under
+WSL2 on Windows, so its numbers can't be compared with theirs. Only Node 24.22.2 was measured, because Node 26 isn't
+installed there. To compare like with like, the server ran with and without the built admin in place.
+
+| Admin | From process start to ready | Memory (RSS) after 3 idle seconds |
+|---|---|---|
+| Not built | 259 to 290 ms | 120 to 124 MB |
+| Built, not opened | 264 to 269 ms | 121 to 123 MB |
+| Built, every file requested once | 265 to 279 ms | 121 MB before, 173 to 175 MB 3 seconds after |
+
+The admin adds nothing to starting or idling: the server only reads its files when a browser asks for them. Serving
+every file once, the 4.9 MB icon file included, raised memory by about 53 MB, which Node had not given back 3
+seconds later. Idle memory here is about 30 MB higher than in the Windows measurements above, even without the
+admin, so the 128 MB budget below should be measured again on one computer before it's agreed.
+
+### After reading less per request
+
+The server used to read `index.html` on every admin request and copy each file once more before sending it. Now it
+reads `index.html` only for pages and sends the file as read. Measured the same way, on the same computer (Intel
+i7-1255U, Linux under WSL2, Node 24.22.2), with the request script in the same process as the server:
+
+| Server | RSS after 3 idle seconds | Every file requested once, 3 seconds later |
+|---|---|---|
+| Before (three runs) | 119 to 122 MB | 172 to 176 MB |
+| After (six runs) | 122 to 125 MB | 143 to 168 MB |
+
+The rise is smaller and varies more, because it depends on when V8 collects. It is garbage, not a leak: after the
+fix, requesting every file ten times over climbs for the first two or three rounds and then stays level (168 MB and
+196 MB in two runs), and a forced collection 3 seconds later doesn't lower RSS, because Node keeps the freed memory
+for reuse instead of giving it back to the system.
+
+## 2026-12-14, milestone 5
+
+### The built admin
+
+`pnpm build` now writes 31 files, 6.4 MB in all. Sizes gzipped with Node's zlib at its default level, as before. To
+compare like with like, the milestone 4 code (commit `0632bab`) was built and measured the same way on the same day.
+
+| What | When it's loaded | Size | Gzipped | Milestone 4, gzipped |
+|---|---|---|---|---|
+| Main JavaScript | Every visit | 511 kB | 154 kB | 178 kB |
+| CSS | Every visit | 32 kB | 7.2 kB | 6.6 kB |
+| Content type builder, with the schema parser and zod | Opening Content types | 142 kB | 42 kB | |
+| Builder with what it shares | Opening Content types the first time | 219 kB | 65 kB | |
+| All four settings screens, with what they share | Each as it's opened | 19 kB | 7.7 kB | |
 | Rich text editor | The first rich text field | 409 kB | 128 kB | 128 kB |
 | Block editor, with the sortable list it now shares with the builder | The first blocks field | 60 kB | 20 kB | 19 kB |
 | All other icons | Only for an icon the admin doesn't include | 4.9 MB | 1.0 MB | 1.0 MB |

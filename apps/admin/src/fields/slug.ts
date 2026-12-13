@@ -1,6 +1,6 @@
 import type { SlugField } from "@powcket/schema"
 
-export { slugify } from "@powcket/schema/validate"
+export { slugify } from "@powcket/schema/slug"
 
 /**
  * Whether a slug is still being written from the field it follows. It is while nobody has edited it and the entry
