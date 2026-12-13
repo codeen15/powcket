@@ -1,4 +1,5 @@
 import { describeChange, SchemaError } from "@powcket/schema/validate"
+import { joinLink } from "../links.ts"
 import { countEntries, describeLoss, MigrationError } from "../migrate/apply.ts"
 import type { MigrationPlan } from "../migrate/plan.ts"
 import { loadSchemaFile, type SchemaFile } from "../schema-file/file.ts"
@@ -10,10 +11,7 @@ export class CliError extends Error {}
 /** A command that was called wrongly. */
 export class UsageError extends Error {}
 
-/** The address where someone creates their account with a setup code or an invite. */
-export function joinLink(base: string, code: string): string {
-  return `${base}/admin/join?code=${encodeURIComponent(code)}`
-}
+export { joinLink }
 
 /** Lists what a plan does, or did if it has been `applied`. */
 export function formatPlan({ changes, losses, blocked, warnings }: MigrationPlan, applied = false): string {

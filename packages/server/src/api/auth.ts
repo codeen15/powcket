@@ -3,7 +3,7 @@ import { deleteCookie, setCookie } from "hono/cookie"
 import { SESSION_DAYS, type Auth } from "../auth/auth.ts"
 import { LIMIT_WINDOW_MS, type Limiter } from "../auth/limiter.ts"
 import { hashSecret } from "../auth/secrets.ts"
-import { joinLink } from "../cli/output.ts"
+import { joinLink } from "../links.ts"
 import { ApiError } from "../errors.ts"
 import { bodyOf, idOf, SESSION_COOKIE, sessionOf, visitorOf, type AddRoute, type Env } from "./access.ts"
 

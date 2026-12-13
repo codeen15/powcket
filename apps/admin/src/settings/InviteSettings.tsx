@@ -93,7 +93,15 @@ export function InviteSettings() {
             note={`Send this link to the person you're inviting. It works once and expires on ${formatDay(panel.expiresAt)}. It can't be shown again.`}
           />
           <div>
-            <Key onClick={() => setPanel({ step: "closed" })}>Done</Key>
+            <Key
+              onClick={() => {
+                // The code is dropped from memory, not only from the screen.
+                make.reset()
+                setPanel({ step: "closed" })
+              }}
+            >
+              Done
+            </Key>
           </div>
         </section>
       ) : null}

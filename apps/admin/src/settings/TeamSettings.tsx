@@ -110,6 +110,7 @@ export function TeamSettings() {
           title={`Remove ${removing.name}? They can no longer log in. Their saved work stays.`}
           action="Remove"
           danger
+          busy={remove.isPending}
           onConfirm={() => remove.mutate(removing.id)}
           onCancel={() => setRemoving(null)}
         />

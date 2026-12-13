@@ -113,7 +113,15 @@ export function TokenSettings() {
         <section aria-label="New token" className="flex max-w-xl flex-col gap-3 rounded-md border border-solid border-line p-3">
           <ShowOnce label="Token" value={panel.secret} note="Copy this token into the place that uses it. It can't be shown again." />
           <div>
-            <Key onClick={() => setPanel({ step: "closed" })}>Done</Key>
+            <Key
+              onClick={() => {
+                // The secret is dropped from memory, not only from the screen.
+                make.reset()
+                setPanel({ step: "closed" })
+              }}
+            >
+              Done
+            </Key>
           </div>
         </section>
       ) : null}

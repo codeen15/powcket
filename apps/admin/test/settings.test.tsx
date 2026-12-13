@@ -116,6 +116,37 @@ it("removing asks with the person's name", async () => {
   expect(screen.queryByRole("dialog")).toBeNull()
 })
 
+it("a second press while removing sends nothing more", async () => {
+  let finish = () => {}
+  const deletes = vi.fn()
+  const reply = (data: unknown) => new Response(JSON.stringify({ data }), { status: 200, headers: { "content-type": "application/json" } })
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      const key = `${init.method ?? "GET"} ${String(input)}`
+      if (key === "GET /api/auth") return reply({ needsSetup: false, user: owner })
+      if (key === "GET /api/schema") return reply(schema)
+      if (key === "GET /api/users") return reply([owner, editor])
+      if (key === "DELETE /api/users/u2") {
+        deletes()
+        await new Promise<void>((resolve) => (finish = resolve))
+        return reply(null)
+      }
+      throw new Error(`Unexpected request: ${key}`)
+    }),
+  )
+  await open("/admin/settings/team")
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole("button", { name: "Remove Eli" }))
+  const remove = within(await screen.findByRole("dialog")).getByRole("button", { name: "Remove" })
+  await user.click(remove)
+  await waitFor(() => expect(remove).toBeDisabled())
+  await user.click(remove)
+  finish()
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+  expect(deletes).toHaveBeenCalledTimes(1)
+})
+
 it("shows why a person can't be removed", async () => {
   mockFetch({
     ...signedIn(),
