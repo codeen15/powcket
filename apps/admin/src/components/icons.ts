@@ -81,12 +81,19 @@ const iconName = (exported: string) =>
 
 /**
  * Any other icon comes from the full set, which is a separate chunk fetched on first use. Resolves to null for a
- * name the set does not have. The answer is kept, so each name is looked up once.
+ * name the set does not have. The answer is kept, so each name is looked up once. A failed fetch is not kept, so
+ * asking again retries.
  */
 export function loadIcon(name: string): Promise<Icon | null> {
   let found = full.get(name)
   if (!found) {
-    found = loadSet().then((set) => (set[exportName(name)] as Icon | undefined) ?? null)
+    found = loadSet().then(
+      (set) => (set[exportName(name)] as Icon | undefined) ?? null,
+      (error: unknown) => {
+        full.delete(name)
+        throw error
+      },
+    )
     full.set(name, found)
   }
   return found
