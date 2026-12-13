@@ -13,6 +13,16 @@ Range.prototype.getBoundingClientRect = () => noRect as DOMRect
 Element.prototype.getClientRects = () => [] as unknown as DOMRectList
 document.elementFromPoint = () => null
 
+// jsdom has no modal dialogs. This is enough for the picker: open, close, and the close event.
+HTMLDialogElement.prototype.showModal = function showModal() {
+  this.setAttribute("open", "")
+}
+HTMLDialogElement.prototype.close = function close() {
+  if (!this.hasAttribute("open")) return
+  this.removeAttribute("open")
+  this.dispatchEvent(new Event("close"))
+}
+
 afterEach(() => {
   cleanup()
   localStorage.clear()
