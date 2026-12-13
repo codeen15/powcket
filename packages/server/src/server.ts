@@ -10,6 +10,7 @@ import { createStore } from "./content/store.ts"
 import { defaultDatabaseUrl, openDatabase } from "./db/open.ts"
 import { applySchema, startSchema } from "./migrate/apply.ts"
 import type { MigrationPlan } from "./migrate/plan.ts"
+import { latestRevision } from "./migrate/revisions.ts"
 import { createSchemaControl, type SchemaFileLink } from "./schema-control.ts"
 
 export type ServerOptions = {
@@ -27,6 +28,8 @@ export type ServerOptions = {
   allowDestructive?: boolean
   /** In dev: the schema file, where content type changes made in the admin are saved. */
   schemaFile?: SchemaFileLink
+  /** In production: how often, in milliseconds, to look for a schema revision written by another copy. Defaults to 3000. */
+  followMs?: number
 }
 export type RunningServer = {
   url: string
@@ -61,19 +64,65 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
 
     let served = started.schema
     let current!: Hono
+    // The revision this copy serves, to tell when another copy has written a newer one.
+    const newestId = async () => (await latestRevision(db.kysely, db.kind))?.id ?? null
+    let servedId = await newestId()
+    let switches = 0
+    let noting: Promise<void> = Promise.resolve()
     // Requests that already started finish on the app they started with.
-    const switchTo = (def: SchemaDef) => {
+    const serveSchema = (def: SchemaDef) => {
       const schema = parseSchema(def)
       const store = createStore(db, schema)
       current = createApp({ db, store, def, schema, schemaControl, auth, limiter, publicUrl, trustProxy })
       served = def
+      switches++
+    }
+    const switchTo = (def: SchemaDef) => {
+      serveSchema(def)
+      // The change was just applied, so it is the newest revision, unless another copy wrote one since.
+      noting = noting.then(async () => {
+        servedId = await newestId().catch(() => servedId)
+      })
     }
     const schemaControl = createSchemaControl({ db, auth, current: () => served, switchTo, file: options.schemaFile })
-    switchTo(served)
+    serveSchema(served)
     const app = new Hono()
     app.all("*", (c) => current.fetch(c.req.raw, c.env))
 
     const server = await listen(app, host, port)
+
+    // Production copies share one database, so they follow each other's live edits.
+    let following: Promise<void> = Promise.resolve()
+    let timer: NodeJS.Timeout | undefined
+    let stopped = false
+    if (!options.schemaFile) {
+      const wait = options.followMs ?? 3000
+      let failing = false
+      const follow = async () => {
+        try {
+          await noting
+          const before = switches
+          const newest = await latestRevision(db.kysely, db.kind)
+          // Not if this copy switched meanwhile, because what was read may be older than what it serves now.
+          if (newest && newest.id !== servedId && switches === before) {
+            serveSchema(newest.schema)
+            servedId = newest.id
+          }
+          failing = false
+        } catch (error) {
+          if (!failing) console.error("Couldn't check for schema changes made by other copies:", (error as Error).message)
+          failing = true
+        }
+      }
+      const schedule = () => {
+        if (stopped) return
+        timer = setTimeout(() => {
+          following = follow().then(schedule)
+        }, wait)
+        timer.unref()
+      }
+      schedule()
+    }
     const address = server.address()
     const actualPort = typeof address === "object" && address ? address.port : port
     return {
@@ -88,6 +137,9 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         return plan
       },
       async close() {
+        stopped = true
+        clearTimeout(timer)
+        await following // a check that is running finishes before the database closes
         await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())))
         await db.close()
       },
