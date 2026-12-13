@@ -15,6 +15,7 @@ import {
   type User,
 } from "../api/content.ts"
 import { authQuery, schemaQuery } from "../api/queries.ts"
+import { stripRemovedFields } from "../blocks/blocks.ts"
 import { followsSource, slugify } from "../fields/slug.ts"
 import { labelOf } from "../schema/label.ts"
 import { refreshSchema, useSchema } from "../schema/useSchema.ts"
@@ -41,6 +42,8 @@ export type EntryEditor = {
   /** Changes when every input must start again from `values` (after a reload or an overwrite). */
   formKey: number
   state: AutosaveState
+  /** Fields that were not saved because the schema no longer has them, in words: "Summary", or "Hero: Subtitle" for a block's field. */
+  dropped: string[]
   banner: Banner | null
   /** What is wrong with each field, in words, from a publish or a save the server refused. */
   issues: Record<string, string[]>
@@ -211,6 +214,7 @@ export function useEntryEditor(target: EditorTarget, options: { onCreated?(id: s
   const [busy, setBusy] = useState<Busy>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [following, setFollowingState] = useState<ReadonlySet<string>>(new Set())
+  const [blockDropped, setBlockDropped] = useState<string[]>([])
 
   // What the callbacks below need, read when they run rather than when they were made.
   const r = useRef({
@@ -227,6 +231,8 @@ export function useEntryEditor(target: EditorTarget, options: { onCreated?(id: s
     /** Set while an overwrite is out: the change counts when it started, so changes made since are kept. */
     overwriteFrom: null as Map<string, number> | null,
     refreshedFor: null as ApiFailure | null,
+    /** Block fields left out of saves because their block type no longer has them, as "Hero: Subtitle". */
+    blockDropped: [] as string[],
     /** Whether the screen has been told the id `create` made. */
     announced: false,
     unloading: false,
@@ -238,6 +244,22 @@ export function useEntryEditor(target: EditorTarget, options: { onCreated?(id: s
   const knownFields = (): ReadonlySet<string> => {
     const fresh = entityIn(queryClient.getQueryData(schemaQuery.queryKey), kind, name)
     return new Set(Object.keys(fresh?.fields ?? {}))
+  }
+  /**
+   * A blocks field's value without the fields each block's type no longer has, by the schema as last read, so the
+   * server does not refuse the whole list. What was left out is named in the dropped notice.
+   */
+  const withoutRemovedFields = (field: string, value: unknown): unknown => {
+    const schemaNow = queryClient.getQueryData(schemaQuery.queryKey)
+    const def = entityIn(schemaNow, kind, name)?.fields[field]
+    if (def?.type !== "blocks") return value
+    const stripped = stripRemovedFields(value, def.allow, schemaNow?.blocks ?? {})
+    const words = stripped.dropped.map((one) => `${labelOf(one.type)}: ${labelOf(one.field)}`).filter((one) => !r.blockDropped.includes(one))
+    if (words.length > 0) {
+      r.blockDropped = [...r.blockDropped, ...words]
+      setBlockDropped(r.blockDropped)
+    }
+    return stripped.value
   }
   const targetNow = (): Target => (kind === "singleton" ? { kind, name } : { kind, name, id: r.id ?? "" })
   const setBanner = (next: Banner | null) => {
@@ -265,6 +287,8 @@ export function useEntryEditor(target: EditorTarget, options: { onCreated?(id: s
     setBanner(null)
     setIssues({})
     setActionError(null)
+    r.blockDropped = []
+    setBlockDropped([])
     setFormKey((key) => key + 1)
     // Made here, not in an effect, so it exists before any input can send a change.
     startAutosave(loaded?.version ?? 0)
@@ -326,6 +350,19 @@ export function useEntryEditor(target: EditorTarget, options: { onCreated?(id: s
   async function refreshThenRetry(autosave: Autosave, failure: ApiFailure) {
     await refreshSchema(queryClient)
     if (r.autosave !== autosave) return
+    // A field inside a block (`body.2.subtitle`) its block type no longer has: send the list again without it.
+    let resent = false
+    for (const field of new Set(failure.issues.map((issue) => fieldOf(issue.path)))) {
+      const before = r.values[field]
+      const after = withoutRemovedFields(field, before)
+      if (after === before) continue
+      change(field, after, false)
+      resent = true
+    }
+    if (resent) {
+      void autosave.flush()
+      return
+    }
     const known = knownFields()
     // Only when the fresh schema really lacks a field, so a server that keeps refusing does not start a loop.
     if (failure.issues.some((issue) => !known.has(fieldOf(issue.path)))) autosave.retry()
@@ -447,7 +484,9 @@ export function useEntryEditor(target: EditorTarget, options: { onCreated?(id: s
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const shownIssues = useMemo(() => withSaveIssues(issues, state, entity, values), [issues, state, entity])
 
-  function change(field: string, value: unknown) {
+  /** A change from an input. `strip` is false when the value was just stripped of removed block fields. */
+  function change(field: string, input: unknown, strip = true) {
+    const value = strip ? withoutRemovedFields(field, input) : input
     setLocal({ ...r.values, [field]: value })
     r.seq.set(field, (r.seq.get(field) ?? 0) + 1)
     r.edited.add(field)
@@ -603,6 +642,7 @@ export function useEntryEditor(target: EditorTarget, options: { onCreated?(id: s
     values,
     formKey,
     state,
+    dropped: [...(state.dropped ?? []).map(labelOf), ...blockDropped],
     banner,
     issues: shownIssues,
     publishIssues: issues,
@@ -611,7 +651,7 @@ export function useEntryEditor(target: EditorTarget, options: { onCreated?(id: s
     actionError,
     following,
     setFollowing,
-    change,
+    change: (field, value) => change(field, value),
     publish,
     unpublish,
     remove,

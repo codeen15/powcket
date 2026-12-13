@@ -1,9 +1,11 @@
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import type { BlockDef, EntityDef } from "@powcket/schema"
-import { addBlock, duplicateBlock, itemsOf, moveBlock, removeBlock, summaryOf, type BlockItem } from "../src/blocks/blocks.ts"
+import { addBlock, duplicateBlock, itemsOf, moveBlock, newId, removeBlock, stripRemovedFields, summaryOf, type BlockItem } from "../src/blocks/blocks.ts"
 import { issuesByField } from "../src/editor/useEntryEditor.ts"
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+/** An RFC 4122 version 4 id: version nibble 4, variant bits 10. */
+const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 
 const a: BlockItem = { id: "a", type: "hero", heading: "Hello" }
 const b: BlockItem = { id: "b", type: "richText" }
@@ -154,5 +156,63 @@ describe("issues inside blocks", () => {
         values,
       ),
     ).toEqual({ body: ['Block 1 (Hero), Tagline: there is no field named "tagline".'] })
+  })
+})
+
+describe("newId", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it("is a version 4 id", () => {
+    expect(newId()).toMatch(UUID_V4)
+  })
+
+  // Over plain HTTP on an address other than localhost the page is not a secure context, and crypto.randomUUID is missing.
+  it("still makes unique version 4 ids where crypto.randomUUID is missing", () => {
+    const getRandomValues = crypto.getRandomValues.bind(crypto)
+    vi.stubGlobal("crypto", { getRandomValues })
+    expect("randomUUID" in crypto).toBe(false)
+    const made = Array.from({ length: 500 }, () => newId())
+    for (const id of made) expect(id).toMatch(UUID_V4)
+    expect(new Set(made).size).toBe(made.length)
+    // Add block and Duplicate use it too.
+    expect(addBlock([], "hero")[0]!.id).toMatch(UUID_V4)
+    expect(duplicateBlock([a], 0)[1]!.id).toMatch(UUID_V4)
+  })
+})
+
+describe("stripRemovedFields", () => {
+  const defs: Record<string, BlockDef> = {
+    hero: { fields: { heading: { type: "text" } } },
+    richText: { fields: { text: { type: "richtext" } } },
+  }
+  const allow = ["hero", "richText"]
+
+  it("takes out fields a block no longer has, keeping id and type, and says which", () => {
+    const hero: BlockItem = { id: "h", type: "hero", heading: "Hi", subtitle: "Gone", tagline: "Also gone" }
+    const rich: BlockItem = { id: "r", type: "richText", text: null }
+    const { value, dropped } = stripRemovedFields([hero, rich], allow, defs)
+    expect(value).toEqual([{ id: "h", type: "hero", heading: "Hi" }, rich])
+    expect((value as BlockItem[])[1]).toBe(rich)
+    expect(dropped).toEqual([
+      { type: "hero", field: "subtitle" },
+      { type: "hero", field: "tagline" },
+    ])
+  })
+
+  it("gives back the same list when nothing was removed", () => {
+    const items = [{ id: "h", type: "hero", heading: "Hi" }]
+    expect(stripRemovedFields(items, allow, defs)).toEqual({ value: items, dropped: [] })
+    expect(stripRemovedFields(items, allow, defs).value).toBe(items)
+    expect(stripRemovedFields(null, allow, defs)).toEqual({ value: null, dropped: [] })
+  })
+
+  it("leaves blocks of a type that is gone or not allowed as they are", () => {
+    const quote: BlockItem = { id: "q", type: "quote", text: "Hi", by: "Ada" }
+    const notAllowed: BlockItem = { id: "t", type: "richText", text: null, old: 1 }
+    const { value, dropped } = stripRemovedFields([quote, notAllowed], ["hero"], defs)
+    expect(value).toEqual([quote, notAllowed])
+    expect(dropped).toEqual([])
   })
 })

@@ -205,9 +205,9 @@ function EntryEditorScreen({ target, entity, onCreated }: { target: EditorTarget
           onOverwrite={() => void editor.overwrite()}
         />
       ) : null}
-      {state.dropped && state.dropped.length > 0 ? (
+      {editor.dropped.length > 0 ? (
         <p role="status" className="border-b border-solid border-line bg-surface-2 px-pad py-2">
-          {`These fields were removed from the content type and weren't saved: ${state.dropped.map(labelOf).join(", ")}`}
+          {`These fields were removed from the content type and weren't saved: ${editor.dropped.join(", ")}`}
         </p>
       ) : null}
       {editor.actionError ? (

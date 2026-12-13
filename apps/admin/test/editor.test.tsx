@@ -693,6 +693,49 @@ it("drops a field the content type no longer has, says so, and stops showing it"
   expect(screen.queryByRole("textbox", { name: "Summary" })).toBeNull()
 })
 
+it("drops a field a block type no longer has, says so, and keeps saving the blocks", async () => {
+  const withSubtitle = {
+    collections: { pages: { fields: { title: { type: "text", required: true }, body: { type: "blocks", allow: ["hero"] } } } },
+    blocks: { hero: { fields: { heading: { type: "text" }, subtitle: { type: "text" } } } },
+  }
+  let current: unknown = withSubtitle
+  const { mock, db } = serve({
+    schema: () => current,
+    entry: page({ slug: undefined, summary: undefined, body: [{ id: "b1", type: "hero", heading: "Hi", subtitle: "Old" }] }),
+    handlers: {
+      "PATCH /api/content/pages/p1": ({ body }) => {
+        const at = (body.body ?? []).findIndex((item: Record<string, unknown>) => "subtitle" in item)
+        if (at !== -1)
+          return { status: 422, error: { code: "invalid", message: "unknown", issues: [{ path: `body.${at}.subtitle`, message: 'there is no field named "subtitle"' }] } }
+        const { version: _v, ...values } = body
+        db.entry = { ...db.entry!, ...values, version: db.entry!.version + 1 }
+        return { data: db.entry }
+      },
+    },
+  })
+  await open("/admin/c/pages/p1")
+  const user = setup()
+  await title()
+  await screen.findByRole("button", { name: "Add block" })
+  await user.type(screen.getByRole("textbox", { name: "Heading" }), "!")
+  // `powcket dev` reloads with subtitle removed from hero while the change waits.
+  current = { ...withSubtitle, blocks: { hero: { fields: { heading: { type: "text" } } } } }
+  await tick(800)
+  expect(await screen.findByText("These fields were removed from the content type and weren't saved: Hero: Subtitle")).toBeInTheDocument()
+  await waitFor(() => expect(saveState()).toHaveTextContent("Saved"))
+  expect(calls(mock, "PATCH").map((call) => call.body)).toEqual([
+    { body: [{ id: "b1", type: "hero", heading: "Hi!", subtitle: "Old" }], version: 3 },
+    { body: [{ id: "b1", type: "hero", heading: "Hi!" }], version: 3 },
+  ])
+
+  // Later changes are sent without it too, and nothing is refused again.
+  await user.type(screen.getByRole("textbox", { name: "Heading" }), "?")
+  await tick(800)
+  await waitFor(() => expect(calls(mock, "PATCH")).toHaveLength(3))
+  expect(calls(mock, "PATCH")[2]?.body).toEqual({ body: [{ id: "b1", type: "hero", heading: "Hi!?" }], version: 4 })
+  await waitFor(() => expect(saveState()).toHaveTextContent("Saved"))
+})
+
 it("names the block and field for an issue inside a block", async () => {
   const blockSchema = {
     collections: {
