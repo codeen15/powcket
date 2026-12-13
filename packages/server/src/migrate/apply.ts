@@ -14,8 +14,11 @@ export type ApplyOptions = {
   allowDestructive?: boolean | undefined
   /** The revision the change was made from. When given, refuses with `stale` unless it is still the newest. */
   base?: string | null | undefined
-  /** Runs inside the transaction once the plan is known, just before anything changes. Throw to stop. */
-  beforeExecute?: ((plan: MigrationPlan) => void) | undefined
+  /**
+   * Runs inside the transaction, after the schema lock, once the plan is known and just before anything
+   * changes. Throw to stop. It can read with `trx`, which sees what other processes committed before.
+   */
+  beforeExecute?: ((plan: MigrationPlan, trx: Kysely<any>) => void | Promise<void>) | undefined
 }
 
 export const STALE = "The schema changed since this change was made. Reload to see the latest version."
@@ -121,7 +124,7 @@ async function apply(
     throw new MigrationError("blocked", withList("Some content has to be fixed first:", plan.blocked), plan)
   if (plan.losses.length > 0 && !options.allowDestructive)
     throw new MigrationError("destructive", withList("This would delete content:", plan.losses), plan)
-  options.beforeExecute?.(plan)
+  await options.beforeExecute?.(plan, trx)
   await executeMigration(trx, kind, from, to)
   await addRevision(trx, options.source, next)
   return plan

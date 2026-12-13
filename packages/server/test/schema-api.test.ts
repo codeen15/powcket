@@ -1,6 +1,7 @@
 import type { SchemaDef } from "@powcket/schema"
 import { expect, test } from "vitest"
 import { createApp } from "../src/api/app.ts"
+import { setLock } from "../src/migrate/lock.ts"
 import { listRevisions, latestRevision } from "../src/migrate/revisions.ts"
 import { createSchemaControl, type SchemaFileLink } from "../src/schema-control.ts"
 import { openApp, PASSWORD, send } from "./access.ts"
@@ -82,6 +83,31 @@ describeEachDb("schema API", (open: OpenDb) => {
     expect([status, body.error.code]).toEqual([409, "locked"])
     expect(await dump(db)).toEqual(before)
     expect((await as("GET", "schema")).body.data).toEqual(start)
+  })
+
+  test("a lock set while a save waits for the schema lock stops the save", async () => {
+    const { db, opened, unlock, revision } = await setUp()
+    await unlock()
+    const owner = (await opened.auth.listUsers()).find((user) => user.role === "owner")!
+    // Locks just before the save's transaction starts: after its first look at the lock, as if it had to wait.
+    const kysely = new Proxy(db.kysely, {
+      get(target, key) {
+        if (key === "transaction")
+          return () => ({
+            execute: async (work: (trx: unknown) => Promise<unknown>) => {
+              await setLock(db, true, owner.id)
+              return target.transaction().execute(work)
+            },
+          })
+        const value = Reflect.get(target, key)
+        return typeof value === "function" ? value.bind(target) : value
+      },
+    })
+    const control = createSchemaControl({ db: { ...db, kysely }, auth: opened.auth, current: () => start, switchTo: () => {} })
+    const input = { schema: withSummary, base: await revision(), allowDestructive: false, losses: [] }
+    await expect(control.save(input, owner.id)).rejects.toMatchObject({ code: "locked" })
+    expect(await listRevisions(db.kysely, db.kind)).toHaveLength(1)
+    expect((await send(opened.app, "GET", "schema", { token: opened.tokens.read })).body.data).toEqual(start)
   })
 
   test("check returns the plan without changing anything", async () => {

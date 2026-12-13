@@ -4,7 +4,7 @@ import type { Auth } from "./auth/auth.ts"
 import type { Db } from "./db/open.ts"
 import { ApiError } from "./errors.ts"
 import { applySchema, checkSchema, MigrationError, STALE } from "./migrate/apply.ts"
-import { readLock, setLock, type LockState } from "./migrate/lock.ts"
+import { isLocked, readLock, setLock, type LockState } from "./migrate/lock.ts"
 import type { Loss, MigrationPlan } from "./migrate/plan.ts"
 import { latestRevision } from "./migrate/revisions.ts"
 
@@ -90,15 +90,16 @@ export function createSchemaControl(options: {
 
     async save({ schema, base, allowDestructive, losses }) {
       if (file) throw new Error("Saving to the schema file isn't supported yet")
-      if ((await readLock(db, auth)).locked)
-        throw new ApiError("locked", "The schema is locked. Unlock it to change content types here.")
+      if (await isLocked(db.kysely)) throw lockedError()
       const filled = fillMissingIds(schema).schema
       const plan = await refusing(() =>
         applySchema(db, filled, {
           source: "live",
           base,
           allowDestructive,
-          beforeExecute(plan) {
+          async beforeExecute(plan, trx) {
+            // Again under the schema lock, which locking also takes, so no save lands after a lock.
+            if (await isLocked(trx)) throw lockedError()
             if (lossesGrew(plan.losses, losses))
               throw new ApiError("losses_changed", "This would now delete more content than the summary showed.", [], {
                 plan: viewOf(plan),
@@ -117,6 +118,8 @@ export function createSchemaControl(options: {
     },
   }
 }
+
+const lockedError = () => new ApiError("locked", "The schema is locked. Unlock it to change content types here.")
 
 /** Runs `work`, turning a schema that isn't valid or can't be applied into the API's answer. */
 async function refusing<T>(work: () => Promise<T>): Promise<T> {
