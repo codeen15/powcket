@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>powcket admin: editor and builder (Field kit)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..700&family=JetBrains+Mono:wght@400;500&display=swap">
+<script src="https://unpkg.com/@phosphor-icons/web@2.1.1"></script>
+<style>
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: #d9dbe0; color: #1c1f24; font: 15px/1.5 system-ui, sans-serif; }
+  .page { max-width: 1500px; margin: 0 auto; padding: 32px 28px 80px; }
+  .intro h1 { font-size: 26px; margin: 0 0 6px; letter-spacing: -0.01em; }
+  .intro p { margin: 0 0 4px; max-width: 76ch; color: #3d434d; }
+  .screen { margin-top: 36px; background: #eef0f3; border-radius: 14px; padding: 20px; }
+  .screen > header h2 { font-size: 20px; margin: 0 0 4px; }
+  .screen > header p { margin: 0 0 14px; color: #4a505b; font-size: 14px; max-width: 90ch; }
+  .stack { display: grid; gap: 16px; }
+
+  /* ---------- Field kit tokens ---------- */
+  .ad { --font: "Archivo", system-ui, sans-serif; --mono: "JetBrains Mono", ui-monospace, monospace; --fs: 13px; --row: 34px; --nav-h: 28px; --ctl: 28px; --pad: 16px; --side: 186px; --r-sm: 6px; --r-md: 9px; }
+  .light { --body: #e3e6eb; --surface: #ffffff; --surface-2: #f2f4f7; --surface-3: #e9ecf1; --text: #15181e; --muted: #5a6170; --line: #d4d8df; --line-soft: #e8ebef; --line-strong: #a9afba; --edge: #c3c8d1;
+           --accent: #2f47e8; --accent-edge: #1f31b3; --accent-text: #2f47e8; --accent-soft: #e6e9fd; --on-accent: #ffffff; --ok: #1d8a5a; --ok-soft: #d6efe2; --warn: #c27a00; --warn-soft: #f8e9c9; --warn-text: #7a4b00; --danger: #c4312b; --focus: #2f47e8; }
+  .dark  { --body: #121418; --surface: #1c1f25; --surface-2: #252930; --surface-3: #2c3139; --text: #eceef2; --muted: #98a0ad; --line: #30353d; --line-soft: #262a31; --line-strong: #4c535e; --edge: #0a0b0d;
+           --accent: #4b62ff; --accent-edge: #2a3cc4; --accent-text: #8e9cff; --accent-soft: #232a52; --on-accent: #ffffff; --ok: #3cc488; --ok-soft: #173a2a; --warn: #f0a92a; --warn-soft: #3d2f12; --warn-text: #f5c56b; --danger: #ff6b63; --focus: #8e9cff; }
+
+  .ad { font-family: var(--font); font-size: var(--fs); line-height: 1.45; color: var(--text); background: var(--body); font-variation-settings: "wdth" 96;
+        border-radius: 12px; overflow: hidden; display: grid; grid-template-columns: var(--side) 1fr; }
+  .ad i.ph, .ad i.ph-fill, .ad i.ph-bold { font-size: 1.15em; line-height: 0; vertical-align: -0.15em; }
+  .side { padding: var(--pad) 12px; display: flex; flex-direction: column; gap: 2px; }
+  .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 1.08em; padding: 2px 8px 12px; letter-spacing: -0.01em; }
+  .brand b { width: 22px; height: 22px; border-radius: 6px; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; font-size: 13px; }
+  .group { color: var(--muted); font-size: 0.85em; padding: 12px 8px 4px; }
+  .nav { display: flex; align-items: center; gap: 9px; padding: 0 8px; height: var(--nav-h); border-radius: var(--r-sm); }
+  .nav.on { background: var(--surface); box-shadow: 0 1px 0 var(--edge), inset 0 0 0 1px var(--line); font-weight: 600; }
+  .nav.on i { color: var(--accent-text); }
+  .nav .soon { margin-left: auto; font-size: 0.8em; color: var(--muted); }
+  .nav.dim { color: var(--muted); }
+  .spacer { flex: 1; min-height: 24px; }
+  .me { display: flex; align-items: center; gap: 9px; padding: 8px; border-top: 1px solid var(--line); margin-top: 8px; }
+  .me .av { width: 26px; height: 26px; border-radius: 50%; background: var(--surface-2); display: grid; place-items: center; font-size: 0.8em; font-weight: 700; border: 1px solid var(--line); }
+  .me small { display: block; color: var(--muted); font-size: 0.82em; line-height: 1.2; }
+
+  .main { background: var(--surface); margin: 8px 8px 8px 0; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--line); display: flex; flex-direction: column; min-width: 0; }
+  .top { display: flex; align-items: center; gap: 10px; padding: 12px var(--pad); border-bottom: 1px solid var(--line); }
+  .crumb { color: var(--muted); display: flex; align-items: center; gap: 6px; }
+  .crumb b { color: var(--text); font-weight: 650; font-size: 1.15em; }
+  .grow { flex: 1; }
+  .saved { color: var(--muted); display: inline-flex; align-items: center; gap: 5px; }
+  .saved i { color: var(--ok); }
+
+  .key { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: var(--ctl); padding: 0 11px; border-radius: var(--r-sm); font: inherit; font-weight: 600;
+         background: var(--surface); color: var(--text); border: 1px solid var(--line); box-shadow: 0 2px 0 var(--edge); white-space: nowrap; }
+  .key.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent-edge); box-shadow: 0 2px 0 var(--accent-edge); }
+  .key.icon { width: var(--ctl); padding: 0; }
+  .key.ghost { background: transparent; border-color: transparent; box-shadow: none; color: var(--muted); }
+  .key.danger { color: var(--danger); }
+  .key.sm { height: 24px; font-size: 0.92em; padding: 0 8px; }
+  .key.sm.icon { width: 24px; padding: 0; }
+
+  .st { display: inline-flex; align-items: center; gap: 6px; }
+  .led { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .led.pub { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
+  .led.chg { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }
+
+  /* form */
+  .work { display: grid; grid-template-columns: 1fr 250px; min-height: 0; }
+  .form { padding: 18px 24px 28px; display: flex; flex-direction: column; gap: 16px; border-right: 1px solid var(--line); min-width: 0; }
+  .f { display: flex; flex-direction: column; gap: 5px; }
+  .f > label { font-weight: 600; display: flex; align-items: center; gap: 6px; }
+  .f > label .req { color: var(--muted); font-weight: 400; font-size: 0.9em; }
+  .f .help { color: var(--muted); font-size: 0.92em; }
+  .in { min-height: var(--ctl); padding: 5px 9px; border-radius: var(--r-sm); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line-strong); display: flex; align-items: center; gap: 6px; }
+  .in.big { font-size: 1.25em; font-weight: 650; letter-spacing: -0.01em; min-height: 36px; }
+  .in .pre { color: var(--muted); }
+  .in .lock { margin-left: auto; color: var(--muted); }
+  .in.focus { box-shadow: inset 0 0 0 1px var(--focus), 0 0 0 3px var(--accent-soft); }
+  .in.area { align-items: flex-start; min-height: 52px; }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+  .blocks-head { display: flex; align-items: baseline; gap: 8px; }
+  .blocks-head span { color: var(--muted); font-weight: 400; }
+  .blocks { display: flex; flex-direction: column; gap: 8px; }
+  .blk { border-radius: var(--r-md); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line), 0 2px 0 var(--edge); }
+  .blk.kbd { box-shadow: inset 0 0 0 1px var(--focus), 0 0 0 3px var(--accent-soft), 0 2px 0 var(--edge); }
+  .blk-h { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 6px 0 4px; }
+  .blk-h .grip { color: var(--line-strong); cursor: grab; padding: 0 2px; font-size: 1.2em; }
+  .blk-h .ico { width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; background: var(--surface-3); color: var(--accent-text); }
+  .blk-h .name { font-weight: 650; }
+  .blk-h .sum { color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; min-width: 0; flex: 1; }
+  .blk-h .acts { display: flex; gap: 2px; }
+  .blk-b { padding: 4px 14px 14px 40px; display: flex; flex-direction: column; gap: 12px; border-top: 1px solid var(--line-soft); padding-top: 12px; }
+  .kbd-hint { font-size: 0.88em; color: var(--accent-text); display: flex; align-items: center; gap: 6px; padding: 0 0 0 40px; margin-top: -2px; }
+  .kbd-hint kbd { font: inherit; font-weight: 600; padding: 0 5px; border-radius: 4px; background: var(--accent-soft); }
+  .media-empty { display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: var(--r-sm); background: var(--surface-2); box-shadow: inset 0 0 0 1px dashed; border: 1px dashed var(--line-strong); color: var(--muted); }
+  .rt { border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px var(--line-strong); }
+  .rt-bar { display: flex; gap: 2px; padding: 4px; border-bottom: 1px solid var(--line); background: var(--surface-2); border-radius: var(--r-sm) var(--r-sm) 0 0; }
+  .rt-bar .sep { width: 1px; background: var(--line); margin: 3px 4px; }
+  .rt-bar .on { background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); color: var(--text); }
+  .rt-body { padding: 10px 12px; max-width: 66ch; }
+  .rt-body h4 { margin: 0 0 6px; font-size: 1.12em; }
+  .rt-body p { margin: 0 0 6px; }
+  .rt-body a { color: var(--accent-text); text-decoration: underline; text-underline-offset: 2px; }
+
+  .add-wrap { position: relative; }
+  .picker { margin-top: 8px; width: 320px; border-radius: var(--r-md); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line), 0 10px 30px rgba(10, 14, 30, 0.18); padding: 6px; }
+  .picker .q { margin: 2px 2px 6px; }
+  .opt { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: var(--r-sm); }
+  .opt.hl { background: var(--accent-soft); }
+  .opt .ico { width: 26px; height: 26px; border-radius: 6px; display: grid; place-items: center; background: var(--surface-3); color: var(--accent-text); }
+  .opt small { display: block; color: var(--muted); }
+
+  .rail { padding: 18px 16px; display: flex; flex-direction: column; gap: 16px; background: var(--surface); border-radius: 0 10px 10px 0; }
+  .card { border-radius: var(--r-md); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+  .card h5 { margin: 0; font-size: 1em; }
+  .card p { margin: 0; color: var(--muted); }
+  .card .key { width: 100%; }
+  dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; }
+  dt { color: var(--muted); }
+  dd { margin: 0; text-align: right; }
+
+  /* builder */
+  .bld { display: grid; grid-template-columns: 200px 1fr 290px; min-height: 0; flex: 1; }
+  .types { border-right: 1px solid var(--line); padding: 12px 10px; display: flex; flex-direction: column; gap: 2px; }
+  .types .group { padding-top: 10px; }
+  .types .group:first-child { padding-top: 0; }
+  .tp { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 8px; border-radius: var(--r-sm); }
+  .tp.on { background: var(--accent-soft); font-weight: 600; }
+  .tp.on i { color: var(--accent-text); }
+  .tp small { margin-left: auto; color: var(--muted); }
+  .fields { padding: 16px 20px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .t-head { display: flex; align-items: center; gap: 10px; }
+  .iconbtn { width: 38px; height: 38px; border-radius: var(--r-md); display: grid; place-items: center; font-size: 20px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line), 0 2px 0 var(--edge); color: var(--accent-text); }
+  .t-head h3 { margin: 0; font-size: 1.35em; letter-spacing: -0.015em; }
+  .t-head code, .frow code, .props code { font-family: var(--mono); font-size: 0.88em; color: var(--muted); }
+  .flist { display: flex; flex-direction: column; border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
+  .frow { display: grid; grid-template-columns: 18px 24px minmax(0, 1fr) 150px 90px 24px; align-items: center; gap: 8px; height: 40px; padding: 0 8px 0 6px; border-bottom: 1px solid var(--line-soft); }
+  .frow:last-child { border-bottom: 0; }
+  .frow .grip { color: var(--line-strong); }
+  .frow .ti { width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center; background: var(--surface-3); color: var(--accent-text); }
+  .frow .lbl { font-weight: 600; display: flex; gap: 8px; align-items: baseline; min-width: 0; white-space: nowrap; overflow: hidden; }
+  .frow .ty { color: var(--muted); }
+  .frow .flags { display: flex; gap: 4px; }
+  .flag { font-size: 0.86em; padding: 0 6px; border-radius: 5px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); color: var(--muted); }
+  .frow.sel { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+  .file-note { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 0.92em; }
+  .file-note code { font-family: var(--mono); font-size: 0.95em; color: var(--text); }
+  .props { border-left: 1px solid var(--line); padding: 16px; display: flex; flex-direction: column; gap: 12px; background: var(--surface); border-radius: 0 10px 10px 0; }
+  .props h4 { margin: 0; font-size: 1.05em; display: flex; justify-content: space-between; align-items: center; }
+  .seg { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 8px; border-radius: 6px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); }
+  .chip i { color: var(--muted); font-size: 0.95em; }
+  .toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .toggle small { display: block; color: var(--muted); font-size: 0.92em; }
+  .sw { width: 32px; height: 18px; border-radius: 9px; background: var(--line-strong); position: relative; flex: none; }
+  .sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--surface); }
+  .sw.on { background: var(--accent); }
+  .sw.on::after { left: 16px; background: #fff; }
+  .banner { display: flex; align-items: center; gap: 10px; padding: 9px var(--pad); background: var(--warn-soft); color: var(--warn-text); border-bottom: 1px solid var(--line); border-radius: 10px 10px 0 0; }
+  .banner b { color: var(--text); }
+  .banner .key { margin-left: auto; }
+  .locked .fields, .locked .props { opacity: 0.6; }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="intro">
+    <h1>Field kit: the entry editor and the content type builder</h1>
+    <p>Same direction as the list you picked: cobalt, Archivo, compact. Each screen is shown in light and dark.</p>
+  </div>
+
+  <section class="screen">
+    <header><h2>Entry editor with blocks</h2>
+      <p>A page built from blocks. Hero and Rich text are open, Latest news is folded, and the Add block menu is showing. In the dark version, the Rich text block has keyboard focus and is being moved with the arrow keys. The preview opens beside the form in milestone 7.</p></header>
+    <div class="stack"><div class="ad light" data-t="editor"></div><div class="ad dark" data-t="editor" data-kbd></div></div>
+  </section>
+
+  <section class="screen">
+    <header><h2>Content type builder</h2>
+      <p>The News collection with the Category field selected. Light shows a dev server, where each change is written to the schema file. Dark shows production while the schema is locked.</p></header>
+    <div class="stack"><div class="ad light" data-t="builder"></div><div class="ad dark locked" data-t="builder" data-locked></div></div>
+  </section>
+</div>
+
+<template id="side-editor">
+  <aside class="side">
+    <div class="brand"><b><i class="ph-fill ph-lightning"></i></b>powcket</div>
+    <div class="group">Collections</div>
+    <div class="nav on"><i class="ph-fill ph-browsers"></i>Pages</div>
+    <div class="nav"><i class="ph ph-newspaper"></i>News</div>
+    <div class="nav"><i class="ph ph-file-text"></i>Whitepapers</div>
+    <div class="nav"><i class="ph ph-users"></i>Authors</div>
+    <div class="group">Singletons</div>
+    <div class="nav"><i class="ph ph-gear-six"></i>Site settings</div>
+    <div class="spacer"></div>
+    <div class="nav dim"><i class="ph ph-images"></i>Media<span class="soon">Soon</span></div>
+    <div class="nav"><i class="ph ph-shapes"></i>Content types</div>
+    <div class="nav"><i class="ph ph-sliders-horizontal"></i>Settings</div>
+    <div class="me"><span class="av">AR</span><span>Aisyah Rahman<small>Owner</small></span></div>
+  </aside>
+</template>
+
+<template id="editor">
+  <section class="main">
+    <div class="top">
+      <span class="crumb"><i class="ph ph-browsers"></i>Pages <i class="ph ph-caret-right"></i><b>Home</b></span>
+      <span class="st" style="margin-left:6px"><span class="led chg"></span>Changed since publish</span>
+      <span class="grow"></span>
+      <span class="saved"><i class="ph-bold ph-check"></i>Saved</span>
+      <button class="key"><i class="ph ph-eye"></i>Preview</button>
+      <button class="key primary"><i class="ph ph-upload-simple"></i>Publish changes</button>
+    </div>
+    <div class="work">
+      <div class="form">
+        <div class="f"><label>Title <span class="req">Required</span></label><div class="in big">Home</div></div>
+        <div class="row2">
+          <div class="f"><label>Slug</label><div class="in"><span class="pre">/</span>home<i class="ph ph-link-simple lock" title="Follows the title"></i></div><span class="help">Follows the title until you change it.</span></div>
+          <div class="f"><label>Search description</label><div class="in">Fibre broadband for homes and businesses in Malaysia.</div></div>
+        </div>
+
+        <div class="f">
+          <label class="blocks-head">Body <span>4 blocks</span></label>
+          <div class="blocks">
+            <div class="blk">
+              <div class="blk-h"><i class="ph ph-dots-six-vertical grip"></i><button class="key ghost sm icon"><i class="ph ph-caret-down"></i></button><span class="ico"><i class="ph ph-flag-banner"></i></span><span class="name">Hero</span><span class="sum"></span>
+                <span class="acts"><button class="key ghost sm icon" title="Duplicate"><i class="ph ph-copy"></i></button><button class="key ghost sm icon" title="More"><i class="ph ph-dots-three"></i></button></span></div>
+              <div class="blk-b">
+                <div class="f"><label>Heading</label><div class="in focus">Faster internet, no contract</div></div>
+                <div class="f"><label>Image</label><div class="media-empty"><i class="ph ph-image"></i>No image yet. The media library arrives in a later update.</div></div>
+              </div>
+            </div>
+
+            <div class="blk rich">
+              <div class="blk-h"><i class="ph ph-dots-six-vertical grip"></i><button class="key ghost sm icon"><i class="ph ph-caret-down"></i></button><span class="ico"><i class="ph ph-text-align-left"></i></span><span class="name">Rich text</span><span class="sum"></span>
+                <span class="acts"><button class="key ghost sm icon" title="Duplicate"><i class="ph ph-copy"></i></button><button class="key ghost sm icon" title="More"><i class="ph ph-dots-three"></i></button></span></div>
+              <div class="blk-b">
+                <div class="rt">
+                  <div class="rt-bar">
+                    <button class="key ghost sm icon on"><i class="ph-bold ph-text-b"></i></button><button class="key ghost sm icon"><i class="ph ph-text-italic"></i></button><button class="key ghost sm icon"><i class="ph ph-link"></i></button>
+                    <span class="sep"></span>
+                    <button class="key ghost sm icon"><i class="ph ph-text-h-two"></i></button><button class="key ghost sm icon"><i class="ph ph-list-bullets"></i></button><button class="key ghost sm icon"><i class="ph ph-list-numbers"></i></button><button class="key ghost sm icon"><i class="ph ph-quotes"></i></button>
+                  </div>
+                  <div class="rt-body">
+                    <h4>Why switch</h4>
+                    <p>Set up in a day, with <b>no installation fee</b> and support that answers in Bahasa Malaysia or English.</p>
+                    <p>Already a customer? <a>Check your area for upgrades</a>.</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="kbd-hint" hidden><i class="ph ph-arrows-down-up"></i>Moving Rich text: position 2 of 4. <kbd>↑</kbd><kbd>↓</kbd> to move, <kbd>Space</kbd> to drop, <kbd>Esc</kbd> to cancel</div>
+
+            <div class="blk">
+              <div class="blk-h"><i class="ph ph-dots-six-vertical grip"></i><button class="key ghost sm icon"><i class="ph ph-caret-right"></i></button><span class="ico"><i class="ph ph-newspaper"></i></span><span class="name">Latest news</span><span class="sum">Shows 3 entries</span>
+                <span class="acts"><button class="key ghost sm icon" title="Duplicate"><i class="ph ph-copy"></i></button><button class="key ghost sm icon" title="More"><i class="ph ph-dots-three"></i></button></span></div>
+            </div>
+            <div class="blk">
+              <div class="blk-h"><i class="ph ph-dots-six-vertical grip"></i><button class="key ghost sm icon"><i class="ph ph-caret-right"></i></button><span class="ico"><i class="ph ph-cursor-click"></i></span><span class="name">Call to action</span><span class="sum">Check coverage in your area</span>
+                <span class="acts"><button class="key ghost sm icon" title="Duplicate"><i class="ph ph-copy"></i></button><button class="key ghost sm icon" title="More"><i class="ph ph-dots-three"></i></button></span></div>
+            </div>
+          </div>
+          <div class="add-wrap">
+            <button class="key" style="margin-top:4px"><i class="ph ph-plus"></i>Add block</button>
+            <div class="picker">
+              <div class="in q"><i class="ph ph-magnifying-glass pre"></i><span class="pre">Find a block</span></div>
+              <div class="opt hl"><span class="ico"><i class="ph ph-flag-banner"></i></span><span>Hero<small>Heading and image</small></span></div>
+              <div class="opt"><span class="ico"><i class="ph ph-text-align-left"></i></span><span>Rich text<small>Formatted text</small></span></div>
+              <div class="opt"><span class="ico"><i class="ph ph-newspaper"></i></span><span>Latest news<small>Newest entries from News</small></span></div>
+              <div class="opt"><span class="ico"><i class="ph ph-cursor-click"></i></span><span>Call to action<small>Short line with a button</small></span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <aside class="rail">
+        <div class="card">
+          <h5 class="st"><span class="led chg"></span>Changed since publish</h5>
+          <p>Visitors see the version from 10 Dec. Your changes stay in the draft until you publish.</p>
+          <button class="key primary"><i class="ph ph-upload-simple"></i>Publish changes</button>
+          <button class="key">Unpublish</button>
+        </div>
+        <dl>
+          <dt>Created</dt><dd>2 Dec</dd>
+          <dt>Published</dt><dd>10 Dec, 16:40</dd>
+          <dt>Last saved</dt><dd>Just now</dd>
+          <dt>Version</dt><dd>9</dd>
+        </dl>
+        <span class="grow"></span>
+        <button class="key ghost danger" style="justify-content:flex-start;padding-left:0"><i class="ph ph-trash"></i>Delete entry</button>
+      </aside>
+    </div>
+  </section>
+</template>
+
+<template id="side-builder">
+  <aside class="side">
+    <div class="brand"><b><i class="ph-fill ph-lightning"></i></b>powcket</div>
+    <div class="group">Collections</div>
+    <div class="nav"><i class="ph ph-browsers"></i>Pages</div>
+    <div class="nav"><i class="ph ph-newspaper"></i>News</div>
+    <div class="nav"><i class="ph ph-file-text"></i>Whitepapers</div>
+    <div class="nav"><i class="ph ph-users"></i>Authors</div>
+    <div class="group">Singletons</div>
+    <div class="nav"><i class="ph ph-gear-six"></i>Site settings</div>
+    <div class="spacer"></div>
+    <div class="nav dim"><i class="ph ph-images"></i>Media<span class="soon">Soon</span></div>
+    <div class="nav on"><i class="ph-fill ph-shapes"></i>Content types</div>
+    <div class="nav"><i class="ph ph-sliders-horizontal"></i>Settings</div>
+    <div class="me"><span class="av">AR</span><span>Aisyah Rahman<small>Owner</small></span></div>
+  </aside>
+</template>
+
+<template id="builder">
+  <section class="main">
+    <div class="banner" hidden><i class="ph-fill ph-lock-simple"></i><span><b>Locked in production.</b> Content types match the deployed schema file. Unlock to edit them here, then run <code>powcket pull</code> to bring the changes into your code.</span><button class="key"><i class="ph ph-lock-simple-open"></i>Unlock editing</button></div>
+    <div class="bld">
+      <nav class="types">
+        <div class="group">Collections</div>
+        <div class="tp"><i class="ph ph-browsers"></i>Pages<small>3</small></div>
+        <div class="tp on"><i class="ph-fill ph-newspaper"></i>News<small>7</small></div>
+        <div class="tp"><i class="ph ph-file-text"></i>Whitepapers<small>5</small></div>
+        <div class="tp"><i class="ph ph-users"></i>Authors<small>3</small></div>
+        <div class="group">Singletons</div>
+        <div class="tp"><i class="ph ph-gear-six"></i>Site settings<small>4</small></div>
+        <div class="group">Blocks</div>
+        <div class="tp"><i class="ph ph-flag-banner"></i>Hero<small>2</small></div>
+        <div class="tp"><i class="ph ph-text-align-left"></i>Rich text<small>1</small></div>
+        <div class="tp"><i class="ph ph-newspaper"></i>Latest news<small>1</small></div>
+        <div class="tp"><i class="ph ph-cursor-click"></i>Call to action<small>3</small></div>
+        <div style="margin-top:10px"><button class="key" style="width:100%"><i class="ph ph-plus"></i>New type</button></div>
+      </nav>
+
+      <div class="fields">
+        <div class="t-head">
+          <button class="iconbtn" title="Change icon"><i class="ph-fill ph-newspaper"></i></button>
+          <div><h3>News</h3><code>news</code></div>
+          <span class="grow"></span>
+          <button class="key"><i class="ph ph-gear-six"></i>Collection settings</button>
+        </div>
+        <div class="flist">
+          <div class="frow"><i class="ph ph-dots-six-vertical grip"></i><span class="ti"><i class="ph ph-text-t"></i></span><span class="lbl">Title <code>title</code></span><span class="ty">Text</span><span class="flags"><span class="flag">Required</span></span><button class="key ghost sm icon"><i class="ph ph-dots-three"></i></button></div>
+          <div class="frow"><i class="ph ph-dots-six-vertical grip"></i><span class="ti"><i class="ph ph-link-simple"></i></span><span class="lbl">Slug <code>slug</code></span><span class="ty">Slug from Title</span><span class="flags"><span class="flag">Unique</span></span><button class="key ghost sm icon"><i class="ph ph-dots-three"></i></button></div>
+          <div class="frow sel"><i class="ph ph-dots-six-vertical grip"></i><span class="ti"><i class="ph ph-list-checks"></i></span><span class="lbl">Category <code>category</code></span><span class="ty">Select, 4 options</span><span class="flags"><span class="flag">Required</span></span><button class="key ghost sm icon"><i class="ph ph-dots-three"></i></button></div>
+          <div class="frow"><i class="ph ph-dots-six-vertical grip"></i><span class="ti"><i class="ph ph-calendar-blank"></i></span><span class="lbl">Published at <code>publishedAt</code></span><span class="ty">Date</span><span class="flags"></span><button class="key ghost sm icon"><i class="ph ph-dots-three"></i></button></div>
+          <div class="frow"><i class="ph ph-dots-six-vertical grip"></i><span class="ti"><i class="ph ph-user"></i></span><span class="lbl">Author <code>author</code></span><span class="ty">One Author</span><span class="flags"></span><button class="key ghost sm icon"><i class="ph ph-dots-three"></i></button></div>
+          <div class="frow"><i class="ph ph-dots-six-vertical grip"></i><span class="ti"><i class="ph ph-image"></i></span><span class="lbl">Cover <code>cover</code></span><span class="ty">Media</span><span class="flags"></span><button class="key ghost sm icon"><i class="ph ph-dots-three"></i></button></div>
+          <div class="frow"><i class="ph ph-dots-six-vertical grip"></i><span class="ti"><i class="ph ph-text-align-left"></i></span><span class="lbl">Body <code>body</code></span><span class="ty">Rich text</span><span class="flags"></span><button class="key ghost sm icon"><i class="ph ph-dots-three"></i></button></div>
+        </div>
+        <div style="display:flex;align-items:center;gap:12px">
+          <button class="key"><i class="ph ph-plus"></i>Add field</button>
+          <span class="file-note"><i class="ph ph-file-code"></i>Changes are saved to <code>powcket.schema.ts</code></span>
+        </div>
+      </div>
+
+      <aside class="props">
+        <h4>Category <button class="key ghost sm icon"><i class="ph ph-x"></i></button></h4>
+        <div class="f"><label>Label</label><div class="in">Category</div></div>
+        <div class="f"><label>Name in code</label><div class="in"><code>category</code></div><span class="help">Renaming keeps existing values.</span></div>
+        <div class="f"><label>Options</label>
+          <div class="seg"><span class="chip">Company<i class="ph ph-x"></i></span><span class="chip">Network<i class="ph ph-x"></i></span><span class="chip">Product<i class="ph ph-x"></i></span><span class="chip">People<i class="ph ph-x"></i></span><button class="key sm"><i class="ph ph-plus"></i>Add</button></div>
+        </div>
+        <div class="toggle"><span>Required<small>Needed before publishing</small></span><span class="sw on"></span></div>
+        <span class="grow"></span>
+        <button class="key ghost danger" style="justify-content:flex-start;padding-left:0"><i class="ph ph-trash"></i>Delete field</button>
+      </aside>
+    </div>
+  </section>
+</template>
+
+<script>
+  document.querySelectorAll(".ad").forEach((el) => {
+    const t = el.dataset.t;
+    el.appendChild(document.getElementById("side-" + t).content.cloneNode(true));
+    el.appendChild(document.getElementById(t).content.cloneNode(true));
+    if (el.hasAttribute("data-kbd")) {
+      el.querySelector(".blk.rich").classList.add("kbd");
+      el.querySelector(".kbd-hint").hidden = false;
+      el.querySelector(".in.focus").classList.remove("focus");
+    }
+    if (el.hasAttribute("data-locked")) el.querySelector(".banner").hidden = false;
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>powcket admin: three directions</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..700&family=Instrument+Sans:wdth,wght@75..100,400..700&family=Atkinson+Hyperlegible+Next:wght@400..700&display=swap">
+<script src="https://unpkg.com/@phosphor-icons/web@2.1.1"></script>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #d9dbe0; color: #1c1f24; font: 15px/1.5 system-ui, sans-serif; }
+  .page { max-width: 1560px; margin: 0 auto; padding: 32px 28px 80px; }
+  .intro h1 { font-size: 26px; margin: 0 0 6px; letter-spacing: -0.01em; }
+  .intro p { margin: 0 0 4px; max-width: 72ch; color: #3d434d; }
+  .direction { margin-top: 36px; background: #eef0f3; border: 2px solid transparent; border-radius: 14px; padding: 20px; cursor: pointer; }
+  .direction:hover { border-color: #b8bdc7; }
+  .direction.selected { border-color: #1c1f24; }
+  .direction header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px; margin-bottom: 14px; }
+  .direction h2 { font-size: 20px; margin: 0; }
+  .direction header span { color: #4a505b; font-size: 14px; }
+  .direction header .swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 4px; }
+  .pair { display: grid; grid-template-columns: 1fr; gap: 16px; max-width: 1180px; }
+
+  /* ---------- the admin mockup ---------- */
+  .ad { font-family: var(--font); font-size: var(--fs); color: var(--text); background: var(--body);
+        border-radius: 12px; overflow: hidden; display: grid; grid-template-columns: var(--side) 1fr; min-height: 470px;
+        font-variation-settings: var(--fvs, normal); }
+  .ad i.ph, .ad i.ph-fill { font-size: 1.15em; line-height: 0; vertical-align: -0.15em; }
+  .side { padding: var(--pad) calc(var(--pad) * 0.75); display: flex; flex-direction: column; gap: 2px; }
+  .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 1.08em; padding: 2px 8px 12px; letter-spacing: -0.01em; }
+  .brand b { width: 22px; height: 22px; border-radius: 6px; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; font-size: 13px; }
+  .group { color: var(--muted); font-size: 0.85em; padding: 12px 8px 4px; }
+  .nav { display: flex; align-items: center; gap: 9px; padding: 0 8px; height: var(--nav-h); border-radius: var(--r-sm); color: var(--text); }
+  .nav.on { background: var(--surface); box-shadow: 0 1px 0 var(--edge), inset 0 0 0 1px var(--line); font-weight: 600; }
+  .nav.on i { color: var(--accent-text); }
+  .nav .soon { margin-left: auto; font-size: 0.8em; color: var(--muted); }
+  .nav.dim { color: var(--muted); }
+  .side .spacer { flex: 1; }
+  .me { display: flex; align-items: center; gap: 9px; padding: 8px; border-top: 1px solid var(--line); margin-top: 8px; }
+  .me .av { width: 26px; height: 26px; border-radius: 50%; background: var(--surface-2); display: grid; place-items: center; font-size: 0.8em; font-weight: 700; border: 1px solid var(--line); }
+  .me small { display: block; color: var(--muted); font-size: 0.82em; line-height: 1.2; }
+
+  .main { background: var(--surface); margin: 8px 8px 8px 0; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--line); display: flex; flex-direction: column; min-width: 0; }
+  .bar { display: flex; align-items: center; gap: 10px; padding: var(--pad) var(--pad) calc(var(--pad) * 0.7); }
+  .bar h3 { margin: 0; font-size: 1.3em; font-weight: 700; letter-spacing: -0.015em; display: flex; align-items: center; gap: 8px; }
+  .bar h3 i { color: var(--accent-text); }
+  .bar .count { color: var(--muted); font-weight: 400; font-size: 0.75em; }
+  .bar .grow { flex: 1; }
+  .tools { display: flex; gap: 8px; padding: 0 var(--pad) calc(var(--pad) * 0.7); }
+  .field { display: flex; align-items: center; gap: 7px; height: var(--ctl); padding: 0 10px; border-radius: var(--r-sm); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); color: var(--muted); }
+  .field.search { flex: 1; max-width: 300px; }
+  .field .v { color: var(--text); }
+
+  /* hardware keys: the one tactile thing */
+  .key { display: inline-flex; align-items: center; gap: 7px; height: var(--ctl); padding: 0 12px; border-radius: var(--r-sm); font: inherit; font-weight: 600;
+         background: var(--surface); color: var(--text); border: 1px solid var(--line); box-shadow: 0 2px 0 var(--edge); cursor: pointer; }
+  .key.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent-edge); box-shadow: 0 2px 0 var(--accent-edge); }
+  .key:active { transform: translateY(2px); box-shadow: 0 0 0 var(--edge); }
+
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-weight: 500; color: var(--muted); font-size: 0.86em; padding: 0 var(--cell) 6px; border-bottom: 1px solid var(--line); }
+  th:first-child, td:first-child { padding-left: var(--pad); }
+  td { height: var(--row); padding: 0 var(--cell); border-bottom: 1px solid var(--line-soft); white-space: nowrap; }
+  td.t { font-weight: 550; width: 100%; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  td.m { color: var(--muted); }
+  tr.hover td { background: var(--surface-2); }
+  .chk { width: 15px; height: 15px; border-radius: 4px; box-shadow: inset 0 0 0 1.5px var(--line-strong); display: inline-block; vertical-align: -2px; }
+  .tag { display: inline-block; padding: 1px 7px; border-radius: 5px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); font-size: 0.88em; }
+  .st { display: inline-flex; align-items: center; gap: 6px; font-size: 0.92em; }
+  .st .led { width: 8px; height: 8px; border-radius: 50%; }
+  .st.pub .led { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
+  .st.chg .led { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }
+  .st.drf .led { background: transparent; box-shadow: inset 0 0 0 1.5px var(--muted); }
+  .foot { margin-top: auto; display: flex; justify-content: space-between; align-items: center; padding: 10px var(--pad); color: var(--muted); font-size: 0.88em; }
+
+  /* ---------- direction A: Field kit ---------- */
+  .A { --font: "Archivo", system-ui, sans-serif; --fvs: "wdth" 96; --fs: 13px; --row: 34px; --nav-h: 28px; --ctl: 28px; --pad: 16px; --cell: 10px; --side: 186px; --r-sm: 6px; }
+  .A.light { --body: #e3e6eb; --surface: #ffffff; --surface-2: #f2f4f7; --text: #15181e; --muted: #5a6170; --line: #d4d8df; --line-soft: #e8ebef; --line-strong: #a9afba; --edge: #c3c8d1;
+             --accent: #2f47e8; --accent-edge: #1f31b3; --accent-text: #2f47e8; --on-accent: #ffffff; --ok: #1d8a5a; --ok-soft: #d6efe2; --warn: #c27a00; --warn-soft: #f8e9c9; }
+  .A.dark  { --body: #121418; --surface: #1c1f25; --surface-2: #252930; --text: #eceef2; --muted: #98a0ad; --line: #30353d; --line-soft: #262a31; --line-strong: #4c535e; --edge: #0a0b0d;
+             --accent: #4b62ff; --accent-edge: #2a3cc4; --accent-text: #8e9cff; --on-accent: #ffffff; --ok: #3cc488; --ok-soft: #173a2a; --warn: #f0a92a; --warn-soft: #3d2f12; }
+
+  /* ---------- direction B: Multitool ---------- */
+  .B { --font: "Instrument Sans", system-ui, sans-serif; --fs: 14px; --row: 41px; --nav-h: 32px; --ctl: 32px; --pad: 20px; --cell: 12px; --side: 200px; --r-sm: 8px; }
+  .B.light { --body: #e6e6e3; --surface: #ffffff; --surface-2: #f3f3f1; --text: #191919; --muted: #5f5f5b; --line: #d8d8d4; --line-soft: #ebebe8; --line-strong: #a8a8a3; --edge: #c6c6c1;
+             --accent: #f2661a; --accent-edge: #b8470a; --accent-text: #c24c0c; --on-accent: #191919; --ok: #1f8a5b; --ok-soft: #d8efe2; --warn: #9a6a00; --warn-soft: #f5e8c4; }
+  .B.dark  { --body: #141414; --surface: #1f1f1e; --surface-2: #2a2a28; --text: #efefec; --muted: #a3a39d; --line: #353533; --line-soft: #2a2a28; --line-strong: #55554f; --edge: #090909;
+             --accent: #ff7a2e; --accent-edge: #b4500f; --accent-text: #ff9a5c; --on-accent: #191919; --ok: #43c48c; --ok-soft: #183a2a; --warn: #e8b33a; --warn-soft: #3c3013; }
+
+  /* ---------- direction C: Pocket radio ---------- */
+  .C { --font: "Atkinson Hyperlegible Next", system-ui, sans-serif; --fs: 15px; --row: 50px; --nav-h: 38px; --ctl: 38px; --pad: 22px; --cell: 14px; --side: 214px; --r-sm: 10px; }
+  .C.light { --body: #e5e3ee; --surface: #ffffff; --surface-2: #f4f3f8; --text: #19172a; --muted: #5c5970; --line: #d9d6e4; --line-soft: #ebe9f1; --line-strong: #a7a3b8; --edge: #c7c3d6;
+             --accent: #5b36d6; --accent-edge: #3e20a6; --accent-text: #5b36d6; --on-accent: #ffffff; --ok: #1d8a5a; --ok-soft: #d6efe2; --warn: #a86a00; --warn-soft: #f6e8c6; }
+  .C.dark  { --body: #131220; --surface: #1d1b2c; --surface-2: #272439; --text: #eeedf5; --muted: #a29fb6; --line: #343048; --line-soft: #29263a; --line-strong: #534e6b; --edge: #08070e;
+             --accent: #7a5cff; --accent-edge: #4b2fc4; --accent-text: #a995ff; --on-accent: #ffffff; --ok: #3cc488; --ok-soft: #163a2a; --warn: #edab33; --warn-soft: #3b2f14; }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="intro">
+    <h1>Three directions for the admin</h1>
+    <p>Each one is the News list, in light and dark. They differ in three things you get to pick: accent colour, typeface and density.</p>
+    <p>Click the one closest to what you want. Mixing works too, such as A's colour with C's typeface. Say so in the terminal.</p>
+  </div>
+
+  <section class="direction" data-choice="A" onclick="toggleSelect(this)">
+    <header><h2>A. Field kit</h2>
+      <span><i class="swatch" style="background:#2f47e8"></i>Cobalt</span><span>Archivo</span><span>Compact: 34px rows, 13px text</span></header>
+    <div class="pair"><div class="ad A light"></div><div class="ad A dark"></div></div>
+  </section>
+
+  <section class="direction" data-choice="B" onclick="toggleSelect(this)">
+    <header><h2>B. Multitool</h2>
+      <span><i class="swatch" style="background:#f2661a"></i>Safety orange, black labels on orange keys</span><span>Instrument Sans</span><span>Regular: 41px rows, 14px text</span></header>
+    <div class="pair"><div class="ad B light"></div><div class="ad B dark"></div></div>
+  </section>
+
+  <section class="direction" data-choice="C" onclick="toggleSelect(this)">
+    <header><h2>C. Pocket radio</h2>
+      <span><i class="swatch" style="background:#5b36d6"></i>Ultraviolet</span><span>Atkinson Hyperlegible Next</span><span>Comfortable: 50px rows, 15px text</span></header>
+    <div class="pair"><div class="ad C light"></div><div class="ad C dark"></div></div>
+  </section>
+</div>
+
+<template id="admin">
+  <aside class="side">
+    <div class="brand"><b><i class="ph-fill ph-lightning"></i></b>powcket</div>
+    <div class="group">Collections</div>
+    <div class="nav"><i class="ph ph-browsers"></i>Pages</div>
+    <div class="nav on"><i class="ph-fill ph-newspaper"></i>News</div>
+    <div class="nav"><i class="ph ph-file-text"></i>Whitepapers</div>
+    <div class="nav"><i class="ph ph-users"></i>Authors</div>
+    <div class="group">Singletons</div>
+    <div class="nav"><i class="ph ph-gear-six"></i>Site settings</div>
+    <div class="spacer"></div>
+    <div class="nav dim"><i class="ph ph-images"></i>Media<span class="soon">Soon</span></div>
+    <div class="nav"><i class="ph ph-sliders-horizontal"></i>Settings</div>
+    <div class="me"><span class="av">AR</span><span>Aisyah Rahman<small>Owner</small></span></div>
+  </aside>
+  <section class="main">
+    <div class="bar">
+      <h3><i class="ph-fill ph-newspaper"></i>News <span class="count">48 entries</span></h3>
+      <span class="grow"></span>
+      <button class="key primary"><i class="ph ph-plus"></i>New entry</button>
+    </div>
+    <div class="tools">
+      <span class="field search"><i class="ph ph-magnifying-glass"></i>Search titles</span>
+      <span class="field">Category <span class="v">All</span><i class="ph ph-caret-down"></i></span>
+      <span class="field">Status <span class="v">Any</span><i class="ph ph-caret-down"></i></span>
+    </div>
+    <table>
+      <thead><tr><th><span class="chk"></span></th><th>Title</th><th>Category</th><th>Status</th><th>Updated</th></tr></thead>
+      <tbody>
+        <tr><td><span class="chk"></span></td><td class="t">Kuala Lumpur office opens its doors</td><td><span class="tag">Company</span></td><td><span class="st chg"><span class="led"></span>Changed</span></td><td class="m">4 min ago</td></tr>
+        <tr class="hover"><td><span class="chk"></span></td><td class="t">Fibre rollout reaches 2,000 new homes</td><td><span class="tag">Network</span></td><td><span class="st pub"><span class="led"></span>Published</span></td><td class="m">Today, 09:12</td></tr>
+        <tr><td><span class="chk"></span></td><td class="t">What changes in the new pricing</td><td><span class="tag">Product</span></td><td><span class="st drf"><span class="led"></span>Draft</span></td><td class="m">Yesterday</td></tr>
+        <tr><td><span class="chk"></span></td><td class="t">Q3 results in five charts</td><td><span class="tag">Company</span></td><td><span class="st pub"><span class="led"></span>Published</span></td><td class="m">10 Dec</td></tr>
+        <tr><td><span class="chk"></span></td><td class="t">Planned maintenance on 18 December</td><td><span class="tag">Network</span></td><td><span class="st pub"><span class="led"></span>Published</span></td><td class="m">9 Dec</td></tr>
+        <tr><td><span class="chk"></span></td><td class="t">Meet the support team in Penang</td><td><span class="tag">People</span></td><td><span class="st drf"><span class="led"></span>Draft</span></td><td class="m">6 Dec</td></tr>
+        <tr><td><span class="chk"></span></td><td class="t">How we cut install time in half</td><td><span class="tag">Product</span></td><td><span class="st pub"><span class="led"></span>Published</span></td><td class="m">2 Dec</td></tr>
+      </tbody>
+    </table>
+    <div class="foot"><span>1 to 7 of 48</span><span><button class="key"><i class="ph ph-caret-left"></i></button> <button class="key"><i class="ph ph-caret-right"></i></button></span></div>
+  </section>
+</template>
+<script>
+  const tpl = document.getElementById("admin");
+  document.querySelectorAll(".ad").forEach((el) => el.appendChild(tpl.content.cloneNode(true)));
+</script>
+</body>
+</html>

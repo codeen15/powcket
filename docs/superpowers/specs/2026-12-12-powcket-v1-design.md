@@ -209,7 +209,7 @@ This is too big for one implementation pass. Each milestone gets its own detaile
 2. **Schema lifecycle:** diffing, migrations, destructive checks, revisions, live edits, `pull`, `check`, deploy guard.
 3. **Auth and tokens:** setup code, login, roles, scopes.
 4. **Admin, content:** mockups for your approval, then tokens and base components, login, lists, editor, rich text, and the block editor (add, reorder, duplicate, remove).
-5. **Admin, content type builder:** clicking creates collections, fields and blocks in the schema file, plus the production lock and unlock.
+5. **Admin, content type builder:** clicking creates collections, fields and blocks in the schema file, plus the production lock and unlock, and the settings screens for the team, invites and tokens.
 6. **Media:** local disk and S3-compatible storage, media library.
 7. **Live preview and webhooks.**
 8. **Release:** the `<Blocks>` React helper, example site with News and Whitepapers collections, a block-built page, a "latest news" block and webhook refresh, docs, `npx powcket` packaging, CI.
