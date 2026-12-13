@@ -7,7 +7,7 @@ import {
   type ParsedEntity,
   type ParsedSchema,
 } from "@powcket/schema/validate"
-import { sql, type Kysely } from "kysely"
+import { sql, type Kysely, type SelectQueryBuilder } from "kysely"
 import type { Db } from "../db/open.ts"
 import { isManyRelation, joinTable, uniqueIndex } from "../db/tables.ts"
 import { ApiError } from "../errors.ts"
@@ -15,7 +15,7 @@ import { actorValue, namesOf, type Actor } from "./actors.ts"
 import { fromRow, toColumns, toData, type EntryJson } from "./codec.ts"
 import { applyIncludes } from "./include.ts"
 import { findMissingTargets, knownTargets, loadLinks, saveLinks } from "./links.ts"
-import { parseQuery, type Query } from "./query.ts"
+import { parseQuery, type Query, type Status } from "./query.ts"
 import { whereSql } from "./where.ts"
 
 /** The id of a singleton's only entry. */
@@ -69,12 +69,32 @@ export function createStore(db: Db, schema: ParsedSchema): Store {
     }
   }
 
-  async function runQuery(entity: ParsedEntity, query: Query): Promise<EntryJson[]> {
-    let select = kysely
-      .selectFrom(`${entity.name} as entry`)
-      .selectAll("entry")
-      .where("entry.stage", "=", query.stage)
+  /** The version of an entry's published row, or null. `alias` names the draft row's table in the query. */
+  const publishedVersionSql = (entity: ParsedEntity, alias: string) =>
+    sql<number | null>`(select p.${sql.ref("version")} from ${sql.table(entity.name)} as p where p.${sql.ref("id")} = ${sql.ref(`${alias}.id`)} and p.${sql.ref("stage")} = 'published')`
+
+  /** The condition for a status filter on the draft rows of `alias`. */
+  function statusSql(entity: ParsedEntity, alias: string, status: Status) {
+    if (status === "unpublished") return sql<boolean>`${sql.ref(`${alias}.publishedAt`)} is null`
+    const op = sql.raw(status === "published" ? "=" : "<")
+    return sql<boolean>`${publishedVersionSql(entity, alias)} ${op} ${sql.ref(`${alias}.version`)}`
+  }
+
+  /** Narrows a select on `entry` to the query's stage, filter and status. */
+  function filtered<DB, TB extends keyof DB, O>(
+    entity: ParsedEntity,
+    query: Query,
+    select: SelectQueryBuilder<DB, TB, O>,
+  ): SelectQueryBuilder<DB, TB, O> {
+    const staged = select
+      .where(sql.ref("entry.stage") as any, "=", query.stage)
       .where(whereSql(db.kind, query.stage, query.where, "entry"))
+    return query.status ? staged.where(statusSql(entity, "entry", query.status)) : staged
+  }
+
+  async function runQuery(entity: ParsedEntity, query: Query): Promise<EntryJson[]> {
+    let select = filtered(entity, query, kysely.selectFrom(`${entity.name} as entry`).selectAll("entry"))
+    if (query.stage === "draft") select = select.select(publishedVersionSql(entity, "entry").as("publishedVersion"))
     const order = query.orderBy.length > 0 ? query.orderBy : [{ column: "createdAt", direction: "desc" } as const]
     // Ending with the id keeps pages stable when other values are equal.
     for (const { column, direction } of [...order, { column: "id", direction: "asc" } as const])
@@ -110,8 +130,15 @@ export function createStore(db: Db, schema: ParsedSchema): Store {
 
   async function read(trx: Kysely<any>, entity: ParsedEntity, id: string, stage: Stage): Promise<EntryJson> {
     const { row, links } = await load(trx, entity, id, stage)
-    const names = stage === "draft" ? await namesOf(trx, [row.updatedBy]) : undefined
-    return fromRow(schema, entity, row, links, names)
+    if (stage !== "draft") return fromRow(schema, entity, row, links)
+    const published = await trx
+      .selectFrom(entity.name)
+      .select("version")
+      .where("id", "=", id)
+      .where("stage", "=", "published")
+      .executeTakeFirst()
+    const names = await namesOf(trx, [row.updatedBy])
+    return fromRow(schema, entity, { ...row, publishedVersion: published?.version ?? null }, links, names)
   }
 
   /** Refuses a change that is based on another version than the one in the database. */
@@ -199,12 +226,11 @@ export function createStore(db: Db, schema: ParsedSchema): Store {
     async count(name, raw) {
       const entity = entityNamed(name, "collection")
       const query = parseQuery(schema, entity, raw)
-      const row = await kysely
-        .selectFrom(`${entity.name} as entry`)
-        .select((eb) => eb.fn.countAll().as("count"))
-        .where("entry.stage", "=", query.stage)
-        .where(whereSql(db.kind, query.stage, query.where, "entry"))
-        .executeTakeFirstOrThrow()
+      const row = await filtered(
+        entity,
+        query,
+        kysely.selectFrom(`${entity.name} as entry`).select((eb) => eb.fn.countAll().as("count")),
+      ).executeTakeFirstOrThrow()
       return Number(row.count) // Postgres returns large numbers as text
     },
 

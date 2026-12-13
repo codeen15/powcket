@@ -45,7 +45,8 @@ export function toData(
 
 /**
  * Turns a row, plus the ids from its many-relations, into the entry the API returns. Drafts also say who saved
- * them last, using `names` for the users and tokens, so published entries never do.
+ * them last, using `names` for the users and tokens, and which version is published (`row.publishedVersion`, null if
+ * none), so published entries never do.
  */
 export function fromRow(
   schema: ParsedSchema,
@@ -62,7 +63,10 @@ export function fromRow(
     updatedAt: row.updatedAt,
     publishedAt: row.publishedAt ?? null,
   }
-  if (row.stage === "draft") entry.updatedBy = names.get(row.updatedBy as string) ?? null
+  if (row.stage === "draft") {
+    entry.updatedBy = names.get(row.updatedBy as string) ?? null
+    entry.publishedVersion = row.publishedVersion == null ? null : Number(row.publishedVersion)
+  }
   for (const field of entity.fields.values()) {
     const value = data[field.name]
     entry[field.name] = field.type === "blocks" ? blocksJson(schema, value as StoredBlock[]) : fieldJson(field, value)

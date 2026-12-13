@@ -38,7 +38,12 @@ export type Query = {
   limit: number
   offset: number
   stage: Stage
+  /** Keeps only drafts in this state. `changed` means saved since last published. */
+  status: Status | undefined
 }
+
+export type Status = "unpublished" | "published" | "changed"
+const STATUSES: readonly string[] = ["unpublished", "published", "changed"]
 
 type ValueType = "text" | "number" | "boolean" | "date" | "other"
 
@@ -56,7 +61,7 @@ const SYSTEM_COLUMNS = new Map<string, ValueType>([
   ["updatedAt", "date"],
   ["publishedAt", "date"],
 ])
-const QUERY_KEYS = new Set(["where", "include", "orderBy", "limit", "offset", "stage"])
+const QUERY_KEYS = new Set(["where", "include", "orderBy", "limit", "offset", "stage", "status"])
 
 /** Checks a query from outside against the schema. Throws an ApiError listing every mistake. */
 export function parseQuery(schema: ParsedSchema, entity: ParsedEntity, raw: unknown): Query {
@@ -72,6 +77,12 @@ export function parseQuery(schema: ParsedSchema, entity: ParsedEntity, raw: unkn
   if (!Number.isSafeInteger(offset) || (offset as number) < 0) report("offset", "must be a whole number, 0 or more")
   if (stage !== "draft" && stage !== "published") report("stage", 'must be "draft" or "published"')
 
+  const { status } = input
+  if (status !== undefined) {
+    if (!STATUSES.includes(status as string)) report("status", `must be one of: ${STATUSES.join(", ")}`)
+    if (stage !== "draft") report("status", 'only works with stage: "draft"')
+  }
+
   const query = {
     where: parseWhere(schema, entity, input.where ?? {}, report),
     include: parseInclude(schema, entity, input.include ?? {}, "include", 1, report),
@@ -79,6 +90,7 @@ export function parseQuery(schema: ParsedSchema, entity: ParsedEntity, raw: unkn
     limit: limit as number,
     offset: offset as number,
     stage: stage as Stage,
+    status: status as Status | undefined,
   }
   if (issues.length > 0) throw badQuery(issues)
   return query

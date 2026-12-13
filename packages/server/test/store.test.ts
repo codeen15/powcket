@@ -2,7 +2,7 @@ import { parseSchema, type ParsedSchema } from "@powcket/schema/validate"
 import { expect, test } from "vitest"
 import { createAuth } from "../src/auth/auth.ts"
 import { createAuthTables } from "../src/auth/tables.ts"
-import { createStore } from "../src/content/store.ts"
+import { createStore, type Store } from "../src/content/store.ts"
 import type { Db } from "../src/db/open.ts"
 import { createTables, describeEachDb, type OpenDb } from "./databases.ts"
 import { failure } from "./failure.ts"
@@ -57,6 +57,7 @@ describeEachDb("store", (open) => {
       updatedAt: post.createdAt,
       publishedAt: null,
       updatedBy: null,
+      publishedVersion: null,
       title: "Hi",
       slug: "hi",
       kind: null,
@@ -366,6 +367,64 @@ describeEachDb("store", (open) => {
     expect(single.updatedBy).toEqual({ kind: "user", name: "Aisyah" })
     expect((await store.getSingleton("siteSettings", { stage: "draft" }))!.updatedBy).toEqual(single.updatedBy)
     expect((await store.unpublish("posts", created.id, { by })).updatedBy).toEqual(single.updatedBy)
+  })
+
+  const draftOf = async (store: Store, id: string) =>
+    (await store.find("posts", { stage: "draft", where: { id } }))[0]!
+
+  test("reports the published version on drafts", async () => {
+    const { store } = await setUp(open)
+    const { id } = await store.create("posts", { title: "A" })
+    expect((await draftOf(store, id)).publishedVersion).toBeNull()
+    expect((await store.publish("posts", id)).publishedVersion).toBeUndefined()
+    expect((await draftOf(store, id)).publishedVersion).toBe(1)
+    const updated = await store.update("posts", id, { title: "B" })
+    expect(updated).toMatchObject({ version: 2, publishedVersion: 1 })
+    expect(await draftOf(store, id)).toMatchObject({ version: 2, publishedVersion: 1 })
+    expect((await store.unpublish("posts", id)).publishedVersion).toBeNull()
+    expect((await store.find("posts", { stage: "draft" }))[0]!.publishedVersion).toBeNull()
+    expect(await store.find("posts", {})).toEqual([])
+  })
+
+  test("reports the published version of a singleton draft", async () => {
+    const { store } = await setUp(open)
+    expect((await store.updateSingleton("siteSettings", { name: "X" })).publishedVersion).toBeNull()
+    await store.publish("siteSettings", "singleton")
+    expect((await store.getSingleton("siteSettings", { stage: "draft" }))!.publishedVersion).toBe(1)
+    expect(await store.getSingleton("siteSettings", {})).not.toHaveProperty("publishedVersion")
+  })
+
+  test.each([
+    ["unpublished", ["draft only", "unpublished again"]],
+    ["published", ["live"]],
+    ["changed", ["edited"]],
+  ])("filters drafts by status %s, and counts agree", async (status, titles) => {
+    const { store } = await setUp(open)
+    await store.create("posts", { title: "draft only" })
+    const live = await store.create("posts", { title: "live" })
+    await store.publish("posts", live.id)
+    const edited = await store.create("posts", { title: "edited" })
+    await store.publish("posts", edited.id)
+    await store.update("posts", edited.id, { title: "edited" })
+    const gone = await store.create("posts", { title: "unpublished again" })
+    await store.publish("posts", gone.id)
+    await store.unpublish("posts", gone.id)
+    const query = { stage: "draft", status }
+    expect((await store.find("posts", query)).map((entry) => entry.title).sort()).toEqual([...titles].sort())
+    expect(await store.count("posts", query)).toBe(titles.length)
+    expect(await store.count("posts", { ...query, limit: 1 })).toBe(titles.length)
+    expect(await store.count("posts", { stage: "draft" })).toBe(4)
+  })
+
+  test("combines status with where", async () => {
+    const { store } = await setUp(open)
+    const a = await store.create("posts", { title: "A" })
+    await store.create("posts", { title: "B" })
+    await store.publish("posts", a.id)
+    const query = { stage: "draft", status: "unpublished", where: { title: "A" } }
+    expect(await store.find("posts", query)).toEqual([])
+    expect(await store.count("posts", query)).toBe(0)
+    expect(await store.count("posts", { ...query, status: "published" })).toBe(1)
   })
 
   test("names a removed user or token as null", async () => {
