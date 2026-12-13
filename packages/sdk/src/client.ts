@@ -50,7 +50,7 @@ function entityMethods(send: Send, name: string) {
     if (typeof id !== "string" || id === "") throw new TypeError(`"${name}" needs the id of an entry, but got ${id}`)
     return `${collection}/${encodeURIComponent(id)}`
   }
-  // A trailing `{ version }` is what tells a singleton's `update(data, options)` from `update(id, data)`.
+  // Singleton options always have a `version`, which tells `update(data, options)` from `update(id, data)`.
   const isOptions = (value: unknown) => typeof value === "object" && value !== null && "version" in value
   const withVersion = (data: unknown, options: unknown) =>
     isOptions(options) && (options as Options).version !== undefined
@@ -69,7 +69,7 @@ function entityMethods(send: Send, name: string) {
     get: async (query?: Query) => read(singleton, query),
     create: async (data: unknown) => write("POST", collection, data),
     update: async (...args: unknown[]) => {
-      const isSingleton = typeof args[0] !== "string" && (args.length === 1 || isOptions(args[1]))
+      const isSingleton = typeof args[0] !== "string" && (args[1] === undefined || isOptions(args[1]))
       if (isSingleton) return write("PATCH", singleton, args[0], args[1])
       return write("PATCH", entry(args[0]), args[1], args[2])
     },

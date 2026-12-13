@@ -85,6 +85,9 @@ type Result<S extends SchemaDef, E extends EntityDef, Q> = ResultFor<S, E, Stage
 /** `version` is the version of the draft you based the change on. If someone saved since, the call fails with the code "stale". */
 export type WriteOptions = { version?: number }
 
+/** For a singleton the options are left out, or have a version. An empty object can't be told from an entry id. */
+export type SingletonWriteOptions = { version: number }
+
 export interface Collection<S extends SchemaDef, E extends EntityDef> {
   find<const Q extends FindQuery<S, E> = {}>(query?: Q): Promise<Result<S, E, Q>[]>
   /** Returns the first match, or null. */
@@ -103,8 +106,9 @@ export interface Collection<S extends SchemaDef, E extends EntityDef> {
 export interface Singleton<S extends SchemaDef, E extends EntityDef> {
   /** Returns null if nothing has been published, or written when reading the draft. */
   get<const Q extends GetQuery<S, E> = {}>(query?: Q): Promise<Result<S, E, Q> | null>
-  update(data: EntryInput<S, E>, options?: WriteOptions): Promise<Entry<S, E, "draft">>
-  publish(options?: WriteOptions): Promise<Entry<S, E, "published">>
+  update(data: EntryInput<S, E>, options?: SingletonWriteOptions): Promise<Entry<S, E, "draft">>
+  publish(): Promise<Entry<S, E, "published">>
+  publish(options: SingletonWriteOptions): Promise<Entry<S, E, "published">>
   unpublish(): Promise<Entry<S, E, "draft">>
 }
 

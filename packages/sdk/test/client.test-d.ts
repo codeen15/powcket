@@ -109,4 +109,20 @@ export async function types() {
   await cms.siteSettings.find()
   // @ts-expect-error collections need an id
   await cms.posts.publish()
+
+  await cms.siteSettings.publish()
+  await cms.siteSettings.publish({ version: 1 })
+  await cms.siteSettings.update({ name: "x" })
+  await cms.siteSettings.update({ name: "x" }, { version: 1 })
+  await cms.posts.publish("id", { version: 1 })
+  await cms.posts.publish("id", {})
+  await cms.posts.update("id", { title: "x" }, {})
+  // @ts-expect-error an empty object can't be told from an id, so a singleton needs a version or nothing
+  await cms.siteSettings.publish({})
+  // @ts-expect-error the same goes for undefined
+  await cms.siteSettings.publish(undefined)
+  // @ts-expect-error the options of a singleton need a version
+  await cms.siteSettings.update({ name: "x" }, {})
+  // @ts-expect-error the version is a number
+  await cms.siteSettings.publish({ version: "1" })
 }

@@ -85,6 +85,41 @@ test("sends the version to check on update and publish", async () => {
   expect(error).toMatchObject({ status: 409, code: "stale" })
 })
 
+test("accepts every form of the options the types allow", async () => {
+  const post = await cms.posts.create({ title: "A" })
+  await cms.siteSettings.update({ name: "X" })
+  requests.length = 0
+  await cms.siteSettings.update({ name: "Y" }, undefined)
+  await cms.siteSettings.publish()
+  await cms.posts.update(post.id, { title: "B" }, {})
+  await cms.posts.update(post.id, { title: "C" }, undefined)
+  await cms.posts.publish(post.id, {})
+  await cms.posts.publish(post.id, undefined)
+  expect(requests.map((request) => `${request.method} ${new URL(request.url).pathname}`)).toEqual([
+    "PATCH /api/singletons/siteSettings",
+    "POST /api/singletons/siteSettings/publish",
+    `PATCH /api/content/posts/${post.id}`,
+    `PATCH /api/content/posts/${post.id}`,
+    `POST /api/content/posts/${post.id}/publish`,
+    `POST /api/content/posts/${post.id}/publish`,
+  ])
+  const bodies = await Promise.all(requests.map((request) => request.text()))
+  expect(bodies).toEqual(['{"name":"Y"}', "", '{"title":"B"}', '{"title":"C"}', "", ""])
+  // Forwarding an optional version that isn't set also works.
+  const version: number | undefined = undefined
+  await cms.posts.update(post.id, { title: "D" }, { version })
+  await cms.posts.publish(post.id, { version })
+})
+
+test("an empty object or undefined is still taken for a missing id", async () => {
+  for (const call of [
+    (cms.posts as any).publish({}),
+    (cms.posts as any).publish(undefined),
+    (cms.posts as any).update({}, { title: "x" }),
+  ])
+    expect(await failure(call)).toBeInstanceOf(TypeError)
+})
+
 test("accepts Date values in data and filters", async () => {
   const day = new Date("2026-01-02T03:04:05Z")
   const post = await cms.posts.create({ title: "Hi", day })
