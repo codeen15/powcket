@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { render, screen, waitFor, within } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { useState } from "react"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -86,6 +86,17 @@ describe("a relation to one entry", () => {
     expect(queries).toEqual([{ stage: "draft", where: { id: { in: ["b2"] } }, limit: 1 }])
   })
 
+  it("shows the linked title as the button that opens the picker", async () => {
+    serve()
+    const user = userEvent.setup()
+    show<Ref>(one, { id: "b2" })
+    const button = await screen.findByRole("button", { name: "Author: Bo, change" })
+    expect(button).toHaveTextContent("Bo")
+    expect(screen.queryByRole("button", { name: "Choose entry" })).toBeNull()
+    await user.click(button)
+    expect(await screen.findByRole("dialog")).toBeInTheDocument()
+  })
+
   it("picks an author, reports their id and shows the title", async () => {
     serve()
     const user = userEvent.setup()
@@ -112,7 +123,7 @@ describe("a relation to one entry", () => {
     const user = userEvent.setup()
     show<Ref>(one, { id: "a1" })
     await screen.findByText("Ada")
-    await user.click(screen.getByRole("button", { name: "Change entry" }))
+    await user.click(screen.getByRole("button", { name: "Author: Ada, change" }))
     expect(await screen.findByRole("option", { name: "Ada" })).toHaveAttribute("aria-selected", "true")
     expect(screen.getByRole("option", { name: "Bo" })).toHaveAttribute("aria-selected", "false")
   })
@@ -215,6 +226,83 @@ describe("the picker", () => {
     await user.keyboard("{Escape}")
     expect(screen.queryByRole("dialog")).toBeNull()
     expect(opener).toHaveFocus()
+  })
+
+  it("also closes on the cancel event a real browser sends for Esc, and returns focus", async () => {
+    serve()
+    const user = userEvent.setup()
+    show<Ref>(one, null)
+    const opener = screen.getByRole("button", { name: "Choose entry" })
+    await user.click(opener)
+    const dialog = await screen.findByRole("dialog")
+    fireEvent(dialog, new Event("cancel", { cancelable: true }))
+    expect(screen.queryByRole("dialog")).toBeNull()
+    expect(opener).toHaveFocus()
+  })
+
+  it("stays open when the dialog itself is clicked, as on its padding", async () => {
+    serve()
+    const user = userEvent.setup()
+    show<Ref>(one, null)
+    await user.click(screen.getByRole("button", { name: "Choose entry" }))
+    await user.click(await screen.findByRole("dialog"))
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
+  })
+
+  it("picks nothing with Enter while the results are for an earlier search", async () => {
+    let release: () => void = () => {}
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init: RequestInit) => {
+        const body = JSON.parse(String(init.body)) as Body
+        const text = body.where?.name?.contains as string | undefined
+        // Only the filtered search waits, so the earlier list is on screen while it loads.
+        if (text) await gate
+        const rows = text ? authors.filter((row) => row.name.toLowerCase().includes(text)) : authors
+        return new Response(JSON.stringify({ data: rows }), { status: 200, headers: { "content-type": "application/json" } })
+      }),
+    )
+    const user = userEvent.setup()
+    const { seen } = show<Ref>(one, null)
+    await user.click(screen.getByRole("button", { name: "Choose entry" }))
+    await screen.findByRole("option", { name: "Ada" })
+    await user.type(screen.getByRole("combobox"), "bo")
+    // Typed, but the answer for "bo" has not arrived: the list still shows Ada and the rest, and is marked busy.
+    expect(screen.getByRole("listbox")).toHaveAttribute("aria-busy", "true")
+    await user.keyboard("{Enter}")
+    await user.click(screen.getByRole("option", { name: "Ada" }))
+    expect(seen).toEqual([])
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
+    release()
+    await waitFor(() => expect(screen.queryByRole("option", { name: "Ada" })).toBeNull())
+    expect(screen.getByRole("listbox")).not.toHaveAttribute("aria-busy")
+    await user.keyboard("{Enter}")
+    expect(seen).toEqual([{ id: "b2" }])
+  })
+
+  it("does not say there are no entries, or offer more, for an earlier search's results", async () => {
+    let release: () => void = () => {}
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init: RequestInit) => {
+        const body = JSON.parse(String(init.body)) as Body
+        const text = body.where?.name?.contains as string | undefined
+        if (text) await gate
+        const rows = text ? [] : Array.from({ length: 20 }, (_, n) => author(`x${n}`, `Person ${n}`))
+        return new Response(JSON.stringify({ data: rows }), { status: 200, headers: { "content-type": "application/json" } })
+      }),
+    )
+    const user = userEvent.setup()
+    show<Ref>(one, null)
+    await user.click(screen.getByRole("button", { name: "Choose entry" }))
+    await screen.findByRole("option", { name: "Person 0" })
+    expect(screen.getByRole("button", { name: "Load more" })).toBeInTheDocument()
+    await user.type(screen.getByRole("combobox"), "zz")
+    expect(screen.queryByRole("button", { name: "Load more" })).toBeNull()
+    release()
+    expect(await screen.findByText("No entries found.")).toBeInTheDocument()
   })
 
   it("searches drafts by title after a pause", async () => {

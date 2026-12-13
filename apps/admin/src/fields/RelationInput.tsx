@@ -61,7 +61,7 @@ export function RelationInput({ name, field, value, onChange, issues }: FieldPro
     ;(wanted && !wanted.disabled ? wanted : fallback)?.focus()
   })
 
-  function setRefs(next: Ref[], focus: Restore) {
+  function setRefs(next: Ref[], focus: Restore | null) {
     restore.current = focus
     onChange(many ? next : (next[0] ?? null))
   }
@@ -74,7 +74,8 @@ export function RelationInput({ name, field, value, onChange, issues }: FieldPro
   }
 
   function toggle(entry: Entry) {
-    setRefs(ids.includes(entry.id) ? refs.filter((ref) => ref.id !== entry.id) : [...refs, { id: entry.id }], { kind: "opener" })
+    // The picker is still open and has the focus, so nothing is moved.
+    setRefs(ids.includes(entry.id) ? refs.filter((ref) => ref.id !== entry.id) : [...refs, { id: entry.id }], null)
   }
 
   if (!entity) {
@@ -129,16 +130,26 @@ export function RelationInput({ name, field, value, onChange, issues }: FieldPro
             </ul>
           ) : null}
           {!many && refs[0] ? (
-            <div className={row}>
-              <span className="min-w-0 flex-1 truncate">{shown(refs[0])}</span>
+            <div className="flex items-center gap-2">
+              <Key
+                ref={opener}
+                size="sm"
+                className="min-w-0 flex-1 justify-start truncate"
+                aria-label={`${labelOf(name)}: ${nameOf(refs[0])}, change`}
+                onClick={() => setOpen(true)}
+              >
+                {shown(refs[0])}
+              </Key>
               <Key variant="ghost" size="sm" icon={<XIcon />} aria-label={`Remove ${nameOf(refs[0])}`} onClick={() => setRefs([], { kind: "opener" })} />
             </div>
           ) : null}
-          <div>
-            <Key ref={opener} size="sm" onClick={() => setOpen(true)}>
-              {many ? "Add entries" : refs[0] ? "Change entry" : "Choose entry"}
-            </Key>
-          </div>
+          {many || !refs[0] ? (
+            <div>
+              <Key ref={opener} size="sm" onClick={() => setOpen(true)}>
+                {many ? "Add entries" : "Choose entry"}
+              </Key>
+            </div>
+          ) : null}
           {open ? (
             <EntryPicker
               collection={to}

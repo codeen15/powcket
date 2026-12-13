@@ -1,7 +1,7 @@
 import { useEffect, useRef, type ComponentPropsWithRef } from "react"
 
 export type DialogProps = Omit<ComponentPropsWithRef<"dialog">, "open" | "onClose" | "onCancel" | "aria-labelledby"> & {
-  /** Asks to close: Esc was pressed, or the backdrop was clicked. The dialog stays until its owner stops rendering it. */
+  /** Asks to close: Esc was pressed. The dialog stays until its owner stops rendering it. */
   onClose(): void
   /** The id of the heading that names the dialog. */
   labelledBy: string
@@ -12,7 +12,7 @@ export type DialogProps = Omit<ComponentPropsWithRef<"dialog">, "open" | "onClos
  * It is open for as long as it is rendered. Focus starts on the element marked `data-autofocus`, and when the
  * dialog goes away it returns to what had it before, if that is still on the page.
  */
-export function Dialog({ onClose, labelledBy, className, children, onKeyDown, onClick, ...props }: DialogProps) {
+export function Dialog({ onClose, labelledBy, className, children, onKeyDown, ...props }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null)
 
   useEffect(() => {
@@ -49,11 +49,6 @@ export function Dialog({ onClose, labelledBy, className, children, onKeyDown, on
       onCancel={(event) => {
         event.preventDefault()
         onClose()
-      }}
-      onClick={(event) => {
-        onClick?.(event)
-        // A click on the backdrop lands on the dialog element itself.
-        if (event.target === event.currentTarget) onClose()
       }}
       {...props}
     >

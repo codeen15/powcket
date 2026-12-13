@@ -56,6 +56,9 @@ export function EntryPicker({ collection, multiple, selected = [], onPick, onClo
     getNextPageParam: (last, pages) => (last.length === PICKER_PAGE ? pages.length * PICKER_PAGE : undefined),
   })
   const entries = query.data?.pages.flat() ?? []
+  // Until the answer to the current search arrives, the list on screen belongs to an older one. It is shown so it does not flash
+  // empty, but nothing in it can be chosen, and nothing said about it (no results, more to load) is true of the new search.
+  const stale = text.trim() !== search || query.isPlaceholderData
   const current = Math.min(active, Math.max(entries.length - 1, 0))
   const optionId = (n: number) => `${uid}-option-${n}`
 
@@ -66,7 +69,7 @@ export function EntryPicker({ collection, multiple, selected = [], onPick, onClo
   if (!entity) return null
 
   function pick(entry: Entry | undefined) {
-    if (!entry) return
+    if (!entry || stale) return
     onPick(entry)
     if (!multiple) onClose()
   }
@@ -113,9 +116,10 @@ export function EntryPicker({ collection, multiple, selected = [], onPick, onClo
         ref={list}
         aria-label="Entries"
         aria-multiselectable={multiple || undefined}
+        aria-busy={stale || undefined}
         // With no search box, the list takes the keys itself.
         {...(title === null ? { tabIndex: 0, "data-autofocus": true, ...keyboard } : {})}
-        className="max-h-80"
+        className={stale ? "max-h-80 opacity-60" : "max-h-80"}
       >
         {entries.map((entry, n) => (
           <CommandItem
@@ -133,9 +137,9 @@ export function EntryPicker({ collection, multiple, selected = [], onPick, onClo
       </CommandList>
       {query.isPending ? <p role="status" className="text-base text-muted">Loading…</p> : null}
       {query.isError ? <p role="alert" className="text-base text-danger">Could not load entries.</p> : null}
-      {query.isSuccess && entries.length === 0 ? <CommandEmpty>No entries found.</CommandEmpty> : null}
+      {query.isSuccess && !stale && entries.length === 0 ? <CommandEmpty>No entries found.</CommandEmpty> : null}
       <div className="flex items-center justify-between gap-2">
-        {query.hasNextPage ? (
+        {query.hasNextPage && !stale ? (
           <Key size="sm" disabled={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>
             {query.isFetchingNextPage ? "Loading…" : "Load more"}
           </Key>
