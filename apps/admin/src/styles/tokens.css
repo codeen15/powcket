@@ -72,6 +72,8 @@
   --warn-text: #7a4b00;
   --danger: #c4312b;
   --focus: #2f47e8;
+  /* The brand mark (docs/brand): cobalt on light, white on dark. */
+  --mark: #2f47e8;
 }
 
 [data-theme="dark"] {
@@ -99,4 +101,5 @@
   --warn-text: #f5c56b;
   --danger: #ff6b63;
   --focus: #8e9cff;
+  --mark: #ffffff;
 }

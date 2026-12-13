@@ -1,7 +1,6 @@
 import { Link } from "@tanstack/react-router"
 import { GearSixIcon } from "@phosphor-icons/react/dist/csr/GearSix"
 import { ImagesIcon } from "@phosphor-icons/react/dist/csr/Images"
-import { LightningIcon } from "@phosphor-icons/react/dist/csr/Lightning"
 import { ShapesIcon } from "@phosphor-icons/react/dist/csr/Shapes"
 import type { EntityDef } from "@powcket/schema"
 import type { ReactNode } from "react"
@@ -10,6 +9,7 @@ import { labelOf } from "../schema/label.ts"
 import { useSchema } from "../schema/useSchema.ts"
 import { AccountMenu } from "./AccountMenu.tsx"
 import { EntityIcon } from "./EntityIcon.tsx"
+import { Mark } from "./Mark.tsx"
 
 const item =
   "flex h-nav items-center gap-2 rounded-sm px-2 hover:bg-surface-2 " +
@@ -45,10 +45,8 @@ export function Shell({ user, children }: { user: User; children: ReactNode }) {
   return (
     <div className="grid min-h-screen grid-cols-[var(--side)_1fr] bg-body text-text">
       <aside className="flex flex-col p-pad px-3">
-        <div className="flex items-center gap-2 px-2 pb-3 text-lg font-bold">
-          <span aria-hidden="true" className="grid size-5.5 place-items-center rounded-sm bg-accent text-on-accent">
-            <LightningIcon weight="fill" className="size-3.5" />
-          </span>
+        <div className="flex items-center gap-2 px-2 pb-3 text-lg font-semibold">
+          <Mark className="size-5.5" />
           powcket
         </div>
         <nav aria-label="Main" className="flex flex-1 flex-col gap-0.5">

@@ -8,7 +8,7 @@ const css = readFileSync(join(import.meta.dirname, "../src/styles/tokens.css"), 
 const COLOURS = [
   "body", "surface", "surface-2", "surface-3", "text", "muted", "line", "line-soft", "line-strong", "edge",
   "accent", "accent-edge", "accent-text", "accent-soft", "on-accent", "ok", "ok-soft", "warn", "warn-soft",
-  "warn-text", "danger", "focus",
+  "warn-text", "danger", "focus", "mark",
 ] as const
 
 function themeBlock(theme: string): Record<string, string> {
@@ -51,9 +51,10 @@ const PAIRS = [
   ["warn-text", "warn-soft"], ["danger", "surface"], ["danger", "surface-2"],
   ["focus", "surface"], ["focus", "body"], ["ok", "surface"], ["warn", "surface"],
   ["line-strong", "surface"], ["line-strong", "surface-2"], ["line-strong", "body"],
+  ["mark", "body"], ["mark", "surface"],
 ] as const
 // line-strong is the boundary of controls (inputs, selects, checkboxes), so it needs 3:1 (WCAG 1.4.11).
-const NON_TEXT = new Set(["focus", "ok", "warn", "line-strong"])
+const NON_TEXT = new Set(["focus", "ok", "warn", "line-strong", "mark"])
 
 describe("tokens.css", () => {
   it.each(["light", "dark"] as const)("defines every colour as hex in %s", (theme) => {

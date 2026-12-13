@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/icon-white.svg">
+  <img src="docs/brand/icon-cobalt.svg" alt="" width="56" height="56">
+</picture>
+
 # powcket
 
 A small, self-hosted headless CMS with a fully typed SDK. Early development, not ready for use.

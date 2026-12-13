@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 144" role="img" aria-labelledby="title">
+<title id="title">powcket — content management system</title>
+<rect width="520" height="144" rx="16" fill="#15181E"/>
+<g transform="translate(18 11) scale(.98)"><path fill="#FFFFFF" fill-rule="evenodd" clip-rule="evenodd" d="M24 16C24 7.163 31.163 0 40 0H75C99.853 0 120 20.147 120 45C120 69.853 99.853 90 75 90H54C49.582 90 46 93.582 46 98V102H24V16ZM76 29C67.163 29 60 36.163 60 45C60 53.837 67.163 61 76 61C84.837 61 92 53.837 92 45C92 36.163 84.837 29 76 29Z"/><rect x="24" y="108" width="40" height="14" rx="7" fill="#FFFFFF"/></g>
+<text x="166" y="99" fill="#FFFFFF" font-family="Archivo, 'Arial', sans-serif" font-size="76" font-weight="600" letter-spacing="-3.2">powcket</text>
+</svg>
