@@ -1,3 +1,6 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import type { SchemaDef } from "@powcket/schema"
 import { expect, test } from "vitest"
 import { createApp } from "../src/api/app.ts"
@@ -249,6 +252,7 @@ describeEachDb("schema API", (open: OpenDb) => {
       path: "/project/powcket.schema.ts",
       exclusive: (work) => work(),
       appliedText: () => "",
+      pendingText: () => null,
       wrote: () => {},
     }
     const schemaControl = createSchemaControl({ db, auth: opened.auth, current: () => start, switchTo: () => {}, file })
@@ -263,5 +267,45 @@ describeEachDb("schema API", (open: OpenDb) => {
     }
     const state = (await send(app, "GET", "schema/state", { cookie: opened.cookies.owner })).body.data
     expect(state).toMatchObject({ mode: "dev", file: file.path, lock: null })
+  })
+
+  test("a save in dev says whether the file changed unseen or holds edits that weren't applied", async () => {
+    const { db, opened, revision } = await setUp()
+    const folder = await mkdtemp(join(tmpdir(), "powcket-"))
+    try {
+      const path = join(folder, "powcket.schema.ts")
+      await writeFile(path, "edited")
+      let pending: string | null = null
+      const file: SchemaFileLink = {
+        path,
+        exclusive: (work) => work(),
+        appliedText: () => "applied",
+        pendingText: () => pending,
+        wrote: () => {},
+      }
+      const schemaControl = createSchemaControl({ db, auth: opened.auth, current: () => start, switchTo: () => {}, file })
+      const app = createApp({ ...opened.options, schemaControl })
+      const save = async () =>
+        (
+          await send(app, "PUT", "schema", {
+            cookie: opened.cookies.owner,
+            body: { schema: withSummary, base: await revision(), allowDestructive: false, losses: [] },
+          })
+        ).body.error
+      const before = await dump(db)
+      expect(await save()).toMatchObject({
+        code: "file_changed",
+        message: "The schema file changed on disk. Reload to see the latest version.",
+      })
+      pending = "edited"
+      expect(await save()).toMatchObject({
+        code: "file_changed",
+        message:
+          "powcket.schema.ts has changes that haven't been applied yet. Answer the question in the terminal or fix the file, then try again.",
+      })
+      expect(await dump(db)).toEqual(before)
+    } finally {
+      await rm(folder, { recursive: true })
+    }
   })
 })

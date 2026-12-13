@@ -38,6 +38,7 @@ export async function dev({ schemaPath, databaseUrl, port, host, publicUrl, trus
       return done
     },
     appliedText: () => appliedText,
+    pendingText: () => (text === appliedText ? null : text),
     wrote(written) {
       text = written
       appliedText = written

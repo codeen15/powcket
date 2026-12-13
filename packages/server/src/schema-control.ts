@@ -1,3 +1,4 @@
+import { basename } from "node:path"
 import type { SchemaDef } from "@powcket/schema"
 import { describeChange, fillMissingIds, SchemaError } from "@powcket/schema/validate"
 import type { Kysely } from "kysely"
@@ -38,6 +39,8 @@ export type SchemaFileLink = {
   exclusive<T>(work: () => Promise<T>): Promise<T>
   /** The file text the running schema came from. */
   appliedText(): string
+  /** File text the watcher has read but not applied (waiting for an answer, declined or not valid), or null. */
+  pendingText(): string | null
   /** Tells the watcher the server wrote and applied this text, so it does nothing more. */
   wrote(text: string): void
 }
@@ -142,8 +145,14 @@ export function createSchemaControl(options: {
 /** Refuses unless the file on disk is the one the running schema came from. */
 async function refuseIfFileChanged(file: SchemaFileLink): Promise<void> {
   const text = await readSchemaText(file.path).catch(() => undefined)
-  if (text !== file.appliedText())
-    throw new ApiError("file_changed", "The schema file changed on disk. Reload to see the latest version.")
+  if (text === file.appliedText()) return
+  // Reloading the admin doesn't help with edits the watcher has already seen and couldn't apply.
+  if (text === file.pendingText())
+    throw new ApiError(
+      "file_changed",
+      `${basename(file.path)} has changes that haven't been applied yet. Answer the question in the terminal or fix the file, then try again.`,
+    )
+  throw new ApiError("file_changed", "The schema file changed on disk. Reload to see the latest version.")
 }
 
 /** Writes an applied schema into the file, and returns the new text. */

@@ -261,8 +261,6 @@ async function builder(dev: ReturnType<typeof startDev>, url: string) {
   }
 }
 
-const FILE_CHANGED = "The schema file changed on disk. Reload to see the latest version."
-
 test("a builder save writes the schema file and is applied once", async () => {
   await writeFile(schemaPath, source(posts({ title })))
   const dev = startDev()
@@ -284,23 +282,23 @@ test("a builder save writes the schema file and is applied once", async () => {
   expect(dev.output().slice(before)).toBe("")
 })
 
-test("a builder save refuses when the file changed on disk", async () => {
+const UNAPPLIED = "powcket.schema.ts has changes that haven't been applied yet. Answer the question in the terminal or fix the file, then try again."
+
+test("a builder save refuses while the file has a hand edit that isn't valid", async () => {
   await writeFile(schemaPath, source(posts({ title })))
   const dev = startDev()
   const admin = await builder(dev, await dev.ready())
-  const { revision } = await admin.state()
-  const edited = source(posts({ title, age }))
-  await writeFile(schemaPath, edited)
-  // Before the watcher applies the edit.
-  expect(await admin.save(posts({ headline: title }), revision)).toMatchObject({
+  const broken = source(posts({ title })).replace('"text"', '"words"')
+  await writeFile(schemaPath, broken)
+  await dev.waitFor(/previous schema/)
+  expect(await admin.save(posts({ title, age }))).toMatchObject({
     status: 409,
-    body: { error: { code: "file_changed", message: FILE_CHANGED } },
+    body: { error: { code: "file_changed", message: UNAPPLIED } },
   })
-  expect(await readFile(schemaPath, "utf8")).toBe(edited)
-  await dev.waitFor(/Add field "age"/)
+  expect(await readFile(schemaPath, "utf8")).toBe(broken)
 })
 
-test("a builder save refuses while a hand edit waits for confirmation", async () => {
+test("a builder save refuses while a hand edit waits for confirmation, and after it was declined", async () => {
   await writeFile(schemaPath, source(posts({ title })))
   const dev = startDev({ interactive: true })
   const url = await dev.ready()
@@ -308,10 +306,13 @@ test("a builder save refuses while a hand edit waits for confirmation", async ()
   await call(url, "POST", "posts", { title: "Hi" })
   await writeFile(schemaPath, source(posts({})))
   await dev.waitFor(/Delete this content\?/)
-  expect(await admin.save(posts({ title, age }))).toMatchObject({ status: 409, body: { error: { code: "file_changed" } } })
+  const refused = { status: 409, body: { error: { code: "file_changed", message: UNAPPLIED } } }
+  expect(await admin.save(posts({ title, age }))).toMatchObject(refused)
   dev.answer(false)
   await dev.waitFor(/Nothing was deleted/)
+  expect(await admin.save(posts({ title, age }))).toMatchObject(refused)
   expect(await drafts(url)).toMatchObject([{ title: "Hi" }])
+  expect(await readFile(schemaPath, "utf8")).toBe(source(posts({})))
 })
 
 test("text outside defineSchema survives a builder save", async () => {
