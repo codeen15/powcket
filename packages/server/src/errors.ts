@@ -6,6 +6,7 @@ const STATUS = {
   forbidden: 403,
   not_found: 404,
   conflict: 409,
+  stale: 409,
   too_large: 413,
   unsupported_media: 415,
   invalid: 422,
@@ -19,12 +20,15 @@ export class ApiError extends Error {
   readonly code: ErrorCode
   readonly status: (typeof STATUS)[ErrorCode]
   readonly issues: Issue[]
+  /** More to say in the answer, next to the code and the message. */
+  readonly extra: Record<string, unknown>
 
-  constructor(code: ErrorCode, message: string, issues: Issue[] = []) {
+  constructor(code: ErrorCode, message: string, issues: Issue[] = [], extra: Record<string, unknown> = {}) {
     super(message)
     this.name = "ApiError"
     this.code = code
     this.status = STATUS[code]
     this.issues = issues
+    this.extra = extra
   }
 }

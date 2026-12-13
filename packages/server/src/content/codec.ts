@@ -1,3 +1,4 @@
+import type { UpdatedBy } from "@powcket/schema"
 import type { ParsedBlock, ParsedEntity, ParsedField, ParsedSchema, StoredBlock } from "@powcket/schema/validate"
 import type { Db } from "../db/open.ts"
 import { isManyRelation } from "../db/tables.ts"
@@ -42,12 +43,16 @@ export function toData(
   return data
 }
 
-/** Turns a row, plus the ids from its many-relations, into the entry the API returns. */
+/**
+ * Turns a row, plus the ids from its many-relations, into the entry the API returns. Drafts also say who saved
+ * them last, using `names` for the users and tokens, so published entries never do.
+ */
 export function fromRow(
   schema: ParsedSchema,
   entity: ParsedEntity,
   row: Record<string, unknown>,
   many: Map<string, string[]>,
+  names: Map<string, UpdatedBy> = new Map(),
 ): EntryJson {
   const data = toData(entity, row, many)
   const entry: EntryJson = {
@@ -57,6 +62,7 @@ export function fromRow(
     updatedAt: row.updatedAt,
     publishedAt: row.publishedAt ?? null,
   }
+  if (row.stage === "draft") entry.updatedBy = names.get(row.updatedBy as string) ?? null
   for (const field of entity.fields.values()) {
     const value = data[field.name]
     entry[field.name] = field.type === "blocks" ? blocksJson(schema, value as StoredBlock[]) : fieldJson(field, value)

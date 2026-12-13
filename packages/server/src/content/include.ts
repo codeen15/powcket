@@ -2,6 +2,7 @@ import type { Stage } from "@powcket/schema"
 import type { ParsedEntity, ParsedSchema } from "@powcket/schema/validate"
 import type { Db } from "../db/open.ts"
 import { ApiError } from "../errors.ts"
+import { namesOf } from "./actors.ts"
 import { fromRow, type EntryJson } from "./codec.ts"
 import { inBatches, loadLinks } from "./links.ts"
 import type { Include } from "./query.ts"
@@ -84,7 +85,8 @@ async function loadEntries(
     const query = db.kysely.selectFrom(entity.name).selectAll().where("stage", "=", stage).where("id", "in", batch)
     const rows = await query.execute()
     const links = await loadLinks(db.kysely, entity, stage, rows.map((row) => row.id))
-    for (const row of rows) entries.set(row.id, fromRow(schema, entity, row, links.get(row.id)!))
+    const names = stage === "draft" ? await namesOf(db.kysely, rows.map((row) => row.updatedBy)) : undefined
+    for (const row of rows) entries.set(row.id, fromRow(schema, entity, row, links.get(row.id)!, names))
   }
   return entries
 }

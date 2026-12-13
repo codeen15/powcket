@@ -37,8 +37,10 @@ const routes: [method: string, path: string, needs: Permission | "open", sample:
   ["POST", "/api/content/:name/query/count", "read", "content/posts/query/count", {}],
   ["POST", "/api/content/:name", "write", "content/posts", {}],
   ["PATCH", "/api/content/:name/:id", "write", "content/posts/none", {}],
+  ["PATCH", "/api/content/:name/:id", "write", "content/posts/none", { title: "x", version: 1 }],
   ["DELETE", "/api/content/:name/:id", "write", "content/posts/none"],
   ["POST", "/api/content/:name/:id/publish", "write", "content/posts/none/publish"],
+  ["POST", "/api/content/:name/:id/publish", "write", "content/posts/none/publish", { version: 1 }],
   ["POST", "/api/content/:name/:id/unpublish", "write", "content/posts/none/unpublish"],
   ["GET", "/api/singletons/:name", "read", "singletons/siteSettings"],
   ["PATCH", "/api/singletons/:name", "write", "singletons/siteSettings", {}],
@@ -68,7 +70,8 @@ function callers({ tokens, cookies }: TestApp): Record<string, Call> {
 test("every route is in the permission table", () => {
   const registered = shared.app.routes.filter((route) => route.method !== "ALL")
   const names = new Set(registered.map((route) => `${route.method} ${route.path}`))
-  expect([...names].sort()).toEqual(routes.map(([method, path]) => `${method} ${path}`).sort())
+  // A route may be in the table more than once, with different bodies.
+  expect([...names].sort()).toEqual([...new Set(routes.map(([method, path]) => `${method} ${path}`))].sort())
 })
 
 test.each(routes.filter((route) => route[2] !== "open"))(

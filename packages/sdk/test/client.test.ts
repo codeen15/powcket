@@ -62,6 +62,29 @@ test("runs a singleton's whole life", async () => {
   expect((await cms.siteSettings.unpublish()).publishedAt).toBeNull()
 })
 
+test("sends the version to check on update and publish", async () => {
+  const post = await cms.posts.create({ title: "A" })
+  requests.length = 0
+  await cms.posts.update(post.id, { title: "B" }, { version: 1 })
+  await cms.posts.publish(post.id, { version: 2 })
+  await cms.siteSettings.update({ name: "X" }, { version: 0 })
+  await cms.siteSettings.publish({ version: 1 })
+  await cms.posts.update(post.id, { title: "C" })
+  await cms.posts.publish(post.id)
+  const bodies = await Promise.all(requests.map((request) => request.text()))
+  expect(bodies).toEqual([
+    '{"title":"B","version":1}',
+    '{"version":2}',
+    '{"name":"X","version":0}',
+    '{"version":1}',
+    '{"title":"C"}',
+    "",
+  ])
+  const error = await failure(cms.posts.update(post.id, { title: "D" }, { version: 1 }))
+  expect(error).toBeInstanceOf(PowcketError)
+  expect(error).toMatchObject({ status: 409, code: "stale" })
+})
+
 test("accepts Date values in data and filters", async () => {
   const day = new Date("2026-01-02T03:04:05Z")
   const post = await cms.posts.create({ title: "Hi", day })

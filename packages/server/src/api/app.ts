@@ -25,8 +25,8 @@ export function createApp(options: AppOptions): Hono {
 
   app.onError((error, c) => {
     if (error instanceof ApiError) {
-      const { code, message, issues, status } = error
-      return c.json({ error: { code, message, issues } }, status)
+      const { code, message, issues, extra, status } = error
+      return c.json({ error: { ...extra, code, message, issues } }, status)
     }
     console.error(error)
     return c.json({ error: { code: "internal", message: "Something went wrong on the server", issues: [] } }, 500)

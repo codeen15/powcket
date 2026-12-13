@@ -11,6 +11,7 @@ import { sql, type Kysely } from "kysely"
 import type { Db } from "../db/open.ts"
 import { isManyRelation, joinTable, uniqueIndex } from "../db/tables.ts"
 import { ApiError } from "../errors.ts"
+import { actorValue, namesOf, type Actor } from "./actors.ts"
 import { fromRow, toColumns, toData, type EntryJson } from "./codec.ts"
 import { applyIncludes } from "./include.ts"
 import { findMissingTargets, knownTargets, loadLinks, saveLinks } from "./links.ts"
@@ -22,6 +23,10 @@ export const SINGLETON_ID = "singleton"
 
 const SLUG_ATTEMPTS = 10
 
+export type { Actor }
+/** `by` is who makes the change. `version` is the draft version the change is based on, and is refused if it isn't the latest. */
+export type WriteOptions = { by?: Actor | null; version?: number }
+
 export interface Store {
   /** Returns the matching entries of a collection. `query` is checked against the schema. */
   find(entity: string, query: unknown): Promise<EntryJson[]>
@@ -30,17 +35,17 @@ export interface Store {
   /** Returns a singleton's entry, or null if it has none at the requested stage. */
   getSingleton(name: string, query: unknown): Promise<EntryJson | null>
   /** Creates a draft and returns it. */
-  create(entity: string, input: unknown): Promise<EntryJson>
-  /** Changes the given fields of the draft and returns it. */
-  update(entity: string, id: string, input: unknown): Promise<EntryJson>
+  create(entity: string, input: unknown, options?: WriteOptions): Promise<EntryJson>
+  /** Changes the given fields of the draft and returns it. Fails with `stale` if `options.version` isn't the latest. */
+  update(entity: string, id: string, input: unknown, options?: WriteOptions): Promise<EntryJson>
   /** Deletes the draft and the published version. */
   delete(entity: string, id: string): Promise<void>
   /** Copies the draft over the published version and returns the published entry. */
-  publish(entity: string, id: string): Promise<EntryJson>
+  publish(entity: string, id: string, options?: WriteOptions): Promise<EntryJson>
   /** Removes the published version and returns the draft. */
-  unpublish(entity: string, id: string): Promise<EntryJson>
-  /** Changes a singleton's draft, creating it the first time. */
-  updateSingleton(name: string, input: unknown): Promise<EntryJson>
+  unpublish(entity: string, id: string, options?: WriteOptions): Promise<EntryJson>
+  /** Changes a singleton's draft, creating it the first time. A draft that doesn't exist yet has version 0. */
+  updateSingleton(name: string, input: unknown, options?: WriteOptions): Promise<EntryJson>
 }
 
 export function createStore(db: Db, schema: ParsedSchema): Store {
@@ -76,7 +81,8 @@ export function createStore(db: Db, schema: ParsedSchema): Store {
       select = select.orderBy(sql.ref(`entry.${column}`), (by) => by[direction]().nullsLast())
     const rows = await select.limit(query.limit).offset(query.offset).execute()
     const links = await loadLinks(kysely, entity, query.stage, rows.map((row) => row.id))
-    const entries = rows.map((row) => fromRow(schema, entity, row, links.get(row.id)!))
+    const names = query.stage === "draft" ? await namesOf(kysely, rows.map((row) => row.updatedBy)) : undefined
+    const entries = rows.map((row) => fromRow(schema, entity, row, links.get(row.id)!, names))
     await applyIncludes({ db, schema, stage: query.stage }, entries, query.include)
     return entries
   }
@@ -104,11 +110,27 @@ export function createStore(db: Db, schema: ParsedSchema): Store {
 
   async function read(trx: Kysely<any>, entity: ParsedEntity, id: string, stage: Stage): Promise<EntryJson> {
     const { row, links } = await load(trx, entity, id, stage)
-    return fromRow(schema, entity, row, links)
+    const names = stage === "draft" ? await namesOf(trx, [row.updatedBy]) : undefined
+    return fromRow(schema, entity, row, links, names)
   }
 
-  async function updateDraft(trx: Kysely<any>, entity: ParsedEntity, id: string, input: unknown): Promise<EntryJson> {
+  /** Refuses a change that is based on another version than the one in the database. */
+  async function checkVersion(trx: Kysely<any>, row: Record<string, any>, version: number | undefined) {
+    if (version === undefined || version === Number(row.version)) return
+    const updatedBy = (await namesOf(trx, [row.updatedBy])).get(row.updatedBy) ?? null
+    const message = `Someone else saved this entry since version ${version}`
+    throw new ApiError("stale", message, [], { version: Number(row.version), updatedBy })
+  }
+
+  async function updateDraft(
+    trx: Kysely<any>,
+    entity: ParsedEntity,
+    id: string,
+    input: unknown,
+    options: WriteOptions,
+  ): Promise<EntryJson> {
     const { row, links } = await load(trx, entity, id, "draft", true)
+    await checkVersion(trx, row, options.version)
     const known = knownTargets(schema, entity, toData(entity, row, links))
     const data = await checkedData(trx, entity, input, known)
     await trx
@@ -117,6 +139,7 @@ export function createStore(db: Db, schema: ParsedSchema): Store {
         ...toColumns(entity, data, db.kind),
         version: eb("version", "+", 1),
         updatedAt: new Date().toISOString(),
+        updatedBy: actorValue(options.by),
       }))
       .where("id", "=", id)
       .where("stage", "=", "draft")
@@ -153,8 +176,19 @@ export function createStore(db: Db, schema: ParsedSchema): Store {
         .execute()
   }
 
-  const setPublishedAt = (trx: Kysely<any>, entity: ParsedEntity, id: string, publishedAt: string | null) =>
-    trx.updateTable(entity.name).set({ publishedAt }).where("id", "=", id).where("stage", "=", "draft").execute()
+  const setPublishedAt = (
+    trx: Kysely<any>,
+    entity: ParsedEntity,
+    id: string,
+    publishedAt: string | null,
+    updatedBy: string | null,
+  ) =>
+    trx
+      .updateTable(entity.name)
+      .set({ publishedAt, updatedBy })
+      .where("id", "=", id)
+      .where("stage", "=", "draft")
+      .execute()
 
   return {
     async find(name, raw) {
@@ -180,7 +214,7 @@ export function createStore(db: Db, schema: ParsedSchema): Store {
       return entry ?? null
     },
 
-    async create(name, input) {
+    async create(name, input, options = {}) {
       const entity = entityNamed(name, "collection")
       for (let attempt = 1; ; attempt++) {
         let filled: string[] = []
@@ -193,7 +227,7 @@ export function createStore(db: Db, schema: ParsedSchema): Store {
             const columns = toColumns(entity, data, db.kind)
             await trx
               .insertInto(entity.name)
-              .values({ ...columns, id, stage: "draft", version: 1, createdAt: now, updatedAt: now })
+              .values({ ...columns, id, stage: "draft", version: 1, createdAt: now, updatedAt: now, updatedBy: actorValue(options.by) })
               .execute()
             await saveLinks(trx, entity, "draft", id, linksIn(entity, data))
             return read(trx, entity, id, "draft")
@@ -207,9 +241,9 @@ export function createStore(db: Db, schema: ParsedSchema): Store {
       }
     },
 
-    async update(name, id, input) {
+    async update(name, id, input, options = {}) {
       const entity = entityNamed(name, "collection")
-      return write(entity, (trx) => updateDraft(trx, entity, id, input))
+      return write(entity, (trx) => updateDraft(trx, entity, id, input, options))
     },
 
     async delete(name, id) {
@@ -222,31 +256,33 @@ export function createStore(db: Db, schema: ParsedSchema): Store {
       })
     },
 
-    async publish(name, id) {
+    async publish(name, id, options = {}) {
       const entity = entityNamed(name)
       return write(entity, async (trx) => {
         const { row, links } = await load(trx, entity, id, "draft", true)
+        await checkVersion(trx, row, options.version)
         failIfAny(missingRequired(schema, entity, toData(entity, row, links)))
         const publishedAt = row.publishedAt ?? new Date().toISOString()
         await removePublished(trx, entity, id)
-        await trx.insertInto(entity.name).values({ ...row, stage: "published", publishedAt }).execute()
+        const updatedBy = actorValue(options.by)
+        await trx.insertInto(entity.name).values({ ...row, stage: "published", publishedAt, updatedBy }).execute()
         await saveLinks(trx, entity, "published", id, links)
-        await setPublishedAt(trx, entity, id, publishedAt)
+        await setPublishedAt(trx, entity, id, publishedAt, updatedBy)
         return read(trx, entity, id, "published")
       })
     },
 
-    async unpublish(name, id) {
+    async unpublish(name, id, options = {}) {
       const entity = entityNamed(name)
       return write(entity, async (trx) => {
         await load(trx, entity, id, "draft", true)
         await removePublished(trx, entity, id)
-        await setPublishedAt(trx, entity, id, null)
+        await setPublishedAt(trx, entity, id, null, actorValue(options.by))
         return read(trx, entity, id, "draft")
       })
     },
 
-    async updateSingleton(name, input) {
+    async updateSingleton(name, input, options = {}) {
       const entity = entityNamed(name, "singleton")
       return write(entity, async (trx) => {
         const now = new Date().toISOString()
@@ -255,7 +291,7 @@ export function createStore(db: Db, schema: ParsedSchema): Store {
           .values({ id: SINGLETON_ID, stage: "draft", version: 0, createdAt: now, updatedAt: now })
           .onConflict((conflict) => conflict.columns(["id", "stage"]).doNothing())
           .execute()
-        return updateDraft(trx, entity, SINGLETON_ID, input)
+        return updateDraft(trx, entity, SINGLETON_ID, input, options)
       })
     },
   }

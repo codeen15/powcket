@@ -57,6 +57,59 @@ test("runs a whole entry's life over HTTP", async () => {
   expect((await call("GET", `content/posts/count?${q({ stage: "draft" })}`)).body).toEqual({ data: 0 })
 })
 
+test("refuses a save or publish based on an old version, and says who saved last", async () => {
+  const { call } = await setUp()
+  const { id } = (await call("POST", "content/posts", { title: "A" })).body.data
+  expect((await call("PATCH", `content/posts/${id}`, { title: "B", version: 1 })).body.data).toMatchObject({
+    title: "B",
+    version: 2,
+    updatedBy: { kind: "token", name: "write" },
+  })
+  const stale = await call("PATCH", `content/posts/${id}`, { title: "C", version: 1 })
+  expect(stale.status).toBe(409)
+  expect(stale.body.error).toMatchObject({
+    code: "stale",
+    version: 2,
+    updatedBy: { kind: "token", name: "write" },
+    issues: [],
+  })
+  const publish = await call("POST", `content/posts/${id}/publish`, { version: 1 })
+  expect([publish.status, publish.body.error.code, publish.body.error.version]).toEqual([409, "stale", 2])
+  expect((await call("GET", `content/posts?${q({ stage: "draft" })}`)).body.data[0].title).toBe("B")
+  expect((await call("POST", `content/posts/${id}/publish`, { version: 2 })).status).toBe(200)
+})
+
+test("publishes with an empty body, with {} and with no body", async () => {
+  const { call } = await setUp()
+  const { id } = (await call("POST", "content/posts", { title: "A" })).body.data
+  expect((await call("POST", `content/posts/${id}/publish`, {})).status).toBe(200)
+  expect((await call("POST", `content/posts/${id}/publish`)).status).toBe(200)
+  expect((await call("POST", `content/posts/${id}/publish`, "")).status).toBe(200)
+})
+
+test("refuses a version that isn't a whole number", async () => {
+  const { call } = await setUp()
+  const { id } = (await call("POST", "content/posts", { title: "A" })).body.data
+  for (const version of ["2", 1.5, null, -1, true]) {
+    for (const [method, path, body] of [
+      ["PATCH", `content/posts/${id}`, { title: "B", version }],
+      ["PATCH", "singletons/siteSettings", { name: "B", version }],
+      ["POST", `content/posts/${id}/publish`, { version }],
+    ] as const) {
+      const answer = await call(method, path, body)
+      expect([path, answer.status, answer.body.error.code, answer.body.error.issues[0].path]).toEqual([
+        path,
+        422,
+        "invalid",
+        "version",
+      ])
+    }
+  }
+  expect((await call("POST", "content/posts", { title: "A", version: 1 })).status).toBe(422)
+  for (const body of ["null", "[1]", '{"title":"x"}'])
+    expect((await call("POST", `content/posts/${id}/publish`, body)).status).toBe(422)
+})
+
 test("singleton routes work, and keep collections and singletons apart", async () => {
   const { call, store } = await setUp()
   expect(await call("GET", "singletons/siteSettings")).toEqual({ status: 200, body: { data: null } })

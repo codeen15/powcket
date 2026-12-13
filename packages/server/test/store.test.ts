@@ -1,5 +1,7 @@
 import { parseSchema, type ParsedSchema } from "@powcket/schema/validate"
 import { expect, test } from "vitest"
+import { createAuth } from "../src/auth/auth.ts"
+import { createAuthTables } from "../src/auth/tables.ts"
 import { createStore } from "../src/content/store.ts"
 import type { Db } from "../src/db/open.ts"
 import { createTables, describeEachDb, type OpenDb } from "./databases.ts"
@@ -10,6 +12,15 @@ async function setUp(open: OpenDb, schema: ParsedSchema = blog) {
   const db = await open()
   await createTables(db, schema)
   return { db, store: createStore(db, schema) }
+}
+
+async function setUpWithAccounts(open: OpenDb) {
+  const set = await setUp(open)
+  await createAuthTables(set.db)
+  const auth = createAuth(set.db)
+  const code = (await auth.createSetupCode())!
+  const { user } = await auth.join({ code, email: "a@example.com", name: "Aisyah", password: "long password" })
+  return { ...set, auth, user }
 }
 
 const rawRow = (db: Db, table: string, id: string, stage: string): Promise<any> =>
@@ -45,6 +56,7 @@ describeEachDb("store", (open) => {
       createdAt: expect.stringMatching(/Z$/),
       updatedAt: post.createdAt,
       publishedAt: null,
+      updatedBy: null,
       title: "Hi",
       slug: "hi",
       kind: null,
@@ -298,5 +310,88 @@ describeEachDb("store", (open) => {
     const { db, store } = await setUp(open)
     await failure(store.updateSingleton("siteSettings", { home: "nope" }))
     expect(await db.kysely.selectFrom("siteSettings").selectAll().execute()).toEqual([])
+  })
+
+  test("refuses a save based on an old version and writes nothing", async () => {
+    const { store } = await setUp(open)
+    const { id } = await store.create("posts", { title: "A" })
+    await store.update("posts", id, { title: "B" }, { version: 1 })
+    const error = await store.update("posts", id, { title: "C" }, { version: 1 }).catch((e) => e)
+    expect(error).toMatchObject({ code: "stale", status: 409, extra: { version: 2, updatedBy: null } })
+    expect(error.message).toBe("Someone else saved this entry since version 1")
+    expect((await store.find("posts", { stage: "draft" }))[0]!.title).toBe("B")
+  })
+
+  test("checks the version before the values", async () => {
+    const { store } = await setUp(open)
+    const { id } = await store.create("posts", { title: "A" })
+    const error = await store.update("posts", id, { nope: 1 }, { version: 5 }).catch((e) => e)
+    expect(error).toMatchObject({ code: "stale", extra: { version: 1 } })
+  })
+
+  test("refuses to publish a version that isn't the latest draft", async () => {
+    const { store } = await setUp(open)
+    const { id } = await store.create("posts", { title: "A" })
+    await store.update("posts", id, { title: "B" })
+    const error = await store.publish("posts", id, { version: 1 }).catch((e) => e)
+    expect(error).toMatchObject({ code: "stale", status: 409, extra: { version: 2 } })
+    expect(await store.find("posts", {})).toEqual([])
+    expect((await store.publish("posts", id, { version: 2 })).title).toBe("B")
+  })
+
+  test("accepts version 0 for a singleton that has no draft yet", async () => {
+    const { store } = await setUp(open)
+    expect((await store.updateSingleton("siteSettings", { name: "X" }, { version: 0 })).version).toBe(1)
+  })
+
+  test("refuses a singleton save based on an old version, and creates nothing", async () => {
+    const { db, store } = await setUp(open)
+    const error = await store.updateSingleton("siteSettings", { name: "X" }, { version: 3 }).catch((e) => e)
+    expect(error).toMatchObject({ code: "stale", extra: { version: 0 } })
+    expect(await db.kysely.selectFrom("siteSettings").selectAll().execute()).toEqual([])
+  })
+
+  test("records who saved and names them in draft answers", async () => {
+    const { store, user } = await setUpWithAccounts(open)
+    const by = { kind: "user", id: user.id } as const
+    const created = await store.create("posts", { title: "A" }, { by })
+    expect(created.updatedBy).toEqual({ kind: "user", name: "Aisyah" })
+    expect((await store.find("posts", { stage: "draft" }))[0]!.updatedBy).toEqual({ kind: "user", name: "Aisyah" })
+    expect(await store.find("posts", {})).toEqual([])
+    const published = await store.publish("posts", created.id, { by })
+    expect(published).not.toHaveProperty("updatedBy")
+    expect((await store.find("posts", {}))[0]).not.toHaveProperty("updatedBy")
+    expect((await store.update("posts", created.id, { title: "B" })).updatedBy).toBeNull()
+    const single = await store.updateSingleton("siteSettings", { name: "X" }, { by })
+    expect(single.updatedBy).toEqual({ kind: "user", name: "Aisyah" })
+    expect((await store.getSingleton("siteSettings", { stage: "draft" }))!.updatedBy).toEqual(single.updatedBy)
+    expect((await store.unpublish("posts", created.id, { by })).updatedBy).toEqual(single.updatedBy)
+  })
+
+  test("names a removed user or token as null", async () => {
+    const { auth, store } = await setUpWithAccounts(open)
+    const { token } = await auth.createToken({ name: "site", scope: "write" })
+    const code = (await auth.createInvite("editor")).code
+    const { user } = await auth.join({ code, email: "b@example.com", name: "Budi", password: "long password" })
+    const { id } = await store.create("posts", { title: "A" }, { by: { kind: "user", id: user.id } })
+    const other = await store.create("posts", { title: "B" }, { by: { kind: "token", id: token.id } })
+    expect((await store.find("posts", { stage: "draft", where: { id: other.id } }))[0]!.updatedBy).toEqual({
+      kind: "token",
+      name: "site",
+    })
+    await auth.removeUser(user.id)
+    await auth.removeToken(token.id)
+    const entries = await store.find("posts", { stage: "draft" })
+    expect(entries.map((entry) => entry.updatedBy)).toEqual([null, null])
+    expect(entries.map((entry) => entry.id).sort()).toEqual([id, other.id].sort())
+  })
+
+  test("puts who saved into stale answers", async () => {
+    const { auth, store } = await setUpWithAccounts(open)
+    const { token } = await auth.createToken({ name: "site", scope: "write" })
+    const { id } = await store.create("posts", { title: "A" })
+    await store.update("posts", id, { title: "B" }, { by: { kind: "token", id: token.id } })
+    const error = await store.update("posts", id, { title: "C" }, { version: 1 }).catch((e) => e)
+    expect(error.extra).toEqual({ version: 2, updatedBy: { kind: "token", name: "site" } })
   })
 })

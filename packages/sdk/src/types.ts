@@ -82,6 +82,9 @@ type ResultFor<S extends SchemaDef, E extends EntityDef, St extends Stage, I> = 
   : never
 type Result<S extends SchemaDef, E extends EntityDef, Q> = ResultFor<S, E, StageOf<Q>, OptionOf<Q, "include", {}>>
 
+/** `version` is the version of the draft you based the change on. If someone saved since, the call fails with the code "stale". */
+export type WriteOptions = { version?: number }
+
 export interface Collection<S extends SchemaDef, E extends EntityDef> {
   find<const Q extends FindQuery<S, E> = {}>(query?: Q): Promise<Result<S, E, Q>[]>
   /** Returns the first match, or null. */
@@ -90,18 +93,18 @@ export interface Collection<S extends SchemaDef, E extends EntityDef> {
   /** Creates a draft. It stays hidden from published reads until you call `publish`. */
   create(data: EntryInput<S, E>): Promise<Entry<S, E, "draft">>
   /** Changes the given fields of the draft. The published version stays as it is. */
-  update(id: string, data: EntryInput<S, E>): Promise<Entry<S, E, "draft">>
+  update(id: string, data: EntryInput<S, E>, options?: WriteOptions): Promise<Entry<S, E, "draft">>
   /** Deletes the draft and the published version. */
   delete(id: string): Promise<void>
-  publish(id: string): Promise<Entry<S, E, "published">>
+  publish(id: string, options?: WriteOptions): Promise<Entry<S, E, "published">>
   unpublish(id: string): Promise<Entry<S, E, "draft">>
 }
 
 export interface Singleton<S extends SchemaDef, E extends EntityDef> {
   /** Returns null if nothing has been published, or written when reading the draft. */
   get<const Q extends GetQuery<S, E> = {}>(query?: Q): Promise<Result<S, E, Q> | null>
-  update(data: EntryInput<S, E>): Promise<Entry<S, E, "draft">>
-  publish(): Promise<Entry<S, E, "published">>
+  update(data: EntryInput<S, E>, options?: WriteOptions): Promise<Entry<S, E, "draft">>
+  publish(options?: WriteOptions): Promise<Entry<S, E, "published">>
   unpublish(): Promise<Entry<S, E, "draft">>
 }
 

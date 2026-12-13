@@ -12,6 +12,7 @@ export type ClientOptions = {
 
 type Send = (method: string, path: string, body?: unknown) => Promise<any>
 type Query = Record<string, unknown>
+type Options = { version?: number }
 
 // Servers and proxies limit the length of an address, so longer queries go in the body.
 const MAX_QUERY = 2000
@@ -41,15 +42,25 @@ function entityMethods(send: Send, name: string) {
     if (text.length > MAX_QUERY) return send("POST", path.replace(collection, `${collection}/query`), query)
     return send("GET", Object.keys(query).length > 0 ? `${path}?q=${text}` : path)
   }
-  const write = (method: string, path: string, data: unknown) => {
+  const write = (method: string, path: string, data: unknown, options?: unknown) => {
     checkValues(data, "data", true)
-    return send(method, path, data)
+    return send(method, path, withVersion(data, options))
   }
   const entry = (id: unknown) => {
     if (typeof id !== "string" || id === "") throw new TypeError(`"${name}" needs the id of an entry, but got ${id}`)
     return `${collection}/${encodeURIComponent(id)}`
   }
-  const collectionOrSingleton = (args: unknown[]) => (args.length === 0 ? singleton : entry(args[0]))
+  // A trailing `{ version }` is what tells a singleton's `update(data, options)` from `update(id, data)`.
+  const isOptions = (value: unknown) => typeof value === "object" && value !== null && "version" in value
+  const withVersion = (data: unknown, options: unknown) =>
+    isOptions(options) && (options as Options).version !== undefined
+      ? { ...(data as object), version: (options as Options).version }
+      : data
+  const publishing = (verb: string, args: unknown[]) => {
+    const isSingleton = args.length === 0 || (args.length === 1 && isOptions(args[0]))
+    const [path, options] = isSingleton ? [singleton, args[0]] : [entry(args[0]), args[1]]
+    return send("POST", `${path}/${verb}`, withVersion(undefined, options))
+  }
 
   return {
     find: async (query?: Query) => read(collection, query),
@@ -57,11 +68,14 @@ function entityMethods(send: Send, name: string) {
     count: async (query?: Query) => read(`${collection}/count`, query),
     get: async (query?: Query) => read(singleton, query),
     create: async (data: unknown) => write("POST", collection, data),
-    update: async (...args: unknown[]) =>
-      args.length > 1 ? write("PATCH", entry(args[0]), args[1]) : write("PATCH", singleton, args[0]),
+    update: async (...args: unknown[]) => {
+      const isSingleton = typeof args[0] !== "string" && (args.length === 1 || isOptions(args[1]))
+      if (isSingleton) return write("PATCH", singleton, args[0], args[1])
+      return write("PATCH", entry(args[0]), args[1], args[2])
+    },
     delete: async (id: unknown) => void (await send("DELETE", entry(id))),
-    publish: async (...args: unknown[]) => send("POST", `${collectionOrSingleton(args)}/publish`),
-    unpublish: async (...args: unknown[]) => send("POST", `${collectionOrSingleton(args)}/unpublish`),
+    publish: async (...args: unknown[]) => publishing("publish", args),
+    unpublish: async (...args: unknown[]) => send("POST", `${args.length === 0 ? singleton : entry(args[0])}/unpublish`),
   }
 }
 
