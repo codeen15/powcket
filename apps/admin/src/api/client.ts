@@ -18,7 +18,7 @@ export class ApiFailure extends Error {
   }
 }
 
-export type Method = "GET" | "POST" | "PATCH" | "DELETE"
+export type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
 
 const unreachable = () => new ApiFailure("network", 0, "Could not reach the server. Check the connection, then try again.")
 
