@@ -16,6 +16,14 @@ const rawRow = (db: Db, table: string, id: string, stage: string): Promise<any> 
   db.kysely.selectFrom(table).selectAll().where("id", "=", id).where("stage", "=", stage).executeTakeFirst()
 
 describeEachDb("store", (open) => {
+  test("returns the version, which goes up on each change and is copied on publish", async () => {
+    const { store } = await setUp(open)
+    const created = await store.create("posts", { title: "A" })
+    expect(created.version).toBe(1)
+    expect((await store.update("posts", created.id, { title: "B" })).version).toBe(2)
+    expect((await store.publish("posts", created.id)).version).toBe(2)
+  })
+
   test("creates a draft and returns normalised values", async () => {
     const { store } = await setUp(open)
     const ann = await store.create("authors", { name: "Ann" })
@@ -33,6 +41,7 @@ describeEachDb("store", (open) => {
     })
     expect(post).toEqual({
       id: expect.any(String),
+      version: 1,
       createdAt: expect.stringMatching(/Z$/),
       updatedAt: post.createdAt,
       publishedAt: null,

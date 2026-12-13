@@ -52,6 +52,7 @@ export function fromRow(
   const data = toData(entity, row, many)
   const entry: EntryJson = {
     id: row.id as string,
+    version: Number(row.version),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     publishedAt: row.publishedAt ?? null,

@@ -1,5 +1,5 @@
 import { expectTypeOf } from "vitest"
-import { defineSchema, type Entry, type EntryInput, type JsonValue, type RichText } from "../src/index.ts"
+import { defineSchema, type Entry, type EntryInput, type JsonValue, type RichText, type UpdatedBy } from "../src/index.ts"
 
 const schema = defineSchema({
   collections: {
@@ -47,7 +47,15 @@ expectTypeOf<Post["text"]>().toEqualTypeOf<RichText | null>()
 expectTypeOf<Post["extra"]>().toEqualTypeOf<JsonValue>()
 expectTypeOf<Post["cover"]>().toEqualTypeOf<{ id: string } | null>()
 expectTypeOf<Post["author"]>().toEqualTypeOf<{ id: string } | null>()
+expectTypeOf<Post["version"]>().toEqualTypeOf<number>()
 expectTypeOf<Draft["title"]>().toEqualTypeOf<string | null>()
+expectTypeOf<Draft["version"]>().toEqualTypeOf<number>()
+expectTypeOf<Draft["updatedBy"]>().toEqualTypeOf<UpdatedBy | null>()
+expectTypeOf<Draft["publishedVersion"]>().toEqualTypeOf<number | null>()
+// @ts-expect-error published entries don't say who saved
+type _NoUpdatedBy = Post["updatedBy"]
+// @ts-expect-error published entries don't carry the published version
+type _NoPublishedVersion = Post["publishedVersion"]
 
 expectTypeOf<Extract<Post["body"][number], { type: "hero" }>["heading"]>().toEqualTypeOf<string>()
 expectTypeOf<Extract<Draft["body"][number], { type: "hero" }>["heading"]>().toEqualTypeOf<string | null>()

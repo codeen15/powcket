@@ -5,7 +5,10 @@ export type Ref = { id: string }
 export type RefInput = string | Ref
 export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue }
 export type RichText = { type: "doc"; content?: JsonValue[] }
-export type System = { id: string; createdAt: string; updatedAt: string; publishedAt: string | null }
+export type System = { id: string; version: number; createdAt: string; updatedAt: string; publishedAt: string | null }
+export type UpdatedBy = { kind: "user" | "token"; name: string }
+/** What only a draft knows: who saved it last, and which version of it is live. */
+export type DraftSystem = { publishedVersion: number | null; updatedBy: UpdatedBy | null }
 
 export type Simplify<T> = { [K in keyof T]: T[K] } & {}
 type BlocksOf<S extends SchemaDef> = NonNullable<S["blocks"]>
@@ -67,9 +70,10 @@ type FieldOut<S extends SchemaDef, F, St extends Stage, I> = F extends RelationF
 
 /** An entry as the API returns it. `I` is the `include` that was asked for. */
 export type Entry<S extends SchemaDef, E extends EntityDef, St extends Stage = "published", I = {}> = Simplify<
-  System & {
-    [K in keyof E["fields"]]: FieldOut<S, E["fields"][K], St, K extends keyof I ? I[K] : false>
-  }
+  System &
+    (St extends "draft" ? DraftSystem : {}) & {
+      [K in keyof E["fields"]]: FieldOut<S, E["fields"][K], St, K extends keyof I ? I[K] : false>
+    }
 >
 
 type BlockInput<S extends SchemaDef, N> = N extends keyof BlocksOf<S>

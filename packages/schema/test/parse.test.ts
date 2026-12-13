@@ -62,6 +62,14 @@ test.each(["xmin", "xmax", "cmin", "cmax", "ctid", "tableoid"])("reserves %s, wh
   expect(issuesOf(schema).map((i) => i.path)).toEqual([`${posts}.fields.${name}`])
 })
 
+test.each(["updatedBy", "publishedVersion"])("rejects the reserved field name %s", (name) => {
+  const schema: any = structuredClone(base)
+  schema.collections.posts.fields[name] = { id: "f_sys", type: "text" }
+  expect(issuesOf(schema)).toEqual([
+    { path: `${posts}.fields.${name}`, message: expect.stringMatching(/reserved name/) },
+  ])
+})
+
 test("a singleton can't be the target of a relation", () => {
   const schema: any = structuredClone(base)
   schema.singletons = { site: { id: "s_site", fields: {} } }
