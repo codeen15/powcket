@@ -43,15 +43,17 @@ function contrast(a: string | undefined, b: string | undefined): number {
   return (hi + 0.05) / (lo + 0.05)
 }
 
-// Text pairs need 4.5:1. Focus rings and status indicators are non-text and need 3:1.
+// Text pairs need 4.5:1. Focus rings, status indicators and control edges are non-text and need 3:1.
 const PAIRS = [
   ["text", "surface"], ["text", "body"], ["text", "surface-2"], ["text", "surface-3"],
   ["muted", "surface"], ["muted", "surface-2"], ["muted", "surface-3"], ["muted", "body"],
   ["accent-text", "surface"], ["accent-text", "accent-soft"], ["on-accent", "accent"],
   ["warn-text", "warn-soft"], ["danger", "surface"], ["danger", "surface-2"],
   ["focus", "surface"], ["focus", "body"], ["ok", "surface"], ["warn", "surface"],
+  ["line-strong", "surface"], ["line-strong", "surface-2"], ["line-strong", "body"],
 ] as const
-const NON_TEXT = new Set(["focus", "ok", "warn"])
+// line-strong is the boundary of controls (inputs, selects, checkboxes), so it needs 3:1 (WCAG 1.4.11).
+const NON_TEXT = new Set(["focus", "ok", "warn", "line-strong"])
 
 describe("tokens.css", () => {
   it.each(["light", "dark"] as const)("defines every colour as hex in %s", (theme) => {

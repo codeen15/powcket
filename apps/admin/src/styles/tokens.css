@@ -55,9 +55,10 @@
   --surface-3: #e9ecf1;
   --text: #15181e;
   --muted: #5a6170;
+  /* line and line-soft are decorative dividers only. Control boundaries use line-strong (3:1, WCAG 1.4.11). */
   --line: #d4d8df;
   --line-soft: #e8ebef;
-  --line-strong: #a9afba;
+  --line-strong: #7b8495; /* mockup #a9afba, darkened for 3:1 */
   --edge: #c3c8d1;
   --accent: #2f47e8;
   --accent-edge: #1f31b3;
@@ -81,9 +82,10 @@
   --surface-3: #2c3139;
   --text: #eceef2;
   --muted: #98a0ad;
+  /* line and line-soft are decorative dividers only. Control boundaries use line-strong (3:1, WCAG 1.4.11). */
   --line: #30353d;
   --line-soft: #262a31;
-  --line-strong: #4c535e;
+  --line-strong: #687282; /* mockup #4c535e, lightened for 3:1 */
   --edge: #0a0b0d;
   --accent: #4b62ff;
   --accent-edge: #2a3cc4;
