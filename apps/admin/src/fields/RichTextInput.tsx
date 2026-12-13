@@ -1,6 +1,7 @@
 import { lazy, Suspense } from "react"
 import { labelOf } from "../schema/label.ts"
 import { FieldShell, type FieldProps } from "./FieldShell.tsx"
+import { LoadBoundary, LoadFailedNotice } from "./LoadFailed.tsx"
 import type { RichTextValue } from "./RichTextEditor.tsx"
 
 export type { RichTextValue }
@@ -13,15 +14,23 @@ export function RichTextInput({ name, field, value, onChange, issues }: FieldPro
   return (
     <FieldShell label={labelOf(name)} required={field.required} issues={issues}>
       {(control, labelId) => (
-        <Suspense
+        <LoadBoundary
           fallback={
-            <output id={control.id} aria-labelledby={labelId} aria-busy="true" className="block min-h-24 rounded-sm border border-solid border-line-strong bg-surface px-2 py-1 text-base text-muted">
-              Loading the editor
-            </output>
+            <div id={control.id} role="group" aria-labelledby={labelId}>
+              <LoadFailedNotice />
+            </div>
           }
         >
-          <RichTextEditor value={value} onChange={onChange} control={control} labelId={labelId} />
-        </Suspense>
+          <Suspense
+            fallback={
+              <output id={control.id} aria-labelledby={labelId} aria-busy="true" className="block min-h-24 rounded-sm border border-solid border-line-strong bg-surface px-2 py-1 text-base text-muted">
+                Loading the editor
+              </output>
+            }
+          >
+            <RichTextEditor value={value} onChange={onChange} control={control} labelId={labelId} />
+          </Suspense>
+        </LoadBoundary>
       )}
     </FieldShell>
   )

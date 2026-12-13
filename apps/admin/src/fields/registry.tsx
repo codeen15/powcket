@@ -5,6 +5,7 @@ import { BooleanInput } from "./BooleanInput.tsx"
 import { DateInput } from "./DateInput.tsx"
 import { FieldShell, type FieldProps } from "./FieldShell.tsx"
 import { JsonInput } from "./JsonInput.tsx"
+import { LoadBoundary, LoadFailedNotice } from "./LoadFailed.tsx"
 import { MediaInput } from "./MediaInput.tsx"
 import { NumberInput } from "./NumberInput.tsx"
 import { RelationInput } from "./RelationInput.tsx"
@@ -22,22 +23,34 @@ type Input = ComponentType<FieldProps<any>>
 // Importing it lazily also keeps it out of a loop: it renders its blocks' fields with this registry.
 const BlocksEditor = lazy(() => import("../blocks/BlocksInput.tsx"))
 
-/** A blocks field: the block editor, with its label shown while the editor loads. */
+/** A blocks field: the block editor, with its label shown while the editor loads, or if it couldn't. */
 function BlocksInput(props: FieldProps<unknown>) {
   const labelId = useId()
+  const label = (
+    <span id={labelId} className="text-sm font-semibold text-text">
+      {labelOf(props.name)}
+    </span>
+  )
   return (
-    <Suspense
+    <LoadBoundary
       fallback={
-        <div role="group" aria-labelledby={labelId} aria-busy="true" className="flex flex-col gap-1">
-          <span id={labelId} className="text-sm font-semibold text-text">
-            {labelOf(props.name)}
-          </span>
-          <p className="text-base text-muted">Loading the blocks</p>
+        <div role="group" aria-labelledby={labelId} className="flex flex-col gap-1">
+          {label}
+          <LoadFailedNotice />
         </div>
       }
     >
-      <BlocksEditor {...props} />
-    </Suspense>
+      <Suspense
+        fallback={
+          <div role="group" aria-labelledby={labelId} aria-busy="true" className="flex flex-col gap-1">
+            {label}
+            <p className="text-base text-muted">Loading the blocks</p>
+          </div>
+        }
+      >
+        <BlocksEditor {...props} />
+      </Suspense>
+    </LoadBoundary>
   )
 }
 
