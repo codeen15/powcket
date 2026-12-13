@@ -10,7 +10,7 @@ import { createStore } from "./content/store.ts"
 import { defaultDatabaseUrl, openDatabase } from "./db/open.ts"
 import { applySchema, startSchema } from "./migrate/apply.ts"
 import type { MigrationPlan } from "./migrate/plan.ts"
-import { createSchemaControl } from "./schema-control.ts"
+import { createSchemaControl, type SchemaFileLink } from "./schema-control.ts"
 
 export type ServerOptions = {
   schema: SchemaDef
@@ -25,6 +25,8 @@ export type ServerOptions = {
   trustProxy?: boolean | undefined
   /** Deletes content the schema has no place for, instead of refusing to start. */
   allowDestructive?: boolean
+  /** In dev: the schema file, where content type changes made in the admin are saved. */
+  schemaFile?: SchemaFileLink
 }
 export type RunningServer = {
   url: string
@@ -66,7 +68,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       current = createApp({ db, store, def, schema, schemaControl, auth, limiter, publicUrl, trustProxy })
       served = def
     }
-    const schemaControl = createSchemaControl({ db, auth, current: () => served, switchTo })
+    const schemaControl = createSchemaControl({ db, auth, current: () => served, switchTo, file: options.schemaFile })
     switchTo(served)
     const app = new Hono()
     app.all("*", (c) => current.fetch(c.req.raw, c.env))

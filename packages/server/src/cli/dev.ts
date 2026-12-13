@@ -6,10 +6,11 @@ import { isPostgres } from "../db/open.ts"
 import { MigrationError } from "../migrate/apply.ts"
 import { parseSchemaFile, readSchemaText, saveSchemaFile, type SchemaFile } from "../schema-file/file.ts"
 import { STARTER_FILE } from "../schema-file/write.ts"
+import type { SchemaFileLink } from "../schema-control.ts"
 import { startServer } from "../server.ts"
 import { forWriting, withDatabase } from "./database.ts"
 import { describeError, describeRefusal, formatPlan } from "./output.ts"
-import { describeAccess, stopped } from "./start.ts"
+import { behindLiveReminder, describeAccess, stopped } from "./start.ts"
 
 // Editors often save in several steps, so this waits for them to finish.
 const SETTLE_MS = 100
@@ -21,7 +22,28 @@ export async function dev({ schemaPath, databaseUrl, port, host, publicUrl, trus
   text = file.text
 
   await withDatabase(forWriting(databaseUrl), async () => {}) // reports connection problems clearly
-  const options = { schema: file.schema, databaseUrl, port, host, publicUrl, trustProxy }
+
+  // Applying a saved file, and saving a change made in the admin, take turns in this queue.
+  let queue = Promise.resolve()
+  /** The file text the running schema came from. */
+  let appliedText = text
+  const schemaFile: SchemaFileLink = {
+    path: schemaPath,
+    exclusive(work) {
+      const done = queue.then(work)
+      queue = done.then(
+        () => {},
+        () => {},
+      )
+      return done
+    },
+    appliedText: () => appliedText,
+    wrote(written) {
+      text = written
+      appliedText = written
+    },
+  }
+  const options = { schema: file.schema, databaseUrl, port, host, publicUrl, trustProxy, schemaFile }
   const server = await confirmLosses(
     (allowDestructive) => startServer({ ...options, allowDestructive }),
     schemaPath,
@@ -30,6 +52,7 @@ export async function dev({ schemaPath, databaseUrl, port, host, publicUrl, trus
   )
   if (!server) return 1
   if (server.applied.changes.length > 0) io.out(`${formatPlan(server.applied, true)}\n`)
+  if (server.behindLive) io.error(behindLiveReminder(schemaPath))
   io.out(`powcket is running at ${publicUrl ?? server.url}
   Database  ${isPostgres(databaseUrl) ? "PostgreSQL" : `SQLite, ${databaseUrl}`}
   Schema    ${schemaPath}
@@ -38,7 +61,6 @@ Save the schema file to change the database. Press Ctrl+C to stop.`)
   describeAccess(server, { publicUrl, trustProxy }, io)
 
   let question = new AbortController()
-  let queue = Promise.resolve()
 
   const applySaved = async () => {
     if (io.signal.aborted) return
@@ -56,8 +78,10 @@ Save the schema file to change the database. Press Ctrl+C to stop.`)
         io,
         AbortSignal.any([signal, io.signal]),
       )
-      if (plan) io.out(formatPlan(plan, true))
-      else if (!signal.aborted && !io.signal.aborted) io.out("The server still uses the previous schema.")
+      if (plan) {
+        appliedText = changed.text
+        io.out(formatPlan(plan, true))
+      } else if (!signal.aborted && !io.signal.aborted) io.out("The server still uses the previous schema.")
     } catch (error) {
       io.error(`${describeError(error)}\nThe server still uses the previous schema.`)
     }

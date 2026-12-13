@@ -1,5 +1,6 @@
 import type { SchemaDef } from "@powcket/schema"
 import { describeChange, fillMissingIds, SchemaError } from "@powcket/schema/validate"
+import type { Kysely } from "kysely"
 import type { Auth } from "./auth/auth.ts"
 import type { Db } from "./db/open.ts"
 import { ApiError } from "./errors.ts"
@@ -7,6 +8,8 @@ import { applySchema, checkSchema, MigrationError, STALE } from "./migrate/apply
 import { isLocked, readLock, setLock, type LockState } from "./migrate/lock.ts"
 import type { Loss, MigrationPlan } from "./migrate/plan.ts"
 import { latestRevision } from "./migrate/revisions.ts"
+import { parseSchemaFile, readSchemaText, saveSchemaFile } from "./schema-file/file.ts"
+import { SchemaFileError } from "./schema-file/read.ts"
 
 /** A migration plan as the admin shows it. */
 export type PlanView = { changes: string[]; losses: Loss[]; blocked: Loss[]; warnings: string[] }
@@ -89,24 +92,41 @@ export function createSchemaControl(options: {
     },
 
     async save({ schema, base, allowDestructive, losses }) {
-      if (file) throw new Error("Saving to the schema file isn't supported yet")
-      if (await isLocked(db.kysely)) throw lockedError()
       const filled = fillMissingIds(schema).schema
-      const plan = await refusing(() =>
-        applySchema(db, filled, {
-          source: "live",
-          base,
-          allowDestructive,
-          async beforeExecute(plan, trx) {
-            // Again under the schema lock, which locking also takes, so no save lands after a lock.
-            if (await isLocked(trx)) throw lockedError()
-            if (lossesGrew(plan.losses, losses))
-              throw new ApiError("losses_changed", "This would now delete more content than the summary showed.", [], {
-                plan: viewOf(plan),
-              })
-          },
-        }),
-      )
+      const apply = (source: "file" | "live", check?: (trx: Kysely<any>) => Promise<void>) =>
+        refusing(() =>
+          applySchema(db, filled, {
+            source,
+            base,
+            allowDestructive,
+            async beforeExecute(plan, trx) {
+              await check?.(trx)
+              if (lossesGrew(plan.losses, losses))
+                throw new ApiError("losses_changed", "This would now delete more content than the summary showed.", [], {
+                  plan: viewOf(plan),
+                })
+            },
+          }),
+        )
+
+      if (file) {
+        // Also checked before waiting, so a hand edit waiting for an answer in the terminal doesn't hold the request.
+        await refuseIfFileChanged(file)
+        return file.exclusive(async () => {
+          await refuseIfFileChanged(file)
+          // Applying first means a refused change never touches the file.
+          const plan = await apply("file")
+          switchTo(filled) // the database has the change now, whatever happens to the file
+          file.wrote(await writeSchemaFile(file, filled))
+          return viewOf(plan)
+        })
+      }
+
+      if (await isLocked(db.kysely)) throw lockedError()
+      // Again under the schema lock, which locking also takes, so no save lands after a lock.
+      const plan = await apply("live", async (trx) => {
+        if (await isLocked(trx)) throw lockedError()
+      })
       switchTo(filled)
       return viewOf(plan)
     },
@@ -116,6 +136,27 @@ export function createSchemaControl(options: {
       await setLock(db, locked, userId)
       return readLock(db, auth)
     },
+  }
+}
+
+/** Refuses unless the file on disk is the one the running schema came from. */
+async function refuseIfFileChanged(file: SchemaFileLink): Promise<void> {
+  const text = await readSchemaText(file.path).catch(() => undefined)
+  if (text !== file.appliedText())
+    throw new ApiError("file_changed", "The schema file changed on disk. Reload to see the latest version.")
+}
+
+/** Writes an applied schema into the file, and returns the new text. */
+async function writeSchemaFile(file: SchemaFileLink, schema: SchemaDef): Promise<string> {
+  try {
+    return (await saveSchemaFile(parseSchemaFile(file.path, file.appliedText()), schema)).text
+  } catch (error) {
+    // saveSchemaFile throws a SchemaFileError when the file changed or vanished since it was read.
+    const reason = error instanceof SchemaFileError ? "It changed on disk at the same time." : `${(error as Error).message}.`
+    throw new ApiError(
+      "file_changed",
+      `The database already has the change, but ${file.path} couldn't be written. ${reason} Add the change to the file, or the next save of the file undoes it.`,
+    )
   }
 }
 

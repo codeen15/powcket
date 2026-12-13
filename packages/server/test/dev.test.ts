@@ -1,12 +1,14 @@
-import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises"
+import { chmod, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { SchemaDef } from "@powcket/schema"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 import { runCli } from "../src/cli.ts"
+import { openDatabase } from "../src/db/open.ts"
+import { applySchema } from "../src/migrate/apply.ts"
 import { loadSchemaFile } from "../src/schema-file/file.ts"
 import { replaceSchema, STARTER_FILE } from "../src/schema-file/write.ts"
-import { tokenFor } from "./access.ts"
+import { PASSWORD, tokenFor } from "./access.ts"
 
 vi.setConfig({ testTimeout: 20_000 })
 
@@ -223,4 +225,121 @@ test("stops cleanly, even with a question open, and releases everything", async 
   expect(await dev.stop()).toBe(0)
   await expect(fetch(`${url}/api/health`)).rejects.toThrow()
   await rm(join(folder, "data"), { recursive: true }) // fails on Windows while the database is open
+})
+
+test("reminds to pull when the database has live edits the file doesn't include", async () => {
+  await writeFile(schemaPath, source(posts({ title })))
+  await startDev().stop()
+  const db = openDatabase(join(folder, "data", "data.db"))
+  await applySchema(db, posts({ title, age }), { source: "live" }).finally(() => db.close())
+
+  const dev = startDev()
+  await dev.ready()
+  expect(dev.output()).toContain(
+    `This database has schema edits made in the admin that ${schemaPath} doesn't include. The server uses them. Run powcket pull to bring them into your code.`,
+  )
+})
+
+/** Logs in as the owner with the setup code `dev` printed, and calls the schema routes like the builder does. */
+async function builder(dev: ReturnType<typeof startDev>, url: string) {
+  const code = /Or enter this code: ((?:\w{5}-){3}\w{5})/.exec(dev.output())![1]
+  const account = { code, email: "owner@example.com", name: "Owner", password: PASSWORD }
+  const send = async (method: string, path: string, body?: object, cookie = "") => {
+    const headers = { "content-type": "application/json", origin: url, cookie }
+    return fetch(`${url}/api/${path}`, { method, headers, ...(body && { body: JSON.stringify(body) }) })
+  }
+  const cookie = (await send("POST", "auth/join", account)).headers.get("set-cookie")!.split(";")[0]!
+  const call = async (method: string, path: string, body?: object) => {
+    const response = await send(method, path, body, cookie)
+    return { status: response.status, body: (await response.json()) as any }
+  }
+  const state = async () => (await call("GET", "schema/state")).body.data
+  return {
+    state,
+    save: async (schema: SchemaDef, base?: string | null) =>
+      call("PUT", "schema", { schema, base: base ?? (await state()).revision, allowDestructive: false, losses: [] }),
+  }
+}
+
+const FILE_CHANGED = "The schema file changed on disk. Reload to see the latest version."
+
+test("a builder save writes the schema file and is applied once", async () => {
+  await writeFile(schemaPath, source(posts({ title })))
+  const dev = startDev()
+  const url = await dev.ready()
+  const admin = await builder(dev, url)
+  const before = dev.output().length
+
+  expect(await admin.save(posts({ title, age: { type: "number" } } as any))).toMatchObject({
+    status: 200,
+    body: { data: { changes: ['Add field "age" to "posts"'] } },
+  })
+  const saved = await loadSchemaFile(schemaPath)
+  expect(saved.missingIds).toEqual([])
+  expect(saved.schema.collections.posts!.fields.age).toEqual({ id: expect.stringMatching(/^f_/), type: "number" })
+  expect((await call(url, "POST", "posts", { age: 3 })).status).toBe(201)
+  expect((await admin.state()).schema).toEqual(saved.schema)
+
+  await new Promise((resolve) => setTimeout(resolve, 500)) // longer than the watcher waits for a save to settle
+  expect(dev.output().slice(before)).toBe("")
+})
+
+test("a builder save refuses when the file changed on disk", async () => {
+  await writeFile(schemaPath, source(posts({ title })))
+  const dev = startDev()
+  const admin = await builder(dev, await dev.ready())
+  const { revision } = await admin.state()
+  const edited = source(posts({ title, age }))
+  await writeFile(schemaPath, edited)
+  // Before the watcher applies the edit.
+  expect(await admin.save(posts({ headline: title }), revision)).toMatchObject({
+    status: 409,
+    body: { error: { code: "file_changed", message: FILE_CHANGED } },
+  })
+  expect(await readFile(schemaPath, "utf8")).toBe(edited)
+  await dev.waitFor(/Add field "age"/)
+})
+
+test("a builder save refuses while a hand edit waits for confirmation", async () => {
+  await writeFile(schemaPath, source(posts({ title })))
+  const dev = startDev({ interactive: true })
+  const url = await dev.ready()
+  const admin = await builder(dev, url)
+  await call(url, "POST", "posts", { title: "Hi" })
+  await writeFile(schemaPath, source(posts({})))
+  await dev.waitFor(/Delete this content\?/)
+  expect(await admin.save(posts({ title, age }))).toMatchObject({ status: 409, body: { error: { code: "file_changed" } } })
+  dev.answer(false)
+  await dev.waitFor(/Nothing was deleted/)
+  expect(await drafts(url)).toMatchObject([{ title: "Hi" }])
+})
+
+test("text outside defineSchema survives a builder save", async () => {
+  const [head, tail] = ["// Our content\n", "\n// The end\n"]
+  await writeFile(schemaPath, head + source(posts({ title })) + tail)
+  const dev = startDev()
+  const admin = await builder(dev, await dev.ready())
+  expect((await admin.save(posts({ title, age }))).status).toBe(200)
+  expect(await readFile(schemaPath, "utf8")).toBe(head + source(posts({ title, age })) + tail)
+})
+
+test("state in dev has no lock and names the file", async () => {
+  await writeFile(schemaPath, source(posts({ title })))
+  const dev = startDev()
+  const admin = await builder(dev, await dev.ready())
+  expect(await admin.state()).toMatchObject({ mode: "dev", lock: null, file: schemaPath, schema: posts({ title }) })
+})
+
+test.skipIf(process.getuid?.() === 0)("a file that can't be written after a builder save says the database has the change", async () => {
+  await writeFile(schemaPath, source(posts({ title })))
+  const dev = startDev()
+  const url = await dev.ready()
+  const admin = await builder(dev, url)
+  await chmod(schemaPath, 0o444)
+  const { status, body } = await admin.save(posts({ title, age }))
+  expect(status).toBe(409)
+  expect(body.error.message).toContain(schemaPath)
+  expect(body.error.message).toContain("The database already has the change")
+  expect(await readFile(schemaPath, "utf8")).toBe(source(posts({ title })))
+  expect((await call(url, "POST", "posts", { age: 3 })).status).toBe(201)
 })
