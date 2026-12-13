@@ -6,8 +6,14 @@ import { joinRoute } from "./routes/join.tsx"
 import { loginRoute } from "./routes/login.tsx"
 import { collectionRoute, homeRoute, singletonRoute } from "./routes/home.tsx"
 import { rootRoute } from "./routes/root.tsx"
+import { contentTypesRoute } from "./routes/content-types.tsx"
+import { shellRoute } from "./routes/shell.tsx"
 
-const routeTree = rootRoute.addChildren([homeRoute, loginRoute, joinRoute, collectionRoute, singletonRoute])
+const routeTree = rootRoute.addChildren([
+  loginRoute,
+  joinRoute,
+  shellRoute.addChildren([homeRoute, collectionRoute, singletonRoute, contentTypesRoute]),
+])
 
 export function createAppRouter(queryClient: QueryClient, history?: RouterHistory) {
   return createRouter({ routeTree, basepath: "/admin", context: { queryClient }, history })

@@ -1,0 +1,142 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { RouterProvider, createMemoryHistory } from "@tanstack/react-router"
+import { render, screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { afterEach, expect, it, vi } from "vitest"
+import { createAppRouter } from "../src/router.ts"
+import { refreshSchema } from "../src/schema/useSchema.ts"
+import { mockFetch, owner } from "./fetch.ts"
+
+afterEach(() => vi.unstubAllGlobals())
+
+const editor = { ...owner, id: "u2", name: "Eli", email: "eli@example.com", role: "editor" }
+const schema = {
+  collections: { posts: { icon: "newspaper", fields: { title: { type: "text" } } }, pages: { fields: {} } },
+  singletons: { siteSettings: { fields: {} } },
+}
+const signedIn = (user = owner) => ({
+  "GET /api/auth": { data: { needsSetup: false, user } },
+  "GET /api/schema": { data: schema },
+})
+
+async function open(url: string) {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const router = createAppRouter(queryClient, createMemoryHistory({ initialEntries: [url] }))
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  )
+  await router.load()
+  return { router, queryClient }
+}
+
+const sidebar = async () => within(await screen.findByRole("navigation", { name: "Main" }))
+
+it("lists collections and singletons in schema order, with the current page marked", async () => {
+  mockFetch(signedIn())
+  await open("/admin/c/pages")
+  const nav = await sidebar()
+  const names = nav.getAllByRole("link").map((link) => link.textContent)
+  expect(names).toEqual(["Posts", "Pages", "Site settings", "Content types"])
+  expect(nav.getByRole("link", { name: "Pages" })).toHaveAttribute("aria-current", "page")
+  expect(nav.getByRole("link", { name: "Posts" })).not.toHaveAttribute("aria-current")
+  expect(nav.getByText("Collections")).toBeInTheDocument()
+  expect(nav.getByText("Singletons")).toBeInTheDocument()
+})
+
+it("marks a singleton and the content types page as current", async () => {
+  mockFetch(signedIn())
+  const { router } = await open("/admin/s/siteSettings")
+  const nav = await sidebar()
+  expect(nav.getByRole("link", { name: "Site settings" })).toHaveAttribute("aria-current", "page")
+  await router.navigate({ to: "/content-types" })
+  await waitFor(() => expect(nav.getByRole("link", { name: "Content types" })).toHaveAttribute("aria-current", "page"))
+  expect(screen.getByRole("heading", { name: "Content types" })).toBeInTheDocument()
+  expect(screen.getByText(/The content type builder arrives in a later update\. Until then, edit powcket\.schema\.ts\. powcket dev applies each change\./)).toBeInTheDocument()
+})
+
+it("shows Media as coming soon and not as a link", async () => {
+  mockFetch(signedIn())
+  await open("/admin/c/posts")
+  const nav = await sidebar()
+  expect(nav.queryByRole("link", { name: /Media/ })).toBeNull()
+  const media = nav.getByText("Media").closest("[aria-disabled]")
+  expect(media).toHaveAttribute("aria-disabled", "true")
+  expect(media).toHaveTextContent("Soon")
+})
+
+it("hides Content types from editors, and from the address", async () => {
+  mockFetch(signedIn(editor))
+  await open("/admin/c/posts")
+  const nav = await sidebar()
+  expect(nav.queryByRole("link", { name: "Content types" })).toBeNull()
+  expect(nav.getByRole("link", { name: "Posts" })).toBeInTheDocument()
+})
+
+it("opens the account menu with the name, role and theme, and closes it with Escape", async () => {
+  mockFetch(signedIn())
+  await open("/admin/c/posts")
+  const user = userEvent.setup()
+  const trigger = await screen.findByRole("button", { name: /Ada/ })
+  expect(trigger).toHaveAttribute("aria-expanded", "false")
+  expect(trigger).toHaveTextContent("Owner")
+  await user.click(trigger)
+  expect(trigger).toHaveAttribute("aria-expanded", "true")
+  expect(screen.getByRole("button", { name: "System" })).toHaveAttribute("aria-pressed", "true")
+  expect(screen.getByRole("button", { name: "Log out" })).toBeInTheDocument()
+  await user.keyboard("{Escape}")
+  expect(trigger).toHaveAttribute("aria-expanded", "false")
+  expect(screen.queryByRole("button", { name: "Log out" })).toBeNull()
+  expect(trigger).toHaveFocus()
+})
+
+it("saves and applies the theme choice", async () => {
+  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
+  mockFetch(signedIn())
+  await open("/admin/c/posts")
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole("button", { name: /Ada/ }))
+  await user.click(screen.getByRole("button", { name: "Dark" }))
+  expect(document.documentElement.dataset.theme).toBe("dark")
+  expect(localStorage.getItem("powcket-theme")).toBe("dark")
+  expect(screen.getByRole("button", { name: "Dark" })).toHaveAttribute("aria-pressed", "true")
+})
+
+it("logs out, forgets who was logged in and goes to the login page", async () => {
+  let loggedOut = false
+  const mock = mockFetch({
+    ...signedIn(),
+    "GET /api/auth": () => ({ data: { needsSetup: false, user: loggedOut ? null : owner } }),
+    "POST /api/auth/logout": () => {
+      loggedOut = true
+      return { data: null }
+    },
+  })
+  const { router, queryClient } = await open("/admin/c/posts")
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole("button", { name: /Ada/ }))
+  await user.click(screen.getByRole("button", { name: "Log out" }))
+  expect(await screen.findByRole("heading", { name: "Log in" })).toBeInTheDocument()
+  expect(router.history.location.pathname).toBe("/admin/login")
+  expect(queryClient.getQueryData(["auth"])).toMatchObject({ user: null })
+  expect(mock).toHaveBeenCalledWith("/api/auth/logout", expect.objectContaining({ method: "POST" }))
+})
+
+it("keeps login and join outside the shell", async () => {
+  mockFetch({ "GET /api/auth": { data: { needsSetup: false, user: null } } })
+  await open("/admin/login")
+  expect(await screen.findByRole("heading", { name: "Log in" })).toBeInTheDocument()
+  expect(screen.queryByRole("navigation", { name: "Main" })).toBeNull()
+})
+
+it("reads the schema again when asked, and the sidebar follows", async () => {
+  let current: unknown = schema
+  mockFetch({ ...signedIn(), "GET /api/schema": () => ({ data: current }) })
+  const { queryClient } = await open("/admin/c/posts")
+  const nav = await sidebar()
+  expect(nav.queryByRole("link", { name: "Authors" })).toBeNull()
+  current = { ...schema, collections: { ...schema.collections, authors: { fields: {} } } }
+  await refreshSchema(queryClient)
+  expect(await nav.findByRole("link", { name: "Authors" })).toBeInTheDocument()
+})

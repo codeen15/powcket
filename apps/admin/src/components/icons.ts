@@ -1,0 +1,75 @@
+import type { Icon } from "@phosphor-icons/react"
+import { BrowsersIcon } from "@phosphor-icons/react/dist/csr/Browsers"
+import { NewspaperIcon } from "@phosphor-icons/react/dist/csr/Newspaper"
+import { FileTextIcon } from "@phosphor-icons/react/dist/csr/FileText"
+import { UsersIcon } from "@phosphor-icons/react/dist/csr/Users"
+import { UserIcon } from "@phosphor-icons/react/dist/csr/User"
+import { GearSixIcon } from "@phosphor-icons/react/dist/csr/GearSix"
+import { CubeIcon } from "@phosphor-icons/react/dist/csr/Cube"
+import { ImageIcon } from "@phosphor-icons/react/dist/csr/Image"
+import { ImagesIcon } from "@phosphor-icons/react/dist/csr/Images"
+import { FlagBannerIcon } from "@phosphor-icons/react/dist/csr/FlagBanner"
+import { LinkIcon } from "@phosphor-icons/react/dist/csr/Link"
+import { ListBulletsIcon } from "@phosphor-icons/react/dist/csr/ListBullets"
+import { ListChecksIcon } from "@phosphor-icons/react/dist/csr/ListChecks"
+import { ListNumbersIcon } from "@phosphor-icons/react/dist/csr/ListNumbers"
+import { QuotesIcon } from "@phosphor-icons/react/dist/csr/Quotes"
+import { ShapesIcon } from "@phosphor-icons/react/dist/csr/Shapes"
+import { SlidersHorizontalIcon } from "@phosphor-icons/react/dist/csr/SlidersHorizontal"
+import { FileCodeIcon } from "@phosphor-icons/react/dist/csr/FileCode"
+import { CalendarBlankIcon } from "@phosphor-icons/react/dist/csr/CalendarBlank"
+import { TextAlignLeftIcon } from "@phosphor-icons/react/dist/csr/TextAlignLeft"
+import { TextHTwoIcon } from "@phosphor-icons/react/dist/csr/TextHTwo"
+import { CursorClickIcon } from "@phosphor-icons/react/dist/csr/CursorClick"
+import { LightningIcon } from "@phosphor-icons/react/dist/csr/Lightning"
+
+/**
+ * The icons the defaults and the mockup use, each imported on its own so they stay in the main bundle
+ * without the rest of the set. Names are Phosphor's, in kebab-case.
+ */
+export const commonIcons: Readonly<Record<string, Icon>> = {
+  "browsers": BrowsersIcon,
+  "newspaper": NewspaperIcon,
+  "file-text": FileTextIcon,
+  "users": UsersIcon,
+  "user": UserIcon,
+  "gear-six": GearSixIcon,
+  "cube": CubeIcon,
+  "image": ImageIcon,
+  "images": ImagesIcon,
+  "flag-banner": FlagBannerIcon,
+  "link": LinkIcon,
+  "list-bullets": ListBulletsIcon,
+  "list-checks": ListChecksIcon,
+  "list-numbers": ListNumbersIcon,
+  "quotes": QuotesIcon,
+  "shapes": ShapesIcon,
+  "sliders-horizontal": SlidersHorizontalIcon,
+  "file-code": FileCodeIcon,
+  "calendar-blank": CalendarBlankIcon,
+  "text-align-left": TextAlignLeftIcon,
+  "text-h-two": TextHTwoIcon,
+  "cursor-click": CursorClickIcon,
+  "lightning": LightningIcon,
+}
+
+const full = new Map<string, Promise<Icon | null>>()
+
+/** "flag-banner" is exported as FlagBannerIcon. */
+const exportName = (name: string) => `${name.split("-").map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join("")}Icon`
+
+/**
+ * Any other icon comes from the full set, which is a separate chunk fetched on first use. Resolves to null for a
+ * name the set does not have. The answer is kept, so each name is looked up once.
+ */
+export function loadIcon(name: string): Promise<Icon | null> {
+  let found = full.get(name)
+  if (!found) {
+    found = import("@phosphor-icons/react").then((set) => {
+      const icon = (set as unknown as Record<string, Icon | undefined>)[exportName(name)]
+      return icon ?? null
+    })
+    full.set(name, found)
+  }
+  return found
+}
