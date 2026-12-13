@@ -291,6 +291,19 @@ it("a locked answer shows the lock banner and keeps the changes visible", async 
   expect(screen.getByText("Unlock editing to save your changes.")).toBeInTheDocument()
   expect(saveKey()).toBeDisabled()
   expect(calls(mock, "PUT /api/schema")).toHaveLength(1)
+  // Focus doesn't fall to the page when the summary closes and the form turns read-only
+  await waitFor(() => expect(screen.getByRole("button", { name: "Unlock editing" })).toHaveFocus())
+})
+
+it("a failed check shows why until the working copy changes", async () => {
+  const user = userEvent.setup()
+  serve({ "POST /api/schema/check": { status: 500, error: { code: "internal", message: "Something went wrong on the server." } } })
+  await open()
+  await change(user)
+  await user.click(saveKey())
+  expect(await screen.findByRole("alert")).toHaveTextContent("Something went wrong on the server.")
+  await user.type(label(), "s")
+  expect(screen.queryByText("Something went wrong on the server.")).toBeNull()
 })
 
 it("losses_changed shows the new summary", async () => {

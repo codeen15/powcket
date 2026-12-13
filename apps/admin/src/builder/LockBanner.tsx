@@ -40,7 +40,7 @@ export function LockBanner({
           <strong>Locked in production.</strong> Content types match the deployed schema file. Unlock to edit them here, then run{" "}
           <Command>powcket pull</Command> to bring the changes into your code.
         </p>
-        <Key icon={<LockSimpleOpenIcon className="size-4" />} disabled={busy} onClick={onUnlock}>
+        <Key data-unlock icon={<LockSimpleOpenIcon className="size-4" />} disabled={busy} onClick={onUnlock}>
           Unlock editing
         </Key>
       </div>

@@ -111,8 +111,15 @@ function Builder({ state, refreshError }: { state: SchemaState; refreshError: st
 
   // Focus moves after the change it follows has rendered: to a new field's settings, or to the field that took a
   // deleted one's place. After a save, to "Saved", and after the changes are dropped, to the top of the builder.
+  // After a save refused because someone locked editing, to Unlock editing.
   const pendingFocus = useRef<
-    { to: "settings"; field: string } | { to: "row"; field: string } | { to: "add" } | { to: "saved" } | { to: "top" } | null
+    | { to: "settings"; field: string }
+    | { to: "row"; field: string }
+    | { to: "add" }
+    | { to: "saved" }
+    | { to: "unlock" }
+    | { to: "top" }
+    | null
   >(null)
   useEffect(() => {
     const focus = pendingFocus.current
@@ -127,6 +134,11 @@ function Builder({ state, refreshError }: { state: SchemaState; refreshError: st
       document.querySelector<HTMLElement>("[data-add-field] button")?.focus()
     } else if (focus.to === "saved") {
       document.querySelector<HTMLElement>("[data-saved]")?.focus()
+    } else if (focus.to === "unlock") {
+      // The banner turns to the locked one once the new lock state has rendered
+      const key = document.querySelector<HTMLElement>("[data-unlock]")
+      if (!key) return
+      key.focus()
     } else {
       document.querySelector<HTMLElement>("[data-builder-top]")?.focus()
     }
@@ -186,8 +198,9 @@ function Builder({ state, refreshError }: { state: SchemaState; refreshError: st
   })
 
   const [saving, setSaving] = useState<Saving | null>(null)
-  /** Why asking the server what the change would do failed, when that doesn't fit anywhere else. */
-  const [checkError, setCheckError] = useState<string | null>(null)
+  /** Why asking the server what the change would do failed, when that doesn't fit anywhere else. It stands until the working copy changes. */
+  const [checkError, setCheckError] = useState<{ schema: SchemaDef; message: string } | null>(null)
+  const checkMessage = checkError?.schema === current ? checkError.message : null
 
   /** The state as the server has it now. A refresh already on its way may have left before a save, so it is dropped. */
   async function freshState(): Promise<SchemaState> {
@@ -242,8 +255,13 @@ function Builder({ state, refreshError }: { state: SchemaState; refreshError: st
         setSaving({ step: "reload", message, canKeep: true, error: null, busy: false })
         return
       case "locked":
-        // The changes stay, read-only, until editing is unlocked again
+        // The changes stay, read-only, until editing is unlocked again. The banner shows the lock at once, and the
+        // refresh brings who locked it.
+        queryClient.setQueryData(schemaStateQuery.queryKey, (old) =>
+          old?.lock ? { ...old, lock: { ...old.lock, locked: true } } : old,
+        )
         setSaving(null)
+        pendingFocus.current = { to: "unlock" }
         void refreshState()
         return
       case "invalid":
@@ -257,7 +275,7 @@ function Builder({ state, refreshError }: { state: SchemaState; refreshError: st
     else if (shown) setSaving({ step: "summary", plan: shown, notice: null, error: message, busy: false })
     else {
       setSaving(null)
-      setCheckError(message)
+      setCheckError({ schema: sent, message })
     }
   }
 
@@ -402,9 +420,9 @@ function Builder({ state, refreshError }: { state: SchemaState; refreshError: st
           )}
         </aside>
       </fieldset>
-      {checkError ? (
+      {checkMessage ? (
         <p role="alert" className="border-t border-solid border-line bg-surface-2 px-pad py-2 text-danger">
-          {checkError}
+          {checkMessage}
         </p>
       ) : null}
       <SaveBar
