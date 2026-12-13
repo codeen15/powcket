@@ -74,9 +74,27 @@ every file once, the 4.9 MB icon file included, raised memory by about 53 MB, wh
 seconds later. Idle memory here is about 30 MB higher than in the Windows measurements above, even without the
 admin, so the 128 MB budget below should be measured again on one computer before it's agreed.
 
+### After reading less per request
+
+The server used to read `index.html` on every admin request and copy each file once more before sending it. Now it
+reads `index.html` only for pages and sends the file as read. Measured the same way, on the same computer (Intel
+i7-1255U, Linux under WSL2, Node 24.22.2), with the request script in the same process as the server:
+
+| Server | RSS after 3 idle seconds | Every file requested once, 3 seconds later |
+|---|---|---|
+| Before (three runs) | 119 to 122 MB | 172 to 176 MB |
+| After (six runs) | 122 to 125 MB | 143 to 168 MB |
+
+The rise is smaller and varies more, because it depends on when V8 collects. It is garbage, not a leak: after the
+fix, requesting every file ten times over climbs for the first two or three rounds and then stays level (168 MB and
+196 MB in two runs), and a forced collection 3 seconds later doesn't lower RSS, because Node keeps the freed memory
+for reuse instead of giving it back to the system.
+
 ## Proposed budgets
 
-Not agreed yet. They leave room for the admin, which adds static files but little memory.
+Not agreed yet. The admin adds static files and nothing to starting or idle memory. Serving its files raises
+memory for a while: after a browser loads every file once, RSS stayed 20 to 45 MB above idle 3 seconds later on the
+WSL2 computer above. That memory is reused for later requests rather than growing with them.
 
 - Ready in under 1 second
 - Under 128 MB of memory when idle
