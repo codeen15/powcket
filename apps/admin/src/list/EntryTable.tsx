@@ -123,8 +123,8 @@ export function EntryTable({
               <td className={`${cell} w-full max-w-0 overflow-hidden font-semibold text-ellipsis`}>
                 <Link
                   // The editor's route arrives with the next task, so its path is not in the route tree's types yet.
-                  to={"/c/$collection/$id" as string}
-                  params={{ collection, id: entry.id } as never}
+                  to="/c/$collection/$id"
+                  params={{ collection, id: entry.id }}
                   className="rounded-sm focus-visible:outline-solid focus-visible:outline-(length:--focus-w) focus-visible:outline-focus"
                 >
                   <EntryTitle entity={entity} entry={entry} />

@@ -1,0 +1,600 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { RouterProvider, createMemoryHistory } from "@tanstack/react-router"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { afterEach, beforeEach, expect, it, vi } from "vitest"
+import { onUnauthorized } from "../src/api/client.ts"
+import { createAppRouter, watchSession } from "../src/router.ts"
+import { mockFetch, owner, type Handler } from "./fetch.ts"
+
+beforeEach(() => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+})
+
+afterEach(() => {
+  onUnauthorized(null)
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+const fullSchema = {
+  collections: {
+    pages: {
+      icon: "browsers",
+      fields: {
+        title: { type: "text", required: true },
+        slug: { type: "slug", from: "title" },
+        summary: { type: "text", required: true },
+      },
+    },
+  },
+  singletons: { siteSettings: { fields: { siteName: { type: "text" } } } },
+}
+
+type Row = Record<string, unknown> & { id: string; version: number; publishedVersion: number | null }
+
+const page = (extra: Record<string, unknown> = {}): Row => ({
+  id: "p1",
+  title: "Home",
+  slug: "home",
+  summary: "Welcome",
+  version: 3,
+  publishedVersion: null,
+  updatedBy: { kind: "user", name: "Aisyah" },
+  createdAt: "2026-12-02T09:00:00.000Z",
+  updatedAt: "2026-12-10T08:40:00.000Z",
+  publishedAt: null,
+  ...extra,
+})
+
+type Options = {
+  entry?: Row | null
+  singleton?: Row | null
+  schema?: () => unknown
+  handlers?: Record<string, Handler>
+}
+
+/** A small stand-in for the server: one page, one singleton, saves that bump the version. */
+function serve({ entry = page(), singleton = null, schema = () => fullSchema, handlers = {} }: Options = {}) {
+  const db: { entry: Row | null; singleton: Row | null } = { entry, singleton }
+  const saved = (row: Row | null, values: Record<string, unknown>, id: string): Row => ({
+    ...(row ?? { id, publishedVersion: null, createdAt: "2026-12-13T09:00:00.000Z", publishedAt: null }),
+    ...values,
+    id,
+    version: (row?.version ?? 0) + 1,
+    updatedAt: new Date().toISOString(),
+    updatedBy: { kind: "user", name: "Ada" },
+  })
+  const mock = mockFetch({
+    "GET /api/auth": { data: { needsSetup: false, user: owner } },
+    "GET /api/schema": () => ({ data: schema() }),
+    "POST /api/content/pages/query": () => ({ data: db.entry ? [db.entry] : [] }),
+    "POST /api/content/pages/query/count": () => ({ data: db.entry ? 1 : 0 }),
+    "POST /api/content/pages": ({ body }) => {
+      db.entry = saved(null, body, "new1")
+      return { data: db.entry }
+    },
+    "PATCH /api/content/pages/p1": ({ body }) => {
+      const { version: _version, ...values } = body
+      db.entry = saved(db.entry, values, "p1")
+      return { data: db.entry }
+    },
+    "PATCH /api/content/pages/new1": ({ body }) => {
+      const { version: _version, ...values } = body
+      db.entry = saved(db.entry, values, "new1")
+      return { data: db.entry }
+    },
+    "POST /api/content/pages/p1/publish": () => {
+      db.entry = { ...db.entry!, publishedVersion: db.entry!.version, publishedAt: "2026-12-13T10:00:00.000Z" }
+      const { publishedVersion: _p, updatedBy: _u, ...published } = db.entry
+      return { data: published }
+    },
+    "POST /api/content/pages/p1/unpublish": () => {
+      db.entry = { ...db.entry!, publishedVersion: null, publishedAt: null }
+      return { data: db.entry }
+    },
+    "DELETE /api/content/pages/p1": () => {
+      db.entry = null
+      return { data: null }
+    },
+    "GET /api/singletons/siteSettings": () => ({ data: db.singleton }),
+    "PATCH /api/singletons/siteSettings": ({ body }) => {
+      const { version: _version, ...values } = body
+      db.singleton = saved(db.singleton, values, "singleton")
+      return { data: db.singleton }
+    },
+    ...handlers,
+  })
+  return { mock, db }
+}
+
+const calls = (mock: ReturnType<typeof mockFetch>, method: string, path?: string) =>
+  mock.mock.calls
+    .filter(([url, init]) => (init?.method ?? "GET") === method && (path === undefined || String(url).split("?")[0] === path))
+    .map(([url, init]) => ({ url: String(url), init: init as RequestInit, body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined }))
+
+const sent = (mock: ReturnType<typeof mockFetch>) =>
+  mock.mock.calls.map(([url, init]) => `${init?.method ?? "GET"} ${String(url).split("?")[0]}`).filter((key) => !key.startsWith("GET /api/auth") && !key.startsWith("GET /api/schema"))
+
+async function open(url: string, initialEntries: string[] = [url]) {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const router = createAppRouter(queryClient, createMemoryHistory({ initialEntries, initialIndex: initialEntries.length - 1 }))
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  )
+  await router.load()
+  return { router, queryClient }
+}
+
+const setup = () => userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+const tick = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+const title = () => screen.findByRole("textbox", { name: "Title" })
+const details = () => within(screen.getByRole("complementary", { name: "Details" }))
+const saveState = () => screen.getByTestId("save-state")
+
+it("creates a new entry only on the first change, then moves to its address without a new history entry", async () => {
+  const { mock } = serve({ entry: null })
+  const { router } = await open("/admin/c/pages/new", ["/admin/c/pages", "/admin/c/pages/new"])
+  const user = setup()
+  const input = await title()
+  await tick(2000)
+  expect(calls(mock, "POST", "/api/content/pages")).toHaveLength(0)
+  expect(calls(mock, "PATCH")).toHaveLength(0)
+
+  await user.type(input, "Hi")
+  await tick(800)
+  await waitFor(() => expect(calls(mock, "POST", "/api/content/pages")).toHaveLength(1))
+  expect(calls(mock, "POST", "/api/content/pages")[0]?.body).toMatchObject({ title: "Hi", slug: "hi" })
+  await waitFor(() => expect(router.history.location.pathname).toBe("/admin/c/pages/new1"))
+  expect(router.history.length).toBe(2)
+  // The same editor stays: the input is the one the person was typing in, and it keeps its text.
+  expect(screen.getByRole("textbox", { name: "Title" })).toBe(input)
+  expect(input).toHaveValue("Hi")
+
+  await user.type(input, "!")
+  await tick(800)
+  await waitFor(() => expect(calls(mock, "PATCH", "/api/content/pages/new1")).toHaveLength(1))
+  expect(calls(mock, "PATCH", "/api/content/pages/new1")[0]?.body).toMatchObject({ title: "Hi!", version: 1 })
+})
+
+it("reads Saving…, Saved and Not saved, with the error and a Retry key", async () => {
+  let fail = true
+  const { mock } = serve({
+    handlers: {
+      "PATCH /api/content/pages/p1": ({ body }) =>
+        fail ? { status: 500, error: { code: "internal", message: "The database is busy" } } : { data: page({ ...body, version: 4 }) },
+    },
+  })
+  await open("/admin/c/pages/p1")
+  const user = setup()
+  await user.type(await title(), "!")
+  expect(saveState()).toHaveTextContent("Saving…")
+  await tick(800)
+  await waitFor(() => expect(saveState()).toHaveTextContent("Not saved"))
+  expect(screen.queryByText("The database is busy")).toBeNull()
+  await user.click(within(saveState()).getByRole("button", { name: "Not saved" }))
+  expect(screen.getByText("The database is busy")).toBeInTheDocument()
+
+  fail = false
+  await user.click(within(saveState()).getByRole("button", { name: "Retry" }))
+  await waitFor(() => expect(saveState()).toHaveTextContent("Saved"))
+  expect(saveState()).not.toHaveTextContent("Not saved")
+  expect(calls(mock, "PATCH")).toHaveLength(2)
+  expect(saveState()).toHaveAttribute("aria-live", "polite")
+})
+
+it("publishes with the saved version after sending pending changes", async () => {
+  const { mock } = serve()
+  await open("/admin/c/pages/p1")
+  const user = setup()
+  const input = await title()
+  expect(details().getByRole("heading", { name: "Draft" })).toBeInTheDocument()
+  expect(details().getByText("Not published yet. Only people who can log in see it.")).toBeInTheDocument()
+  await user.type(input, "!")
+  await user.click(screen.getAllByRole("button", { name: "Publish" })[0]!)
+  await waitFor(() => expect(details().getByRole("heading", { name: "Published" })).toBeInTheDocument())
+  expect(sent(mock).filter((key) => key !== "POST /api/content/pages/query")).toEqual([
+    "PATCH /api/content/pages/p1",
+    "POST /api/content/pages/p1/publish",
+  ])
+  expect(calls(mock, "PATCH")[0]?.body).toEqual({ title: "Home!", version: 3 })
+  expect(calls(mock, "POST", "/api/content/pages/p1/publish")[0]?.body).toEqual({ version: 4 })
+  expect(details().getByText("Visitors see this version.")).toBeInTheDocument()
+  expect(screen.getByRole("textbox", { name: "Title" })).toHaveValue("Home!")
+})
+
+it("labels the button Publish changes for a published entry, and says which version visitors see", async () => {
+  serve({ entry: page({ version: 9, publishedVersion: 7, publishedAt: "2026-12-10T08:40:00.000Z" }) })
+  await open("/admin/c/pages/p1")
+  await title()
+  expect(screen.getAllByRole("button", { name: "Publish changes" }).length).toBeGreaterThan(0)
+  expect(screen.queryByRole("button", { name: "Publish" })).toBeNull()
+  expect(details().getByRole("heading", { name: "Changed" })).toBeInTheDocument()
+  expect(details().getByText(/^Visitors see the version from (10 Dec|Dec 10)\. Your changes stay in the draft until you publish\.$/)).toBeInTheDocument()
+  expect(details().getByRole("button", { name: "Unpublish" })).toBeInTheDocument()
+  expect(details().getByText("9")).toBeInTheDocument()
+})
+
+it("unpublishes without a version check", async () => {
+  const { mock } = serve({ entry: page({ publishedVersion: 3, publishedAt: "2026-12-10T08:40:00.000Z" }) })
+  await open("/admin/c/pages/p1")
+  const user = setup()
+  await title()
+  await user.click(details().getByRole("button", { name: "Unpublish" }))
+  await waitFor(() => expect(details().getByRole("heading", { name: "Draft" })).toBeInTheDocument())
+  expect(calls(mock, "POST", "/api/content/pages/p1/unpublish")[0]?.body).toEqual({})
+})
+
+it("shows the server's issues next to each field, with a summary that goes to the first one", async () => {
+  serve({
+    entry: page({ title: "", summary: "" }),
+    handlers: {
+      "POST /api/content/pages/p1/publish": {
+        status: 422,
+        error: {
+          code: "invalid",
+          message: "missing",
+          issues: [
+            { path: "title", message: "is required" },
+            { path: "summary", message: "is required" },
+          ],
+        },
+      },
+    },
+  })
+  await open("/admin/c/pages/p1")
+  const user = setup()
+  const input = await title()
+  await user.click(screen.getAllByRole("button", { name: "Publish" })[0]!)
+  const summary = await screen.findByRole("button", { name: "2 fields need a value before publishing" })
+  expect(input).toHaveAccessibleDescription(/before publishing/)
+  expect(screen.getByRole("textbox", { name: "Summary" })).toHaveAccessibleDescription(/before publishing/)
+  expect(input).toHaveAttribute("aria-invalid", "true")
+  await user.click(summary)
+  expect(input).toHaveFocus()
+})
+
+it.each([
+  [{ kind: "user", name: "Aisyah" }, "Aisyah saved this entry while you were editing. Reload to see their version, or overwrite it with yours."],
+  [{ kind: "token", name: "Website build" }, "The token Website build saved this entry while you were editing. Reload to see their version, or overwrite it with yours."],
+  [null, "Someone saved this entry while you were editing. Reload to see their version, or overwrite it with yours."],
+  [{ kind: "user", name: "Ada" }, "You saved this entry in another tab. Reload to see that version, or overwrite it with this one."],
+])("names who saved a newer version: %o", async (updatedBy, words) => {
+  const { mock } = serve({
+    handlers: { "PATCH /api/content/pages/p1": { status: 409, error: { code: "stale", message: "stale", issues: [], version: 5, updatedBy } } },
+  })
+  await open("/admin/c/pages/p1")
+  const user = setup()
+  await user.type(await title(), "!")
+  await tick(800)
+  const banner = await screen.findByRole("alert")
+  expect(banner).toHaveTextContent(words)
+  // Saving stops until the person chooses.
+  await user.type(screen.getByRole("textbox", { name: "Title" }), "?")
+  await tick(3000)
+  expect(calls(mock, "PATCH")).toHaveLength(1)
+})
+
+it("asks before reloading, then shows the newer version", async () => {
+  const { db } = serve({
+    handlers: {
+      "PATCH /api/content/pages/p1": () => {
+        db.entry = page({ title: "Their title", version: 5 })
+        return { status: 409, error: { code: "stale", message: "stale", issues: [], version: 5, updatedBy: { kind: "user", name: "Aisyah" } } }
+      },
+    },
+  })
+  await open("/admin/c/pages/p1")
+  const user = setup()
+  await user.type(await title(), "!")
+  await tick(800)
+  await user.click(within(await screen.findByRole("alert")).getByRole("button", { name: "Reload" }))
+  const dialog = screen.getByRole("dialog", { name: "Discard your unsaved changes?" })
+  await user.click(within(dialog).getByRole("button", { name: "Reload" }))
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Title" })).toHaveValue("Their title"))
+  expect(screen.queryByRole("alert")).toBeNull()
+  expect(screen.queryByRole("dialog")).toBeNull()
+})
+
+it("overwrites over the newer version and shows what was kept", async () => {
+  let stale = true
+  const { mock, db } = serve({
+    handlers: {
+      "PATCH /api/content/pages/p1": ({ body }) => {
+        if (stale) {
+          stale = false
+          db.entry = page({ summary: "Their summary", version: 5 })
+          return { status: 409, error: { code: "stale", message: "stale", issues: [], version: 5, updatedBy: { kind: "user", name: "Aisyah" } } }
+        }
+        const { version: _v, ...values } = body
+        db.entry = { ...db.entry!, ...values, version: 6 }
+        return { data: db.entry }
+      },
+    },
+  })
+  await open("/admin/c/pages/p1")
+  const user = setup()
+  await user.type(await title(), "!")
+  await tick(800)
+  await user.click(within(await screen.findByRole("alert")).getByRole("button", { name: "Overwrite" }))
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Summary" })).toHaveValue("Their summary"))
+  expect(calls(mock, "PATCH")[1]?.body).toEqual({ title: "Home!", version: 5 })
+  expect(screen.getByRole("textbox", { name: "Title" })).toHaveValue("Home!")
+  expect(screen.queryByRole("alert")).toBeNull()
+})
+
+it("shows the same banner when a publish finds a newer version", async () => {
+  serve({
+    handlers: {
+      "POST /api/content/pages/p1/publish": {
+        status: 409,
+        error: { code: "stale", message: "stale", issues: [], version: 4, updatedBy: { kind: "token", name: "Website build" } },
+      },
+    },
+  })
+  await open("/admin/c/pages/p1")
+  const user = setup()
+  await title()
+  await user.click(screen.getAllByRole("button", { name: "Publish" })[0]!)
+  expect(await screen.findByRole("alert")).toHaveTextContent("The token Website build saved this entry while you were editing.")
+})
+
+it("overwrites after a publish found a newer version with the fields changed here, and shows the result", async () => {
+  const { mock, db } = serve({
+    handlers: {
+      "POST /api/content/pages/p1/publish": () => {
+        db.entry = { ...db.entry!, summary: "Their summary", version: 5 }
+        return { status: 409, error: { code: "stale", message: "stale", issues: [], version: 5, updatedBy: { kind: "user", name: "Aisyah" } } }
+      },
+    },
+  })
+  await open("/admin/c/pages/p1")
+  const user = setup()
+  await user.type(await title(), "!")
+  await user.click(screen.getAllByRole("button", { name: "Publish" })[0]!)
+  await user.click(within(await screen.findByRole("alert")).getByRole("button", { name: "Overwrite" }))
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Summary" })).toHaveValue("Their summary"))
+  expect(calls(mock, "PATCH").at(-1)?.body).toEqual({ title: "Home!", version: 5 })
+  expect(screen.getByRole("textbox", { name: "Title" })).toHaveValue("Home!")
+  expect(screen.queryByRole("alert")).toBeNull()
+  expect(details().getByText("6")).toBeInTheDocument()
+})
+
+it("asks before deleting, then goes back to the list", async () => {
+  const { mock } = serve()
+  const { router } = await open("/admin/c/pages/p1")
+  const user = setup()
+  await title()
+  await user.click(details().getByRole("button", { name: "Delete entry" }))
+  const dialog = screen.getByRole("dialog", { name: "Delete Home? This can't be undone." })
+  await user.click(within(dialog).getByRole("button", { name: "Delete" }))
+  await waitFor(() => expect(router.history.location.pathname).toBe("/admin/c/pages"))
+  expect(calls(mock, "DELETE")).toHaveLength(1)
+  expect(await screen.findByText("No entries yet")).toBeInTheDocument()
+})
+
+it("edits a singleton without Delete, and saves it first from version 0", async () => {
+  const { mock } = serve({ singleton: null })
+  await open("/admin/s/siteSettings")
+  const user = setup()
+  const input = await screen.findByRole("textbox", { name: "Site name" })
+  expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Site settings")
+  expect(screen.queryByRole("button", { name: "Delete entry" })).toBeNull()
+  await user.type(input, "Acme")
+  await tick(800)
+  await waitFor(() => expect(calls(mock, "PATCH", "/api/singletons/siteSettings")).toHaveLength(1))
+  expect(calls(mock, "PATCH", "/api/singletons/siteSettings")[0]?.body).toEqual({ siteName: "Acme", version: 0 })
+  expect(calls(mock, "POST", "/api/content/siteSettings")).toHaveLength(0)
+})
+
+it("sends pending changes before leaving for another page", async () => {
+  const { mock } = serve()
+  const { router } = await open("/admin/c/pages/p1")
+  const user = setup()
+  await user.type(await title(), "!")
+  await user.click(within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: "Pages" }))
+  await waitFor(() => expect(router.history.location.pathname).toBe("/admin/c/pages"))
+  expect(calls(mock, "PATCH")).toHaveLength(1)
+  expect(calls(mock, "PATCH")[0]?.body).toEqual({ title: "Home!", version: 3 })
+})
+
+it("asks before leaving when the changes could not be saved", async () => {
+  serve({ handlers: { "PATCH /api/content/pages/p1": { status: 400, error: { code: "bad_request", message: "No" } } } })
+  const { router } = await open("/admin/c/pages/p1")
+  const user = setup()
+  await user.type(await title(), "!")
+  await tick(800)
+  await waitFor(() => expect(saveState()).toHaveTextContent("Not saved"))
+  await user.click(within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: "Pages" }))
+  const dialog = await screen.findByRole("dialog", { name: "Leave without saving?" })
+  expect(dialog).toHaveTextContent("Your latest changes couldn't be saved.")
+  await user.click(within(dialog).getByRole("button", { name: "Stay" }))
+  expect(router.history.location.pathname).toBe("/admin/c/pages/p1")
+  await user.click(within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: "Pages" }))
+  await user.click(within(await screen.findByRole("dialog", { name: "Leave without saving?" })).getByRole("button", { name: "Leave" }))
+  await waitFor(() => expect(router.history.location.pathname).toBe("/admin/c/pages"))
+})
+
+it("sends pending changes when the tab closes, and prompts only if saving failed", async () => {
+  let fail = false
+  const { mock } = serve({
+    handlers: {
+      "PATCH /api/content/pages/p1": ({ body }) =>
+        fail ? { status: 400, error: { code: "bad_request", message: "No" } } : { data: page({ ...body, version: 4 }) },
+    },
+  })
+  await open("/admin/c/pages/p1")
+  const user = setup()
+  await user.type(await title(), "!")
+  const first = new Event("beforeunload", { cancelable: true })
+  window.dispatchEvent(first)
+  expect(first.defaultPrevented).toBe(false)
+  await waitFor(() => expect(calls(mock, "PATCH")).toHaveLength(1))
+  expect(calls(mock, "PATCH")[0]?.init.keepalive).toBe(true)
+  await waitFor(() => expect(saveState()).toHaveTextContent("Saved"))
+
+  fail = true
+  await user.type(screen.getByRole("textbox", { name: "Title" }), "?")
+  await tick(800)
+  await waitFor(() => expect(saveState()).toHaveTextContent("Not saved"))
+  const second = new Event("beforeunload", { cancelable: true })
+  window.dispatchEvent(second)
+  expect(second.defaultPrevented).toBe(true)
+})
+
+it("asks the person to log in again when the session ends, keeps the changes and saves them after", async () => {
+  let loggedIn = false
+  const { mock } = serve({
+    handlers: {
+      "PATCH /api/content/pages/p1": ({ body }) =>
+        loggedIn ? { data: page({ ...body, version: 4 }) } : { status: 401, error: { code: "unauthorized", message: "Log in first" } },
+      "POST /api/auth/login": () => {
+        loggedIn = true
+        return { data: owner }
+      },
+    },
+  })
+  const { router, queryClient } = await open("/admin/c/pages/p1")
+  watchSession(router, queryClient)
+  const user = setup()
+  await user.type(await title(), "!")
+  await tick(800)
+  const dialog = await screen.findByRole("dialog", { name: "Your session ended" })
+  expect(dialog).toHaveTextContent("Your session ended. Log in again to keep editing; your changes are kept.")
+  expect(router.history.location.pathname).toBe("/admin/c/pages/p1")
+  await user.type(within(dialog).getByLabelText("Email"), "ada@example.com")
+  await user.type(within(dialog).getByLabelText("Password"), "a long password")
+  await user.click(within(dialog).getByRole("button", { name: "Log in" }))
+  await waitFor(() => expect(calls(mock, "PATCH")).toHaveLength(2))
+  expect(calls(mock, "PATCH")[1]?.body).toEqual({ title: "Home!", version: 3 })
+  await waitFor(() => expect(saveState()).toHaveTextContent("Saved"))
+  expect(screen.queryByRole("dialog")).toBeNull()
+  expect(router.history.location.pathname).toBe("/admin/c/pages/p1")
+})
+
+it("mounts the inputs only once the entry has loaded, so a numbered slug is kept", async () => {
+  let answer: (value: unknown) => void = () => {}
+  const loaded = new Promise((resolve) => (answer = resolve))
+  const { mock } = serve({ entry: page({ title: "Hello", slug: "hello-2" }) })
+  const original = globalThis.fetch
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === "/api/content/pages/query") await loaded
+      return original(input, init)
+    }),
+  )
+  await open("/admin/c/pages/p1")
+  expect(screen.queryByRole("textbox", { name: "Slug" })).toBeNull()
+  answer(null)
+  const slug = await screen.findByRole("textbox", { name: "Slug" })
+  await tick(2000)
+  expect(slug).toHaveValue("hello-2")
+  expect(calls(mock, "PATCH")).toHaveLength(0)
+})
+
+it("follows the title in an empty slug of an unpublished entry, but not in a published one", async () => {
+  serve({ entry: page({ title: "", slug: null }) })
+  await open("/admin/c/pages/p1")
+  const user = setup()
+  await user.type(await title(), "Big news")
+  expect(screen.getByRole("textbox", { name: "Slug" })).toHaveValue("big-news")
+  expect(screen.getByText("Follows title")).toBeInTheDocument()
+})
+
+it("does not follow the title once the entry is published", async () => {
+  serve({ entry: page({ title: "", slug: null, publishedVersion: 3, publishedAt: "2026-12-10T08:40:00.000Z" }) })
+  await open("/admin/c/pages/p1")
+  const user = setup()
+  await user.type(await title(), "Big news")
+  expect(screen.getByRole("textbox", { name: "Slug" })).toHaveValue("")
+  expect(screen.queryByText("Follows title")).toBeNull()
+})
+
+it("keeps typing made during a save, and takes a slug the server numbered", async () => {
+  let release: () => void = () => {}
+  const { mock, db } = serve({
+    entry: page({ title: "", slug: null }),
+    handlers: {
+      "PATCH /api/content/pages/p1": ({ body }) => {
+        if (body.slug === "hello") return { status: 409, error: { code: "conflict", message: "taken", issues: [{ path: "slug", message: "is taken" }] } }
+        const { version: _v, ...values } = body
+        db.entry = { ...db.entry!, ...values, version: db.entry!.version + 1 }
+        return { data: db.entry }
+      },
+    },
+  })
+  // The second answer waits, so typing goes on while it is out.
+  const original = globalThis.fetch
+  let patches = 0
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "PATCH" && ++patches === 2) await new Promise<void>((resolve) => (release = resolve))
+      return original(input, init)
+    }),
+  )
+  await open("/admin/c/pages/p1")
+  const user = setup()
+  const input = await title()
+  await user.type(input, "Hello")
+  await tick(800)
+  await waitFor(() => expect(patches).toBe(2))
+  await user.type(input, " world")
+  release()
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Slug" })).toHaveValue("hello-world"))
+  expect(input).toHaveValue("Hello world")
+  expect(calls(mock, "PATCH").map((call) => call.body.slug)).toEqual(["hello", "hello-2"])
+
+  // The newer typing is saved next, as typed.
+  await tick(800)
+  await waitFor(() => expect(calls(mock, "PATCH")).toHaveLength(3))
+  expect(calls(mock, "PATCH")[2]?.body).toMatchObject({ title: "Hello world", slug: "hello-world" })
+})
+
+it("takes a slug the server numbered when nothing newer was typed", async () => {
+  const { mock, db } = serve({
+    entry: page({ title: "", slug: null }),
+    handlers: {
+      "PATCH /api/content/pages/p1": ({ body }) => {
+        if (body.slug === "hello") return { status: 409, error: { code: "conflict", message: "taken", issues: [{ path: "slug", message: "is taken" }] } }
+        const { version: _v, ...values } = body
+        db.entry = { ...db.entry!, ...values, version: db.entry!.version + 1 }
+        return { data: db.entry }
+      },
+    },
+  })
+  await open("/admin/c/pages/p1")
+  const user = setup()
+  await user.type(await title(), "Hello")
+  await tick(800)
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Slug" })).toHaveValue("hello-2"))
+  expect(calls(mock, "PATCH").map((call) => call.body.slug)).toEqual(["hello", "hello-2"])
+  expect(screen.getByRole("textbox", { name: "Title" })).toHaveValue("Hello")
+})
+
+it("drops a field the content type no longer has, says so, and stops showing it", async () => {
+  let current: unknown = fullSchema
+  const { mock } = serve({
+    schema: () => current,
+    handlers: {
+      "PATCH /api/content/pages/p1": ({ body }) =>
+        "summary" in body
+          ? { status: 422, error: { code: "invalid", message: "unknown", issues: [{ path: "summary", message: 'there is no field named "summary"' }] } }
+          : { data: page({ ...body, summary: undefined, version: 4 }) },
+    },
+  })
+  await open("/admin/c/pages/p1")
+  const user = setup()
+  await user.type(await title(), "!")
+  await user.type(screen.getByRole("textbox", { name: "Summary" }), "?")
+  const { summary: _summary, ...fields } = fullSchema.collections.pages.fields
+  current = { ...fullSchema, collections: { pages: { ...fullSchema.collections.pages, fields } } }
+  await tick(800)
+  expect(await screen.findByText("These fields were removed from the content type and weren't saved: Summary")).toBeInTheDocument()
+  await waitFor(() => expect(saveState()).toHaveTextContent("Saved"))
+  expect(calls(mock, "PATCH").at(-1)?.body).toEqual({ title: "Home!", version: 3 })
+  expect(screen.queryByRole("textbox", { name: "Summary" })).toBeNull()
+})

@@ -83,10 +83,10 @@ function EntryList({ collection, entity }: { collection: string; entity: EntityD
   const chosen = entries.filter((entry) => selected.has(entry.id))
   const count = total.data
   const first = (page - 1) * PAGE_SIZE + 1
-  const openEditor = (id: string) => void navigate({ to: "/c/$collection/$id" as string, params: { collection, id } as never })
+  const openEditor = (id: string) => void navigate({ to: "/c/$collection/$id", params: { collection, id } })
 
   const newEntry = (
-    <Key variant="primary" icon={<PlusIcon className="size-4" />} onClick={() => void navigate({ to: "/c/$collection/new" as string, params: { collection } as never })}>
+    <Key variant="primary" icon={<PlusIcon className="size-4" />} onClick={() => void navigate({ to: "/c/$collection/new", params: { collection } })}>
       New entry
     </Key>
   )

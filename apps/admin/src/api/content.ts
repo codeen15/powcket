@@ -1,5 +1,5 @@
 import type { SchemaDef } from "@powcket/schema"
-import { api } from "./client.ts"
+import { api, type RequestOptions } from "./client.ts"
 
 export type Role = "owner" | "editor"
 export type User = { id: string; email: string; name: string; role: Role; createdAt: string }
@@ -53,10 +53,10 @@ export async function getEntry(collection: string, id: string): Promise<Entry | 
 export const getSingleton = (name: string) =>
   api<Entry | null>("GET", `/api/singletons/${enc(name)}?q=${enc(JSON.stringify(draft()))}`)
 
-export const createEntry = (collection: string, values: Record<string, unknown>) =>
-  api<Entry>("POST", `/api/content/${enc(collection)}`, values)
-export const saveEntry = (target: Target, values: Record<string, unknown>, version: number) =>
-  api<Entry>("PATCH", base(target), { ...values, version })
+export const createEntry = (collection: string, values: Record<string, unknown>, options?: RequestOptions) =>
+  api<Entry>("POST", `/api/content/${enc(collection)}`, values, options)
+export const saveEntry = (target: Target, values: Record<string, unknown>, version: number, options?: RequestOptions) =>
+  api<Entry>("PATCH", base(target), { ...values, version }, options)
 export const publishEntry = (target: Target, version?: number) =>
   api<Entry>("POST", `${base(target)}/publish`, version === undefined ? {} : { version })
 export const unpublishEntry = (target: Target) => api<Entry>("POST", `${base(target)}/unpublish`)

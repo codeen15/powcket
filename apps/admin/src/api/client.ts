@@ -20,16 +20,36 @@ export class ApiFailure extends Error {
 
 export type Method = "GET" | "POST" | "PATCH" | "DELETE"
 
+export type RequestOptions = {
+  /** Lets the request finish after the page closes, for a save sent while the tab is closing. */
+  keepalive?: boolean
+}
+
 let unauthorized: (() => void) | null = null
+const claims: Array<() => boolean> = []
 
 /** Sets what happens when the server says the session is gone. Pass null to remove it. */
 export function onUnauthorized(handler: (() => void) | null): void {
   unauthorized = handler
 }
 
+/**
+ * Asks `claim` first whenever the server says the session is gone. When it returns true it has dealt with it (an
+ * editor with unsaved changes asks the person to log in again in place), and the handler set by `onUnauthorized`
+ * is not called. Returns a function that removes the claim.
+ */
+export function claimUnauthorized(claim: () => boolean): () => void {
+  claims.push(claim)
+  return () => {
+    const at = claims.indexOf(claim)
+    if (at >= 0) claims.splice(at, 1)
+  }
+}
+
 /** Sends a request to the server this page came from, and returns the `data` of the answer. */
-export async function api<T>(method: Method, path: string, body?: unknown): Promise<T> {
+export async function api<T>(method: Method, path: string, body?: unknown, options: RequestOptions = {}): Promise<T> {
   const init: RequestInit = { method, credentials: "same-origin", headers: { accept: "application/json" } }
+  if (options.keepalive) init.keepalive = true
   if (method !== "GET") {
     // The server refuses a write that is not JSON, so even a write without values sends an empty object.
     init.headers = { ...init.headers, "content-type": "application/json" }
@@ -58,7 +78,7 @@ export async function api<T>(method: Method, path: string, body?: unknown): Prom
       Array.isArray(issues) ? (issues as Issue[]) : [],
       extra,
     )
-    if (response.status === 401) unauthorized?.()
+    if (response.status === 401 && !claims.some((claim) => claim())) unauthorized?.()
     throw failure
   }
   throw new ApiFailure("unexpected", response.status, `The server sent an answer the admin does not understand (${response.status})`)
