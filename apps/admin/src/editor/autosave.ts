@@ -34,7 +34,10 @@ export type AutosaveState = {
 export type Autosave = {
   readonly state: AutosaveState
   change(name: string, value: unknown): void
-  /** Saves now. Resolves once nothing is pending, or saving has stopped on a failure. Never rejects. */
+  /**
+   * Saves now, after any save in flight. A save waiting to retry is tried at once.
+   * Resolves once nothing is pending, or saving has stopped on a failure. Never rejects.
+   */
   flush(): Promise<void>
   /** Saves again after a failure or a new login. */
   retry(): void
@@ -100,7 +103,13 @@ export function createAutosave(options: AutosaveOptions): Autosave {
     if (error !== undefined) state.error = error
     if (staleBy !== undefined) state.staleBy = staleBy
     if (dropped.length > 0) state.dropped = [...dropped]
-    for (const listener of [...listeners]) listener(state)
+    for (const listener of [...listeners]) {
+      try {
+        listener(state)
+      } catch (thrown) {
+        console.error(thrown) // A broken listener must not stop saving
+      }
+    }
   }
 
   function clearTimer() {
@@ -123,14 +132,16 @@ export function createAutosave(options: AutosaveOptions): Autosave {
       if (kind !== "saved") publish("saved")
       return
     }
-    inFlight = attempt().then(() => {
-      inFlight = null
-      if (disposed) return
-      if (again) {
-        again = false
-        start()
-      } else if (!stopped(kind) && pending.size > 0 && timer === null) start()
-    })
+    inFlight = attempt()
+      .catch((thrown: unknown) => console.error(thrown))
+      .then(() => {
+        inFlight = null
+        if (disposed) return
+        if (again) {
+          again = false
+          start()
+        } else if (!stopped(kind) && pending.size > 0 && timer === null) start()
+      })
   }
 
   async function attempt(): Promise<void> {
@@ -164,12 +175,13 @@ export function createAutosave(options: AutosaveOptions): Autosave {
 
   function failed(failure: ApiFailure, batch: Map<string, unknown>, changedDuring: Set<string>) {
     error = failure
-    clearTimer()
     switch (failure.code) {
       case "unauthorized":
+        clearTimer()
         slugRetry = null
         return publish("loggedOut")
       case "stale":
+        clearTimer()
         slugRetry = null
         staleVersion = typeof failure.extra.version === "number" ? failure.extra.version : version
         staleBy = (failure.extra.updatedBy as UpdatedBy | null | undefined) ?? null
@@ -177,24 +189,30 @@ export function createAutosave(options: AutosaveOptions): Autosave {
       case "conflict":
         return conflict(failure, batch, changedDuring)
       case "invalid":
-        return invalid(failure, batch)
+        return invalid(failure, batch, changedDuring)
       case "network":
       case "unexpected":
         slugRetry = null
-        if (retriesDone < retryDelaysMs.length) wait(retryDelaysMs[retriesDone++] ?? 0)
+        if (changedDuring.size > 0) wait(delayMs)
+        else if (retriesDone < retryDelaysMs.length) wait(retryDelaysMs[retriesDone++] ?? 0)
+        else clearTimer()
         return publish("failed")
       default:
-        slugRetry = null
-        return publish("failed")
+        return stop(changedDuring)
     }
+  }
+
+  /** Stops on a failure that a retry of the same values would not fix. A change made during the save still gets its own save. */
+  function stop(changedDuring: Set<string>) {
+    slugRetry = null
+    if (changedDuring.size > 0) wait(delayMs)
+    else clearTimer()
+    publish("failed")
   }
 
   function conflict(failure: ApiFailure, batch: Map<string, unknown>, changedDuring: Set<string>) {
     const field = fieldOf(failure.issues[0]?.path ?? "")
-    if (!batch.has(field) || !options.isFollowingSlug(field)) {
-      slugRetry = null
-      return publish("failed")
-    }
+    if (!batch.has(field) || !options.isFollowingSlug(field)) return stop(changedDuring)
     if (changedDuring.has(field)) {
       // The source made a new slug while this one was out: start again from the new value.
       slugRetry = null
@@ -202,22 +220,16 @@ export function createAutosave(options: AutosaveOptions): Autosave {
       return publish("pending")
     }
     const n = slugRetry ? slugRetry.n + 1 : 2
-    if (n > LAST_SLUG_NUMBER) {
-      slugRetry = null
-      return publish("failed")
-    }
+    if (n > LAST_SLUG_NUMBER) return stop(changedDuring)
     slugRetry = { field, base: String(batch.get(field)), n }
     again = true
     publish("pending")
   }
 
-  function invalid(failure: ApiFailure, batch: Map<string, unknown>) {
+  function invalid(failure: ApiFailure, batch: Map<string, unknown>, changedDuring: Set<string>) {
     const known = options.knownFields()
     const gone = new Set(failure.issues.map((issue) => fieldOf(issue.path)).filter((name) => name !== "" && !known.has(name) && batch.has(name)))
-    if (gone.size === 0) {
-      slugRetry = null
-      return publish("failed")
-    }
+    if (gone.size === 0) return stop(changedDuring)
     for (const name of gone) {
       pending.delete(name)
       unsaved.delete(name)
@@ -245,12 +257,17 @@ export function createAutosave(options: AutosaveOptions): Autosave {
     },
 
     async flush() {
+      let sent = false
       while (!disposed) {
         if (inFlight !== null) {
           await Promise.race([inFlight, disposal])
           continue
         }
-        if (stopped(kind) || pending.size === 0) return
+        if (pending.size === 0 || kind === "stale" || kind === "loggedOut") return
+        // After a failure, a save waiting to retry (or to send a newer change) goes now, unless this flush already sent one.
+        // A failure with nothing scheduled waits for the person.
+        if (kind === "failed" && (timer === null || sent)) return
+        sent = true
         start()
       }
     },

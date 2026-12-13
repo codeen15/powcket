@@ -445,3 +445,91 @@ it("starts nothing after a save that ends once disposed", async () => {
   expect(save).toHaveBeenCalledTimes(1)
   expect(vi.getTimerCount()).toBe(0)
 })
+
+it("a change made during a save that fails with invalid is saved 800 ms later", async () => {
+  const first = deferred<SaveResult>()
+  save.mockReturnValueOnce(first.promise)
+  a.change("title", "")
+  await vi.advanceTimersByTimeAsync(800)
+  a.change("title", "fixed")
+  first.reject(new ApiFailure("invalid", 422, "Some values are not valid", [{ path: "title", message: "is required" }]))
+  await vi.advanceTimersByTimeAsync(0)
+  expect(a.state.kind).toBe("failed") // The refused value is shown until the next save starts
+  expect(a.state.error?.code).toBe("invalid")
+  await vi.advanceTimersByTimeAsync(800)
+  expect(save.mock.calls).toEqual([
+    [{ title: "" }, 1],
+    [{ title: "fixed" }, 1],
+  ])
+  expect(a.state).toMatchObject({ kind: "saved", version: 2 })
+})
+
+it("a change made during a save refused for a typed slug is saved too", async () => {
+  const first = deferred<SaveResult>()
+  save.mockReturnValueOnce(first.promise)
+  a.change("slug", "hello")
+  await vi.advanceTimersByTimeAsync(800)
+  a.change("slug", "hello-there")
+  first.reject(slugTaken())
+  await vi.advanceTimersByTimeAsync(800)
+  expect(save).toHaveBeenLastCalledWith({ slug: "hello-there" }, 1)
+  expect(a.state.kind).toBe("saved")
+})
+
+it("does not number a following slug when another unique field is taken", async () => {
+  following.add("slug")
+  save.mockRejectedValueOnce(new ApiFailure("conflict", 409, "sku is taken", [{ path: "sku", message: "is taken" }]))
+  a.change("slug", "hello")
+  a.change("sku", "A1")
+  await vi.advanceTimersByTimeAsync(800)
+  expect(save).toHaveBeenCalledTimes(1)
+  expect(a.state.kind).toBe("failed")
+  expect(a.state.error?.issues[0]?.path).toBe("sku")
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(save).toHaveBeenCalledTimes(1)
+})
+
+it("keeps saving when a subscriber throws", async () => {
+  const report = vi.spyOn(console, "error").mockImplementation(() => {})
+  a.subscribe((state) => {
+    if (state.kind === "saving") throw new Error("listener broke")
+  })
+  const calm = vi.fn()
+  a.subscribe(calm)
+  a.change("title", "A")
+  await vi.advanceTimersByTimeAsync(800)
+  expect(save).toHaveBeenCalledWith({ title: "A" }, 1)
+  expect(a.state).toMatchObject({ kind: "saved", version: 2 })
+  expect(calm.mock.calls.map(([state]) => state.kind)).toEqual(["pending", "saving", "saved"]) // The others still hear
+  expect(report).toHaveBeenCalled()
+
+  a.change("body", "x")
+  await expect(a.flush()).resolves.toBeUndefined()
+  expect(save).toHaveBeenLastCalledWith({ body: "x" }, 2)
+  expect(a.state.kind).toBe("saved")
+  report.mockRestore()
+})
+
+it("flush tries at once while waiting to retry, and resolves after that try", async () => {
+  save.mockRejectedValue(network())
+  a.change("title", "A")
+  await vi.advanceTimersByTimeAsync(800)
+  expect(save).toHaveBeenCalledTimes(1)
+  await a.flush() // Fails again: resolves without waiting out the next delay
+  expect(save).toHaveBeenCalledTimes(2)
+  expect(a.state.kind).toBe("failed")
+
+  save.mockImplementation(ok)
+  await a.flush()
+  expect(save).toHaveBeenCalledTimes(3)
+  expect(save).toHaveBeenLastCalledWith({ title: "A" }, 1)
+  expect(a.state.kind).toBe("saved")
+})
+
+it("sends once when flush is called twice at the same time", async () => {
+  a.change("title", "A")
+  await Promise.all([a.flush(), a.flush()])
+  expect(save).toHaveBeenCalledTimes(1)
+  expect(save).toHaveBeenCalledWith({ title: "A" }, 1)
+  expect(a.state.kind).toBe("saved")
+})
