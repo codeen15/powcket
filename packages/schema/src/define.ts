@@ -1,6 +1,8 @@
 type Common = {
   /** Stable id, so renaming keeps existing content. Never change it by hand. */
   id?: string
+  /** What the admin shows instead of the name. */
+  label?: string
   /** Enforced when an entry is published. Drafts may be incomplete. */
   required?: boolean
 }
@@ -18,6 +20,7 @@ export type Field = SimpleField | BlocksField
 
 export type EntityDef = {
   id?: string
+  label?: string
   icon?: string
   previewUrl?: string
   fields: Readonly<Record<string, Field>>
@@ -25,6 +28,7 @@ export type EntityDef = {
 
 export type BlockDef = {
   id?: string
+  label?: string
   icon?: string
   fields: Readonly<Record<string, SimpleField>>
 }

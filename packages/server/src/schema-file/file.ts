@@ -1,8 +1,8 @@
 import { readFile, writeFile } from "node:fs/promises"
 import type { SchemaDef } from "@powcket/schema"
-import { parseSchema } from "@powcket/schema/validate"
+import { fillMissingIds, parseSchema } from "@powcket/schema/validate"
 import { readSchemaSource, SchemaFileError } from "./read.ts"
-import { fillMissingIds, replaceSchema } from "./write.ts"
+import { replaceSchema } from "./write.ts"
 
 export type SchemaFile = {
   path: string

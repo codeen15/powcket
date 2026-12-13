@@ -29,6 +29,31 @@ test("parses singletons and blocks", () => {
   expect(parsed.blocks.get("hero")).toBe(parsed.blocksById.get("b_hero"))
 })
 
+test("accepts labels on types and fields", () => {
+  const parsed = parseSchema({
+    collections: {
+      posts: { id: "c_posts", label: "Blog posts", icon: "article", fields: { at: { id: "f_at", type: "date", label: "Published at" } } },
+    },
+    singletons: { site: { id: "s_site", label: "Site", icon: "gear", fields: {} } },
+    blocks: { hero: { id: "b_hero", label: "Hero banner", icon: "star", fields: {} } },
+  })
+  expect(parsed.entities.get("posts")).toMatchObject({ label: "Blog posts", icon: "article" })
+  expect(parsed.entities.get("posts")!.fields.get("at")).toMatchObject({ label: "Published at" })
+  expect(parsed.entities.get("site")).toMatchObject({ label: "Site", icon: "gear" })
+  expect(parsed.blocks.get("hero")).toMatchObject({ label: "Hero banner", icon: "star" })
+})
+
+test("rejects empty and long labels", () => {
+  const withLabel = (label: string) => ({
+    collections: { posts: { id: "c_posts", label, fields: { title: { id: "f_title", type: "text", label } } } },
+  })
+  for (const label of ["", "x".repeat(61)])
+    expect(issuesOf(withLabel(label)).map((issue) => issue.path)).toEqual(
+      expect.arrayContaining(["collections.posts.label", "collections.posts.fields.title.label"]),
+    )
+  expect(issuesOf(withLabel("x".repeat(60)))).toEqual([])
+})
+
 const posts = "collections.posts"
 const cases: [string, (s: any) => void, string][] = [
   ["missing id", (s) => delete s.collections.posts.id, `${posts}.id`],

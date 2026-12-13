@@ -2,7 +2,6 @@ import type { SchemaDef } from "@powcket/schema"
 import { readSchemaSource } from "./read.ts"
 
 const MAX_WIDTH = 100
-const ID_CHARACTERS = "abcdefghijklmnopqrstuvwxyz0123456789"
 
 /** What `powcket dev` writes when there is no schema file yet. */
 export const STARTER_FILE = `import { defineSchema } from "@powcket/schema"
@@ -54,47 +53,4 @@ function sortedEntries(object: object): [string, unknown][] {
     `${/^[A-Za-z_$][\w$]*$/.test(key) ? key : JSON.stringify(key)}: `,
     value,
   ])
-}
-
-/** Gives everything without an id a new one. `added` lists where. Tolerates schemas that aren't valid yet. */
-export function fillMissingIds(schema: SchemaDef): { schema: SchemaDef; added: string[] } {
-  const added: string[] = []
-  const filled = structuredClone(schema) as Record<string, any>
-
-  const fill = (group: unknown, path: string, prefix: string, taken: Set<string>) => {
-    if (!isObject(group)) return
-    for (const item of Object.values(group)) if (isObject(item) && typeof item.id === "string") taken.add(item.id)
-    for (const [name, item] of Object.entries(group)) {
-      if (!isObject(item)) continue
-      if (item.id === undefined) {
-        group[name] = { ...item, id: newId(prefix, taken) }
-        added.push(`${path}.${name}`)
-      }
-      if (prefix !== "f") fill(item.fields, `${path}.${name}.fields`, "f", new Set())
-    }
-  }
-  const taken = new Set<string>()
-  fill(filled.collections, "collections", "c", taken)
-  fill(filled.singletons, "singletons", "s", taken)
-  fill(filled.blocks, "blocks", "b", taken)
-  return { schema: filled as SchemaDef, added }
-}
-
-function newId(prefix: string, taken: Set<string>): string {
-  for (;;) {
-    const id = `${prefix}_${randomCharacters(6)}`
-    if (taken.has(id)) continue
-    taken.add(id)
-    return id
-  }
-}
-
-/** Random lowercase letters and digits. */
-export function randomCharacters(length: number): string {
-  const bytes = crypto.getRandomValues(new Uint32Array(length))
-  return Array.from(bytes, (byte) => ID_CHARACTERS[byte % ID_CHARACTERS.length]).join("")
-}
-
-function isObject(value: unknown): value is Record<string, any> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
 }

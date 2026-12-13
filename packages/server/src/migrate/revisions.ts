@@ -1,9 +1,8 @@
 import type { SchemaDef } from "@powcket/schema"
-import type { ParsedSchema } from "@powcket/schema/validate"
+import { randomCharacters, type ParsedSchema } from "@powcket/schema/validate"
 import { sql, type Kysely } from "kysely"
 import type { Db } from "../db/open.ts"
 import { tableExists } from "../db/tables.ts"
-import { randomCharacters } from "../schema-file/write.ts"
 
 // Names in a schema start with a letter, so this can't clash with one.
 const TABLE = "_schema_revisions"

@@ -11,9 +11,11 @@ export type ParsedEntity = {
   id: string
   name: string
   kind: "collection" | "singleton"
+  label?: string
+  icon?: string
   fields: Map<string, ParsedField>
 }
-export type ParsedBlock = { id: string; name: string; fields: Map<string, ParsedField> }
+export type ParsedBlock = { id: string; name: string; label?: string; icon?: string; fields: Map<string, ParsedField> }
 export type ParsedSchema = {
   entities: Map<string, ParsedEntity>
   blocks: Map<string, ParsedBlock>
@@ -30,7 +32,8 @@ export class SchemaError extends Error {
   }
 }
 
-const common = { id: z.string().optional(), required: z.boolean().optional() }
+const label = z.string().min(1).max(60).optional()
+const common = { id: z.string().optional(), label, required: z.boolean().optional() }
 const unique = z.boolean().optional()
 const simpleFields = [
   z.strictObject({ ...common, type: z.literal("text"), unique }),
@@ -44,12 +47,14 @@ const blocksField = z.strictObject({ ...common, type: z.literal("blocks"), allow
 
 const entityShape = z.strictObject({
   id: z.string().optional(),
+  label,
   icon: z.string().optional(),
   previewUrl: z.string().optional(),
   fields: z.record(z.string(), z.discriminatedUnion("type", [...simpleFields, blocksField])),
 })
 const blockShape = z.strictObject({
   id: z.string().optional(),
+  label,
   icon: z.string().optional(),
   fields: z.record(z.string(), z.discriminatedUnion("type", simpleFields)),
 })
@@ -126,7 +131,7 @@ export function parseSchema(input: unknown): ParsedSchema {
       const path = `${group}.${name}`
       checkName(path, name, RESERVED_ENTITIES, entityNames)
       const id = checkId(path, def.id, prefix, ids)
-      entities.set(name, { id, name, kind, fields: parseFields(path, def, RESERVED_FIELDS) })
+      entities.set(name, { id, name, kind, label: def.label, icon: def.icon, fields: parseFields(path, def, RESERVED_FIELDS) })
     }
   }
   addEntities("collections", "collection", "c")
@@ -138,7 +143,7 @@ export function parseSchema(input: unknown): ParsedSchema {
     const path = `blocks.${name}`
     checkName(path, name, RESERVED_ENTITIES, blockNames)
     const id = checkId(path, def.id, "b", ids)
-    blocks.set(name, { id, name, fields: parseFields(path, def, new Set([...RESERVED_FIELDS, "type"])) })
+    blocks.set(name, { id, name, label: def.label, icon: def.icon, fields: parseFields(path, def, new Set([...RESERVED_FIELDS, "type"])) })
   }
 
   if (issues.length > 0) throw new SchemaError(issues)

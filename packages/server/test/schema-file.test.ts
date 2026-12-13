@@ -6,7 +6,7 @@ import { parseSchema, SchemaError } from "@powcket/schema/validate"
 import { afterEach, beforeEach, expect, test } from "vitest"
 import { loadSchemaFile, saveSchemaFile } from "../src/schema-file/file.ts"
 import { readSchemaSource, SchemaFileError } from "../src/schema-file/read.ts"
-import { fillMissingIds, formatSchema, replaceSchema, STARTER_FILE } from "../src/schema-file/write.ts"
+import { formatSchema, replaceSchema, STARTER_FILE } from "../src/schema-file/write.ts"
 
 let folder: string
 beforeEach(async () => void (folder = await mkdtemp(join(tmpdir(), "powcket-"))))
@@ -168,23 +168,6 @@ test("rewriting keeps everything outside the schema", () => {
   expect(result.endsWith(after)).toBe(true)
   expect(result.replaceAll("\r\n", "")).not.toContain("\n")
   expect(read(result)).toEqual({ collections: { posts: { id: "c_posts", fields: {} } } })
-})
-
-test("fills missing ids and leaves others alone", () => {
-  const schema: SchemaDef = {
-    collections: { posts: { fields: { title: { type: "text" }, slug: { id: "f_slug", type: "slug" } } } },
-    singletons: { site: { id: "s_site", fields: {} } },
-    blocks: { hero: { fields: { heading: { type: "text" } } } },
-  }
-  const before = structuredClone(schema)
-  const { schema: filled, added } = fillMissingIds(schema)
-  expect(schema).toEqual(before)
-  expect(added).toEqual(["collections.posts", "collections.posts.fields.title", "blocks.hero", "blocks.hero.fields.heading"])
-  expect(filled.collections.posts!.id).toMatch(/^c_[a-z0-9]{6}$/)
-  expect(filled.collections.posts!.fields.slug!.id).toBe("f_slug")
-  expect(filled.singletons!.site!.id).toBe("s_site")
-  parseSchema(filled)
-  expect(fillMissingIds(filled)).toEqual({ schema: filled, added: [] })
 })
 
 test("loads a file, filling ids in memory only", async () => {

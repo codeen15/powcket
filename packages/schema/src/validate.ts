@@ -1,5 +1,6 @@
 export * from "./convert.ts"
 export * from "./diff.ts"
+export * from "./ids.ts"
 export * from "./merge.ts"
 export * from "./parse.ts"
 export * from "./values.ts"

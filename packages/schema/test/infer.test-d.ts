@@ -88,3 +88,38 @@ export const bad2: PostInput = { body: [{ type: "hero", by: "id" }] }
 export const bad3: PostInput = { titel: "x" }
 // @ts-expect-error block not allowed here
 export const bad4: PostInput = { body: [{ type: "unused" }] }
+
+const labelled = defineSchema({
+  collections: {
+    authors: {
+      label: "People",
+      fields: {
+        name: { type: "text", required: true, label: "Full name" },
+        posts: { type: "relation", to: "posts", many: true, label: "Their posts" },
+      },
+    },
+    posts: {
+      label: "Blog posts",
+      fields: {
+        title: { type: "text", required: true, label: "Headline" },
+        kind: { type: "select", options: ["a", "b"], label: "Kind" },
+        price: { type: "number", required: true },
+        live: { type: "boolean" },
+        day: { type: "date" },
+        text: { type: "richtext" },
+        extra: { type: "json" },
+        cover: { type: "media" },
+        author: { type: "relation", to: "authors" },
+        body: { type: "blocks", allow: ["hero", "quote"], label: "Content" },
+      },
+    },
+  },
+  blocks: {
+    hero: { label: "Hero banner", fields: { heading: { type: "text", required: true } } },
+    quote: { fields: { by: { type: "relation", to: "authors" } } },
+    unused: { fields: { x: { type: "text" } } },
+  },
+})
+type Labelled = typeof labelled
+expectTypeOf<Entry<Labelled, Labelled["collections"]["posts"]>>().toEqualTypeOf<Post>()
+expectTypeOf<EntryInput<Labelled, Labelled["collections"]["posts"]>>().toEqualTypeOf<PostInput>()
