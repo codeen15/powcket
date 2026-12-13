@@ -118,17 +118,33 @@ export function updateField(schema: SchemaDef, ref: TypeRef, name: string, field
   return replaceFields(schema, ref, { ...fields, [name]: id === undefined ? field : { ...field, id } })
 }
 
+/**
+ * Gives a field another type, in the same place. It keeps its id, label and Required, and its other settings start
+ * again from the new type's defaults, as for a new field. A slug that took its value from it no longer does when it
+ * stops being text. A blocks field can't go in a block.
+ */
+export function changeFieldType(schema: SchemaDef, ref: TypeRef, name: string, type: Field["type"]): SchemaDef {
+  if (ref.group === "blocks" && type === "blocks") throw new Error("A block can't have a blocks field")
+  const fields = fieldsOf(schema, ref)
+  const existing = fields[name]
+  if (!existing) throw new Error(`There is no field named "${name}"`)
+  if (existing.type === type) return schema
+  const { id, label, required } = existing
+  const field = {
+    ...(id === undefined ? {} : { id }),
+    type,
+    ...(label === undefined ? {} : { label }),
+    ...(required === undefined ? {} : { required }),
+    ...defaultsFor(schema, type),
+  } as Field
+  const changed = { ...fields, [name]: field }
+  return replaceFields(schema, ref, type === "text" ? changed : withoutSource(changed, name))
+}
+
 /** Removes a field. Slugs that took their value from it no longer do. */
 export function deleteField(schema: SchemaDef, ref: TypeRef, name: string): SchemaDef {
   const { [name]: _removed, ...rest } = fieldsOf(schema, ref)
-  const cleared = Object.fromEntries(
-    Object.entries(rest).map(([other, field]) => {
-      if (field.type !== "slug" || field.from !== name) return [other, field]
-      const { from: _from, ...slug } = field
-      return [other, slug as Field]
-    }),
-  )
-  return replaceFields(schema, ref, cleared)
+  return replaceFields(schema, ref, withoutSource(rest, name))
 }
 
 /** Puts a field at a place in the order (0 is first). A place past either end means that end. */
@@ -254,6 +270,17 @@ function replaceType(schema: SchemaDef, ref: TypeRef, type: Type): SchemaDef {
 
 function replaceFields(schema: SchemaDef, ref: TypeRef, fields: Fields): SchemaDef {
   return replaceType(schema, ref, { ...typeOf(schema, ref), fields } as Type)
+}
+
+/** The fields, with no slug taking its value from `source` any more. */
+function withoutSource(fields: Fields, source: string): Fields {
+  return Object.fromEntries(
+    Object.entries(fields).map(([name, field]) => {
+      if (field.type !== "slug" || field.from !== source) return [name, field]
+      const { from: _from, ...slug } = field
+      return [name, slug as Field]
+    }),
+  )
 }
 
 /** Every field of every type, with the type it is in. */

@@ -13,8 +13,9 @@ import {
 } from "@dnd-kit/core"
 import { SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy } from "@dnd-kit/sortable"
 import { PlusIcon } from "@phosphor-icons/react/dist/csr/Plus"
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react"
+import { useEffect, useId, useRef, useState } from "react"
 import { Key } from "../components/Key.tsx"
+import { useReducedMotion } from "../components/useReducedMotion.ts"
 import type { FieldContext, FieldProps } from "../fields/FieldShell.tsx"
 import { labelOf } from "../schema/label.ts"
 import { useSchema } from "../schema/useSchema.ts"
@@ -32,18 +33,6 @@ const FOCUSABLE = 'input:not([type="hidden"]), textarea, select, button, [conten
 
 const instructions =
   "To move a block, focus its handle and press Space to pick it up. Use the up and down arrow keys to move it, press Space to drop it, or Esc to cancel."
-
-const reducedMotion = "(prefers-reduced-motion: reduce)"
-function useReducedMotion(): boolean {
-  return useSyncExternalStore(
-    (changed) => {
-      const query = window.matchMedia?.(reducedMotion)
-      query?.addEventListener("change", changed)
-      return () => query?.removeEventListener("change", changed)
-    },
-    () => window.matchMedia?.(reducedMotion).matches ?? false,
-  )
-}
 
 type Focus = { id: string; to: "field" | "heading" | "more" } | { to: "add" }
 type Removed = { item: BlockItem; index: number }

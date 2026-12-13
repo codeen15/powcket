@@ -9,12 +9,9 @@ import { Field } from "../components/ui/form.tsx"
 import { Input } from "../components/ui/input.tsx"
 import { labelOf } from "../schema/label.ts"
 import { deleteType, renameType, setTypeSettings, type TypeRef } from "./draft.ts"
-import { nameFromLabel } from "./names.ts"
+import { BAD_NAME, followingName, RENAME_NOTE, unusableName } from "./names.ts"
 import { GROUPS } from "./TypeList.tsx"
 
-const RENAME_NOTE = "Renaming keeps existing values. Code that uses the old name needs updating."
-// The schema package's own words for a name it refuses (packages/schema/src/parse.ts)
-const BAD_NAME = "must start with a lowercase letter and use up to 30 letters and digits"
 const MAX_NAME = 30
 
 /** The selected type's label, name in code and Delete, above its fields. */
@@ -147,20 +144,9 @@ function takenNames(schema: SchemaDef, { group, name }: TypeRef): Set<string> {
 
 /** Why a typed name can't be used for the type, or null. The rest of the rules show as the schema's own issues. */
 function problemWith(value: string, taken: Set<string>, group: TypeRef["group"]): string | null {
-  if (value === "" || /^[0-9]/.test(value)) return `Name in code ${BAD_NAME}`
+  if (unusableName(value)) return `Name in code ${BAD_NAME}`
   if (taken.has(value)) return group === "blocks" ? `Another block is already called ${value}` : `Another collection or singleton is already called ${value}`
   return null
-}
-
-/** The name a new type's label makes, with a number after it when another type has it. Null when it makes none. */
-function followingName(label: string, taken: Set<string>): string | null {
-  const name = nameFromLabel(label)
-  if (!name) return null
-  for (let number = 1; ; number++) {
-    const suffix = number === 1 ? "" : String(number)
-    const candidate = name.slice(0, MAX_NAME - suffix.length) + suffix
-    if (!taken.has(candidate)) return candidate
-  }
 }
 
 /** The schema's issue at `path`, after the input's label: "Name in code is a reserved name". */

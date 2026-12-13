@@ -1,4 +1,4 @@
-import type { BlockDef, EntityDef, SchemaDef } from "@powcket/schema"
+import type { BlockDef, EntityDef, Field, SchemaDef } from "@powcket/schema"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useBlocker, useNavigate } from "@tanstack/react-router"
 import { useEffect, useMemo, useReducer, useRef, useState } from "react"
@@ -6,9 +6,10 @@ import { lockSchema, schemaStateQuery, unlockSchema, type SchemaState } from "..
 import { Confirm } from "../components/Confirm.tsx"
 import { Key } from "../components/Key.tsx"
 import { contentTypesRoute, type BuilderSearch } from "../routes/content-types.tsx"
-import { labelOf } from "../schema/label.ts"
-import { addType, countChanges, issuesOf, type Group, type TypeRef } from "./draft.ts"
+import { AddFieldMenu } from "./AddFieldMenu.tsx"
+import { addField, addType, countChanges, deleteField, issuesOf, moveField, type Group, type TypeRef } from "./draft.ts"
 import { FieldList } from "./FieldList.tsx"
+import { FieldSettings } from "./FieldSettings.tsx"
 import { LockBanner } from "./LockBanner.tsx"
 import { GROUPS, TypeList } from "./TypeList.tsx"
 import { TypeSettings } from "./TypeSettings.tsx"
@@ -57,9 +58,11 @@ function Builder({ state, refreshError }: { state: SchemaState; refreshError: st
   const { base, current } = draft
   const editable = state.mode === "dev" || state.lock?.locked === false
 
-  // Old addresses of renamed types, so the selection follows a rename instead of going back to the first type
+  // Old addresses of renamed types, and old names of renamed fields (after their type's address), so the selection
+  // follows a rename instead of going back to the first type, or to no field
   const renamed = useRef(new Map<string, string>()).current
-  const selection = select(current, search, renamed)
+  const renamedFields = useRef(new Map<string, string>()).current
+  const selection = select(current, search, renamed, renamedFields)
   useEffect(() => {
     if (selection.key === search.type && selection.field === search.field) return
     const next: BuilderSearch = {}
@@ -68,7 +71,25 @@ function Builder({ state, refreshError }: { state: SchemaState; refreshError: st
     void navigate({ to: "/content-types", search: next, replace: true })
   }, [navigate, selection.key, selection.field, search.type, search.field])
 
-  /** New types whose name was typed by hand, so it no longer follows the label. */
+  // Focus moves after the change it follows has rendered: to a new field's settings, or to the field that took a
+  // deleted one's place
+  const pendingFocus = useRef<{ to: "settings"; field: string } | { to: "row"; field: string } | { to: "add" } | null>(null)
+  useEffect(() => {
+    const focus = pendingFocus.current
+    if (!focus) return
+    if (focus.to === "settings") {
+      // The new field is selected once the address has caught up
+      if (selection.field !== focus.field) return
+      document.querySelector<HTMLElement>("[data-field-heading]")?.focus()
+    } else if (focus.to === "row") {
+      document.querySelector<HTMLElement>(`[data-field-row="${CSS.escape(focus.field)}"] a`)?.focus()
+    } else {
+      document.querySelector<HTMLElement>("[data-add-field] button")?.focus()
+    }
+    pendingFocus.current = null
+  })
+
+  /** New types and fields (by id) whose name was typed by hand, so it no longer follows the label. */
   const [namedByHand, setNamedByHand] = useState<ReadonlySet<string>>(new Set())
   const issues = useMemo(() => issuesOf(current), [current])
 
@@ -97,7 +118,28 @@ function Builder({ state, refreshError }: { state: SchemaState; refreshError: st
   const type = selection.type
   const savedType = ref && type ? savedVersion(base, ref, type) : undefined
   const handKey = ref && type ? (type.id ?? selection.key!) : ""
-  const field = selection.field && type ? type.fields[selection.field] : undefined
+  const field: Field | undefined = selection.field && type ? type.fields[selection.field] : undefined
+  const fieldHandKey = field ? (field.id ?? `${selection.key}.${selection.field}`) : ""
+  const savedField = field !== undefined && savedType !== undefined && hasField(savedType, selection.field!, field.id)
+  const markNamedByHand = (key: string) => setNamedByHand((before) => (before.has(key) ? before : new Set(before).add(key)))
+
+  function addNewField(fieldType: Field["type"], label: string) {
+    if (!ref) return
+    const added = addField(current, ref, fieldType, label)
+    dispatch({ kind: "change", schema: added.schema })
+    pendingFocus.current = { to: "settings", field: added.name }
+    void navigate({ to: "/content-types", search: { type: selection.key, field: added.name } })
+  }
+
+  function deleteSelectedField() {
+    if (!ref || !type || !selection.field) return
+    const names = Object.keys(type.fields)
+    const at = names.indexOf(selection.field)
+    const neighbour = names[at + 1] ?? names[at - 1]
+    dispatch({ kind: "change", schema: deleteField(current, ref, selection.field) })
+    pendingFocus.current = neighbour === undefined ? { to: "add" } : { to: "row", field: neighbour }
+    void navigate({ to: "/content-types", search: { type: selection.key }, replace: true })
+  }
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -140,25 +182,42 @@ function Builder({ state, refreshError }: { state: SchemaState; refreshError: st
                   if (renamedTo) renamed.set(selection.key!, `${ref.group}.${renamedTo}`)
                   dispatch({ kind: "change", schema })
                 }}
-                onNameEdited={() => setNamedByHand((before) => (before.has(handKey) ? before : new Set(before).add(handKey)))}
+                onNameEdited={() => markNamedByHand(handKey)}
               />
               <FieldList
                 schema={current}
                 typeKey={selection.key!}
                 fields={type.fields}
                 isUnsaved={(name, each) => !savedType || !hasField(savedType, name, each.id)}
+                movable={editable}
+                onMove={(name, toIndex) => dispatch({ kind: "change", schema: moveField(current, ref, name, toIndex) })}
               />
+              <div data-add-field>
+                <AddFieldMenu inBlock={ref.group === "blocks"} onAdd={addNewField} />
+              </div>
             </>
           ) : (
             <p className="text-muted">No content types yet. Add a collection to start.</p>
           )}
         </div>
         <aside aria-label="Field settings" className="flex w-72 shrink-0 flex-col gap-3 overflow-y-auto border-l border-solid border-line p-4">
-          {field && selection.field ? (
-            <div className="flex min-w-0 flex-col">
-              <h2 className="truncate text-lg font-semibold">{field.label ?? labelOf(selection.field)}</h2>
-              <code className="truncate text-sm text-muted">{selection.field}</code>
-            </div>
+          {ref && field && selection.field ? (
+            <FieldSettings
+              key={fieldHandKey}
+              schema={current}
+              typeRef={ref}
+              name={selection.field}
+              field={field}
+              saved={savedField}
+              following={!savedField && !namedByHand.has(fieldHandKey)}
+              issues={issues}
+              onChange={(schema, renamedTo) => {
+                if (renamedTo) renamedFields.set(`${selection.key}.${selection.field}`, renamedTo)
+                dispatch({ kind: "change", schema })
+              }}
+              onNameEdited={() => markNamedByHand(fieldHandKey)}
+              onDelete={deleteSelectedField}
+            />
           ) : (
             <p className="text-muted">Select a field to see its settings.</p>
           )}
@@ -195,10 +254,15 @@ function Builder({ state, refreshError }: { state: SchemaState; refreshError: st
 type Selection = { key?: string; ref?: TypeRef; type?: Type; field?: string }
 
 /**
- * What the address selects in the working copy. A renamed type is found by its old address. A missing or unknown
+ * What the address selects in the working copy. A renamed type or field is found by its old address. A missing or unknown
  * type means the first type with no field, and a field the type doesn't have means none.
  */
-function select(schema: SchemaDef, search: BuilderSearch, renamed: ReadonlyMap<string, string>): Selection {
+function select(
+  schema: SchemaDef,
+  search: BuilderSearch,
+  renamed: ReadonlyMap<string, string>,
+  renamedFields: ReadonlyMap<string, string>,
+): Selection {
   let key = search.type
   const seen = new Set<string>()
   while (key !== undefined && !findType(schema, key) && renamed.has(key) && !seen.has(key)) {
@@ -214,6 +278,11 @@ function select(schema: SchemaDef, search: BuilderSearch, renamed: ReadonlyMap<s
     fieldName = undefined
   }
   if (!found) return {}
+  const seenFields = new Set<string>()
+  while (fieldName !== undefined && !Object.hasOwn(found.type.fields, fieldName) && !seenFields.has(fieldName)) {
+    seenFields.add(fieldName)
+    fieldName = renamedFields.get(`${key}.${fieldName}`)
+  }
   const field = fieldName !== undefined && Object.hasOwn(found.type.fields, fieldName) ? fieldName : undefined
   return { key, ref: found.ref, type: found.type, field }
 }

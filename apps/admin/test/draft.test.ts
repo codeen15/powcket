@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import {
   addField,
   addType,
+  changeFieldType,
   countChanges,
   deleteField,
   deleteType,
@@ -220,6 +221,23 @@ describe("moving and updating fields", () => {
     const schema = updateField(sample(), news, "author", { type: "relation", to: "authors", many: true, label: "Writers" })
     expect(fieldNames(schema, news)).toEqual(["title", "slug", "author", "body", "status"])
     expect(field(schema, news, "author")).toEqual({ id: "f_author", type: "relation", to: "authors", many: true, label: "Writers" })
+  })
+
+  it("changeFieldType keeps the id, label and Required, and gives the new type its defaults", () => {
+    const withUnique = updateField(sample(), news, "title", { type: "text", label: "Title", required: true, unique: true })
+    const relation = changeFieldType(withUnique, news, "title", "relation")
+    expect(fieldNames(relation, news)).toEqual(["title", "slug", "author", "body", "status"])
+    expect(field(relation, news, "title")).toEqual({ id: "f_title", type: "relation", label: "Title", required: true, to: "news" })
+    expect(field(changeFieldType(sample(), news, "status", "select"), news, "status")).toEqual(field(sample(), news, "status"))
+    expect(field(changeFieldType(sample(), news, "status", "blocks"), news, "status")).toEqual({ id: "f_status", type: "blocks", allow: ["hero", "quote"] })
+    expect(field(changeFieldType(sample(), news, "author", "select"), news, "author")).toEqual({ id: "f_author", type: "select", label: "Author", options: ["Option 1"] })
+    expect(() => changeFieldType(sample(), hero, "heading", "blocks")).toThrow()
+  })
+
+  it("changeFieldType takes a slug's source away when it is no longer text", () => {
+    const schema = changeFieldType(sample(), news, "title", "richtext")
+    expect(field(schema, news, "slug")).toEqual({ id: "f_slug", type: "slug" })
+    expect(issuesOf(schema)).toEqual([])
   })
 
   it("sets a type's label and icon, and clears them when empty", () => {
