@@ -13,6 +13,7 @@ const STATUS = {
   destructive: 409,
   blocked: 409,
   unpulled: 409,
+  in_use: 409,
   length_required: 411,
   too_large: 413,
   unsupported_media: 415,

@@ -1,13 +1,14 @@
 import { fileURLToPath } from "node:url"
 import type { SchemaDef } from "@powcket/schema"
 import type { ParsedSchema } from "@powcket/schema/validate"
-import { Hono } from "hono"
+import { Hono, type Context } from "hono"
 import { bodyLimit } from "hono/body-limit"
 import { cors } from "hono/cors"
 import type { Store } from "../content/store.ts"
 import type { Db } from "../db/open.ts"
 import { ApiError } from "../errors.ts"
 import { MAX_THUMBNAIL, type Files } from "../files/files.ts"
+import { findUsage } from "../files/usage.ts"
 import type { SchemaControl } from "../schema-control.ts"
 import { checkOrigin, identify, routesOf, type Env } from "./access.ts"
 import { addAdminRoutes } from "./admin.ts"
@@ -89,9 +90,10 @@ export function createApp(options: AppOptions): Hono {
   const route = routesOf(app, auth)
   route("GET", "/api/health", "open", (c) => c.json({ data: "ok" }))
   addAuthRoutes(route, options)
-  addContentRoutes(route, store, schema)
+  const baseOf = (c: Context<Env>) => publicUrl ?? new URL(c.req.url).origin
+  addContentRoutes(route, store, schema, baseOf)
   addSchemaRoutes(route, db, def, options.schemaControl)
-  addFileRoutes(app, route, files, (c) => publicUrl ?? new URL(c.req.url).origin)
+  addFileRoutes(app, route, { files, baseOf, usageOf: (id) => findUsage(db, schema, id) })
   addAdminRoutes(app, options.adminDir ?? ADMIN_DIR)
   return app as unknown as Hono
 }

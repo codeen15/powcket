@@ -3,6 +3,22 @@ import type { BlocksField, EntityDef, NumberField, RelationField, SchemaDef, Sel
 export type Stage = "draft" | "published"
 export type Ref = { id: string }
 export type RefInput = string | Ref
+/** A file, as `include` gives it. */
+export type MediaFile = {
+  id: string
+  url: string
+  /** The name it was uploaded with. */
+  name: string
+  /** Such as "image/png". */
+  type: string
+  /** In bytes. */
+  size: number
+  /** Null if it isn't a picture, or one whose size couldn't be read. */
+  width: number | null
+  height: number | null
+  /** Describes a picture to people who can't see it. "" if nobody wrote one. */
+  alt: string
+}
 export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue }
 export type RichText = { type: "doc"; content?: JsonValue[] }
 export type System = { id: string; version: number; createdAt: string; updatedAt: string; publishedAt: string | null }
@@ -26,9 +42,7 @@ type ScalarOut<F> = F extends SelectField
         ? RichText
         : F extends { type: "json" }
           ? JsonValue
-          : F extends { type: "media" }
-            ? Ref
-            : string
+          : string
 
 type SubInclude<I> = I extends { include: infer X } ? X : {}
 
@@ -53,6 +67,13 @@ type Included<S extends SchemaDef, F extends RelationField, St extends Stage, I>
     ? Ref[]
     : Nullable<F, St, Ref>
 
+/** The file may be deleted, so an included one can be null even when required. */
+type MediaOut<F, St extends Stage, I> = undefined extends I
+  ? MediaOut<F, St, Exclude<I, undefined>> | Nullable<F, St, Ref>
+  : [I] extends [true]
+    ? MediaFile | null
+    : Nullable<F, St, Ref>
+
 // N is a naked type parameter, so a union of names becomes a union of items.
 type BlockItem<S extends SchemaDef, N, St extends Stage, I> = N extends keyof BlocksOf<S>
   ? Simplify<
@@ -66,7 +87,9 @@ type FieldOut<S extends SchemaDef, F, St extends Stage, I> = F extends RelationF
   ? RelationOut<S, F, St, I>
   : F extends BlocksField
     ? BlockItem<S, F["allow"][number], St, I>[]
-    : Nullable<F, St, ScalarOut<F>>
+    : F extends { type: "media" }
+      ? MediaOut<F, St, I>
+      : Nullable<F, St, ScalarOut<F>>
 
 /** An entry as the API returns it. `I` is the `include` that was asked for. */
 export type Entry<S extends SchemaDef, E extends EntityDef, St extends Stage = "published", I = {}> = Simplify<

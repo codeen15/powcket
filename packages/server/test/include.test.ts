@@ -3,7 +3,7 @@ import { expect, test } from "vitest"
 import { createStore } from "../src/content/store.ts"
 import { createTables, describeEachDb, type OpenDb } from "./databases.ts"
 import { failure } from "./failure.ts"
-import { blog } from "./fixtures.ts"
+import { blog, insertFile } from "./fixtures.ts"
 
 async function setUp(open: OpenDb, log?: (event: LogEvent) => void) {
   const db = await open({ log })
@@ -14,12 +14,13 @@ async function setUp(open: OpenDb, log?: (event: LogEvent) => void) {
     await store.publish(entity, id)
     return id
   }
-  return { store, publishNew }
+  return { db, store, publishNew }
 }
 
 describeEachDb("include", (open) => {
   test("includes one, many in order, and nested relations", async () => {
-    const { store, publishNew } = await setUp(open)
+    const { db, store, publishNew } = await setUp(open)
+    await insertFile(db, "m1")
     const company = await publishNew("companies", { name: "Acme" })
     const author = await publishNew("authors", { name: "Ann", company })
     const red = await publishNew("tags", { name: "red" })
@@ -33,7 +34,7 @@ describeEachDb("include", (open) => {
         { id: red, name: "red" },
         { id: blue, name: "blue" },
       ],
-      cover: { id: "m1" },
+      cover: { id: "m1", name: "A photo.png" },
     })
     const [plain] = await store.find("posts", {})
     expect(plain).toMatchObject({ author: { id: author }, tags: [{ id: red }, { id: blue }] })

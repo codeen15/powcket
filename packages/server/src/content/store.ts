@@ -27,13 +27,16 @@ export type { Actor }
 /** `by` is who makes the change. `version` is the draft version the change is based on, and is refused if it isn't the latest. */
 export type WriteOptions = { by?: Actor | null; version?: number }
 
+/** `filesBase` goes in front of the addresses of included files, such as "https://cms.example.com". */
+export type ReadOptions = { filesBase?: string }
+
 export interface Store {
   /** Returns the matching entries of a collection. `query` is checked against the schema. */
-  find(entity: string, query: unknown): Promise<EntryJson[]>
+  find(entity: string, query: unknown, options?: ReadOptions): Promise<EntryJson[]>
   /** Counts the matching entries, ignoring `limit` and `offset`. */
   count(entity: string, query: unknown): Promise<number>
   /** Returns a singleton's entry, or null if it has none at the requested stage. */
-  getSingleton(name: string, query: unknown): Promise<EntryJson | null>
+  getSingleton(name: string, query: unknown, options?: ReadOptions): Promise<EntryJson | null>
   /** Creates a draft and returns it. */
   create(entity: string, input: unknown, options?: WriteOptions): Promise<EntryJson>
   /** Changes the given fields of the draft and returns it. Fails with `stale` if `options.version` isn't the latest. */
@@ -88,7 +91,7 @@ export function createStore(db: Db, schema: ParsedSchema): Store {
     return query.status ? staged.where(statusSql(entity, "entry", query.status)) : staged
   }
 
-  async function runQuery(entity: ParsedEntity, query: Query): Promise<EntryJson[]> {
+  async function runQuery(entity: ParsedEntity, query: Query, { filesBase = "" }: ReadOptions = {}): Promise<EntryJson[]> {
     let select = filtered(entity, query, kysely.selectFrom(`${entity.name} as entry`).selectAll("entry"))
     if (query.stage === "draft") select = select.select(publishedVersionSql(entity, "entry").as("publishedVersion"))
     const order = query.orderBy.length > 0 ? query.orderBy : [{ column: "createdAt", direction: "desc" } as const]
@@ -99,7 +102,7 @@ export function createStore(db: Db, schema: ParsedSchema): Store {
     const links = await loadLinks(kysely, entity, query.stage, rows.map((row) => row.id))
     const names = query.stage === "draft" ? await namesOf(kysely, rows.map((row) => row.updatedBy)) : undefined
     const entries = rows.map((row) => fromRow(schema, entity, row, links.get(row.id)!, names))
-    await applyIncludes({ db, schema, stage: query.stage }, entries, query.include)
+    await applyIncludes({ db, schema, stage: query.stage, filesBase }, entries, query.include)
     return entries
   }
 
@@ -214,9 +217,9 @@ export function createStore(db: Db, schema: ParsedSchema): Store {
       .execute()
 
   return {
-    async find(name, raw) {
+    async find(name, raw, options) {
       const entity = entityNamed(name, "collection")
-      return runQuery(entity, parseQuery(schema, entity, raw))
+      return runQuery(entity, parseQuery(schema, entity, raw), options)
     },
 
     async count(name, raw) {
@@ -230,9 +233,9 @@ export function createStore(db: Db, schema: ParsedSchema): Store {
       return Number(row.count) // Postgres returns large numbers as text
     },
 
-    async getSingleton(name, raw) {
+    async getSingleton(name, raw, options) {
       const entity = entityNamed(name, "singleton")
-      const [entry] = await runQuery(entity, parseQuery(schema, entity, raw))
+      const [entry] = await runQuery(entity, parseQuery(schema, entity, raw), options)
       return entry ?? null
     },
 

@@ -1,5 +1,7 @@
 import { defineSchema } from "@powcket/schema"
 import { parseSchema } from "@powcket/schema/validate"
+import { createAuthTables, FILES } from "../src/auth/tables.ts"
+import type { Db } from "../src/db/open.ts"
 
 export const blogSchema = defineSchema({
   collections: {
@@ -66,3 +68,13 @@ export const blogSchema = defineSchema({
 })
 
 export const blog = parseSchema(blogSchema)
+
+/** Records a file without storing one, for tests that only point to it. */
+export async function insertFile(db: Db, id: string): Promise<void> {
+  await createAuthTables(db)
+  const about = { name: "a-photo.png", originalName: "A photo.png", type: "image/png", kind: "image", size: 12, width: 3, height: 2 }
+  await db.kysely
+    .insertInto(FILES)
+    .values({ id, ...about, alt: "A bike", thumbnail: "_thumb.webp", createdAt: "2026-01-01T00:00:00.000Z", createdBy: "user:1" })
+    .execute()
+}

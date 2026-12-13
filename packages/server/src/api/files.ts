@@ -1,6 +1,7 @@
 import type { Context, Hono } from "hono"
 import { keyOf, readFileQuery, type FileRecord, type Files } from "../files/files.ts"
 import { opensInBrowser } from "../files/inspect.ts"
+import type { Usage } from "../files/usage.ts"
 import type { Range } from "../files/storage.ts"
 import { ApiError } from "../errors.ts"
 import { bodyOf, idOf, type AddRoute, type Env } from "./access.ts"
@@ -12,7 +13,15 @@ export const takesFile = (method: string, path: string): "upload" | "thumbnail" 
 /** Any website may show files, and no browser may guess what they are. */
 const SHARED = { "X-Content-Type-Options": "nosniff", "Access-Control-Allow-Origin": "*", "Cross-Origin-Resource-Policy": "cross-origin" }
 
-export function addFileRoutes(app: Hono<Env>, route: AddRoute, files: Files, baseOf: (c: Context<Env>) => string | Promise<string>): void {
+export type FileRouteOptions = {
+  files: Files
+  /** What goes in front of the addresses of files in an answer. */
+  baseOf(c: Context<Env>): string | Promise<string>
+  /** The entries that use a file. */
+  usageOf(id: string): Promise<Usage[]>
+}
+
+export function addFileRoutes(app: Hono<Env>, route: AddRoute, { files, baseOf, usageOf }: FileRouteOptions): void {
   const answer = async (c: Context<Env>, file: FileRecord, status: 200 | 201 = 200) => c.json({ data: fileJson(file, await baseOf(c)) }, status)
 
   route("GET", "/api/files", "drafts", async (c) => {
@@ -20,7 +29,10 @@ export function addFileRoutes(app: Hono<Env>, route: AddRoute, files: Files, bas
     const base = await baseOf(c)
     return c.json({ data: { files: found.map((file) => fileJson(file, base)), total, maxUpload: files.maxUpload } })
   })
-  route("GET", "/api/files/:id", "drafts", async (c) => answer(c, await files.get(idOf(c, "file"))))
+  route("GET", "/api/files/:id", "drafts", async (c) => {
+    const file = await files.get(idOf(c, "file"))
+    return c.json({ data: { ...fileJson(file, await baseOf(c)), usage: await usageOf(file.id) } })
+  })
   route("POST", "/api/files", "write", async (c) => {
     const length = c.req.header("content-length")
     if (length === undefined || !/^\d+$/.test(length)) throw new ApiError("length_required", "Send the size of the file as Content-Length")
@@ -39,7 +51,10 @@ export function addFileRoutes(app: Hono<Env>, route: AddRoute, files: Files, bas
     answer(c, await files.setThumbnail(idOf(c, "file"), new Uint8Array(await c.req.arrayBuffer()))),
   )
   route("DELETE", "/api/files/:id", "write", async (c) => {
-    await files.remove(idOf(c, "file"))
+    const { id } = await files.get(idOf(c, "file"))
+    const usage = c.req.query("force") === "true" ? [] : await usageOf(id)
+    if (usage.length > 0) throw new ApiError("in_use", "This file is used in content. Add ?force=true to delete it anyway.", [], { usage })
+    await files.remove(id)
     return c.json({ data: null })
   })
 

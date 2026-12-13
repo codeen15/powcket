@@ -1,6 +1,7 @@
 import type { Stage } from "@powcket/schema"
 import type { Issue, ParsedEntity, ParsedField, ParsedSchema, StoredBlock } from "@powcket/schema/validate"
 import type { Kysely } from "kysely"
+import { FILES } from "../auth/tables.ts"
 import { isManyRelation, joinTable } from "../db/tables.ts"
 
 const BATCH = 500
@@ -63,13 +64,16 @@ export async function replaceLinks(
   for (const batch of inBatches(rows)) await db.insertInto(table).values(batch).execute()
 }
 
+/** `to` is the table with the target, which is `FILES` for media. */
 type Reference = { to: string; id: string; path: string }
 
-/** Lists every reference in an entry's values, including those inside blocks. */
+/** Lists every reference in an entry's values, to entries and to files, including those inside blocks. */
 function referencesIn(schema: ParsedSchema, entity: ParsedEntity, data: Record<string, unknown>): Reference[] {
   const refs: Reference[] = []
   const collect = (field: ParsedField, value: unknown, path: string) => {
-    if (field.type !== "relation" || value === null || value === undefined) return
+    if (value === null || value === undefined) return
+    if (field.type === "media") refs.push({ to: FILES, id: value as string, path })
+    if (field.type !== "relation") return
     if (field.many) (value as string[]).forEach((id, n) => refs.push({ to: field.to, id, path: `${path}.${n}` }))
     else refs.push({ to: field.to, id: value as string, path })
   }
@@ -105,11 +109,12 @@ export async function findMissingTargets(
   for (const to of new Set(refs.map((ref) => ref.to))) {
     const ids = [...new Set(refs.filter((ref) => ref.to === to).map((ref) => ref.id))]
     for (const batch of inBatches(ids)) {
-      const rows = await db.selectFrom(to).select("id").where("stage", "=", "draft").where("id", "in", batch).execute()
+      const targets = db.selectFrom(to).select("id").where("id", "in", batch)
+      const rows = await (to === FILES ? targets : targets.where("stage", "=", "draft")).execute()
       for (const row of rows) found.add(`${to}/${row.id}`)
     }
   }
   return refs
     .filter((ref) => !found.has(`${ref.to}/${ref.id}`))
-    .map((ref) => ({ path: ref.path, message: `there is no entry "${ref.id}" in "${ref.to}"` }))
+    .map((ref) => ({ path: ref.path, message: ref.to === FILES ? `there is no file "${ref.id}"` : `there is no entry "${ref.id}" in "${ref.to}"` }))
 }

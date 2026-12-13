@@ -1,6 +1,6 @@
 import { defineSchema } from "@powcket/schema"
 import { expectTypeOf } from "vitest"
-import { createClient, type FindQuery } from "../src/index.ts"
+import { createClient, type FindQuery, type MediaFile } from "../src/index.ts"
 
 const schema = defineSchema({
   collections: {
@@ -16,12 +16,13 @@ const schema = defineSchema({
         author: { type: "relation", to: "authors" },
         editor: { type: "relation", to: "authors", required: true },
         body: { type: "blocks", allow: ["hero", "quote"] },
+        cover: { type: "media", required: true },
       },
     },
   },
   singletons: { siteSettings: { fields: { name: { type: "text", required: true } } } },
   blocks: {
-    hero: { fields: { heading: { type: "text", required: true } } },
+    hero: { fields: { heading: { type: "text", required: true }, image: { type: "media" } } },
     quote: { fields: { by: { type: "relation", to: "authors" } } },
     unused: { fields: { x: { type: "text" } } },
   },
@@ -60,6 +61,22 @@ export async function types() {
   expectTypeOf((await cms.posts.create({})).title).toEqualTypeOf<string | null>()
   expectTypeOf((await cms.posts.publish("id")).title).toEqualTypeOf<string>()
   expectTypeOf((await cms.siteSettings.get())?.name).toEqualTypeOf<string | undefined>()
+
+  // Files
+  expectTypeOf(plain!.cover).toEqualTypeOf<{ id: string }>()
+  // @ts-expect-error only included files have an address
+  void plain!.cover.url
+  const [withFiles] = await cms.posts.find({ include: { cover: true, body: true } })
+  expectTypeOf(withFiles!.cover).toEqualTypeOf<MediaFile | null>() // it may be deleted, even when required
+  expectTypeOf(withFiles!.cover!.url).toEqualTypeOf<string>()
+  for (const block of withFiles!.body) if (block.type === "hero") expectTypeOf(block.image).toEqualTypeOf<MediaFile | null>()
+  for (const block of plain!.body) if (block.type === "hero") expectTypeOf(block.image).toEqualTypeOf<{ id: string } | null>()
+  const [author] = await cms.authors.find({ include: { posts: { include: { cover: true } } } })
+  expectTypeOf(author!.posts[0]!.cover).toEqualTypeOf<MediaFile | null>()
+  const [maybe] = await cms.posts.find({ include: { cover: Math.random() > 0.5 ? true : undefined } })
+  expectTypeOf(maybe!.cover).toEqualTypeOf<MediaFile | { id: string } | null>()
+  // @ts-expect-error a file has nothing to include
+  await cms.posts.find({ include: { cover: { include: {} } } })
 
   // A stage or include that is only sometimes given has to allow for both answers.
   const preview = Math.random() > 0.5

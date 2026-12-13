@@ -4,7 +4,8 @@ import { SINGLETON_ID, type Store, type WriteOptions } from "../content/store.ts
 import { ApiError } from "../errors.ts"
 import { bodyOf, idOf, parseJson, requirePermission, type AddRoute, type Env } from "./access.ts"
 
-export function addContentRoutes(route: AddRoute, store: Store, schema: ParsedSchema): void {
+/** `baseOf` gives what goes in front of the addresses of files in an answer. */
+export function addContentRoutes(route: AddRoute, store: Store, schema: ParsedSchema, baseOf: (c: Context<Env>) => string | Promise<string>): void {
   const named = (c: Context<Env>, kind: ParsedEntity["kind"]): string => {
     const name = c.req.param("name")!
     if (schema.entities.get(name)?.kind !== kind) throw new ApiError("not_found", `There is no ${kind} named "${name}"`)
@@ -42,15 +43,16 @@ export function addContentRoutes(route: AddRoute, store: Store, schema: ParsedSc
     }
     return c.json({ data })
   }
+  const find = async (c: Context<Env>, query: unknown) => store.find(collection(c), query, { filesBase: await baseOf(c) })
   const inAddress = (c: Context<Env>) => parseJson(c.req.query("q") ?? "{}")
 
-  route("GET", "/api/content/:name", "read", (c) => read(c, inAddress(c), (query) => store.find(collection(c), query)))
+  route("GET", "/api/content/:name", "read", (c) => read(c, inAddress(c), (query) => find(c, query)))
   route("GET", "/api/content/:name/count", "read", (c) =>
     read(c, inAddress(c), (query) => store.count(collection(c), query)),
   )
   // The same reads for queries too long for an address.
   route("POST", "/api/content/:name/query", "read", async (c) =>
-    read(c, await bodyOf(c), (query) => store.find(collection(c), query)),
+    read(c, await bodyOf(c), (query) => find(c, query)),
   )
   route("POST", "/api/content/:name/query/count", "read", async (c) =>
     read(c, await bodyOf(c), (query) => store.count(collection(c), query)),
@@ -74,7 +76,7 @@ export function addContentRoutes(route: AddRoute, store: Store, schema: ParsedSc
   )
 
   route("GET", "/api/singletons/:name", "read", (c) =>
-    read(c, inAddress(c), (query) => store.getSingleton(singleton(c), query)),
+    read(c, inAddress(c), async (query) => store.getSingleton(singleton(c), query, { filesBase: await baseOf(c) })),
   )
   route("PATCH", "/api/singletons/:name", "write", async (c) => {
     const { values, options } = await changeOf(c)

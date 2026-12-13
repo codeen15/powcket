@@ -6,7 +6,7 @@ import { createStore, type Store } from "../src/content/store.ts"
 import type { Db } from "../src/db/open.ts"
 import { createTables, describeEachDb, type OpenDb } from "./databases.ts"
 import { failure } from "./failure.ts"
-import { blog, blogSchema } from "./fixtures.ts"
+import { blog, blogSchema, insertFile } from "./fixtures.ts"
 
 async function setUp(open: OpenDb, schema: ParsedSchema = blog) {
   const db = await open()
@@ -249,6 +249,7 @@ describeEachDb("store", (open) => {
 
   test("blocks and fields removed from the schema are skipped on read", async () => {
     const { db, store } = await setUp(open)
+    await insertFile(db, "m1")
     const page = await store.create("pages", {
       body: [
         { type: "quote", text: "Bye" },
