@@ -90,6 +90,45 @@ fix, requesting every file ten times over climbs for the first two or three roun
 196 MB in two runs), and a forced collection 3 seconds later doesn't lower RSS, because Node keeps the freed memory
 for reuse instead of giving it back to the system.
 
+## 2026-12-14, milestone 5
+
+### The built admin
+
+`pnpm build` now writes 32 files, 6.4 MB in all. Sizes gzipped with Node's zlib at its default level, as before. To
+compare like with like, the milestone 4 code (commit `0632bab`) was built and measured the same way on the same day.
+
+| What | When it's loaded | Size | Gzipped | Milestone 4, gzipped |
+|---|---|---|---|---|
+| Main JavaScript | Every visit | 601 kB | 180 kB | 178 kB |
+| CSS | Every visit | 32 kB | 7.2 kB | 6.6 kB |
+| Content type builder | Opening Content types | 51 kB | 16 kB | |
+| Builder with what it shares | Opening Content types the first time | 128 kB | 39 kB | |
+| All four settings screens, with what they share | Each as it's opened | 19 kB | 7.8 kB | |
+| Rich text editor | The first rich text field | 409 kB | 128 kB | 128 kB |
+| Block editor, with the sortable list it now shares with the builder | The first blocks field | 60 kB | 20 kB | 19 kB |
+| All other icons | Only for an icon the admin doesn't include | 4.9 MB | 1.0 MB | 1.0 MB |
+
+The builder and the settings screens are lazy chunks, so the main chunk only grew by 7 kB (2 kB gzipped), for the
+routes and the Settings item. The builder's 39 kB is its own 16 kB, the sortable list (15 kB, which the block
+editor also uses), the lock icons (4.4 kB) and three small shared files. Settings screens are 1 to 2 kB each. A first
+visit to a list loads 188 kB of gzipped JavaScript and CSS, plus fonts.
+
+### The server
+
+The same method as milestone 4: `startServer` with the quickstart schema and a new SQLite file, run from source, on
+the same computer (Intel i7-1255U, Linux under WSL2, Node 24.22.2), with the admin built. Runs of the milestone 4
+code and this one took turns, four each. MB here is 1,000,000 bytes of RSS.
+
+| Code | From process start to ready | RSS after 3 idle seconds | Every file requested once, 3 seconds later |
+|---|---|---|---|
+| Milestone 4 | 289 to 452 ms | 127 to 132 MB | 163 to 178 MB |
+| Milestone 5 | 288 to 400 ms | 125 to 129 MB | 174 to 178 MB |
+
+Six more runs of milestone 5 alone gave the same picture (ready in 290 to 480 ms, idle 125 to 131 MB). Following
+other copies of the server (a check every 3 seconds in production) and the lock add nothing measurable when idle.
+Both are a few MB above milestone 4's own section, measured on another day; the side by side runs show that this
+comes from the computer, not the code.
+
 ## Proposed budgets
 
 Not agreed yet. The admin adds static files and nothing to starting or idle memory. Serving its files raises

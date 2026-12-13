@@ -52,12 +52,38 @@ Except for `types`, they use `DATABASE_URL`, or a SQLite file in `./powcket-data
 A change applies completely or not at all. While a new version of your deployment starts, an older one
 still running on the same database can fail on fields that were renamed or deleted.
 
-### Schema edits in production
+## Changing content types
 
-Editing content types in production arrives with the content type builder. powcket is already prepared for
-it: if a database has edits that your file doesn't include, `start`, `apply` and `check` stop before changing
-anything. Run `powcket pull --database <address>`, commit the file, and deploy again. If you can't reach the
-database, use `powcket pull --url <address of the server>` with a `drafts` token in `POWCKET_TOKEN`.
+Owners can also change content types in the admin, under Content types. Pick a collection, singleton or block on
+the left, its fields are in the middle, and the selected field's settings are on the right. Add fields from Add
+field, drag them (or move them with the keyboard) to reorder them, and rename anything: renames keep existing
+values. Nothing is written until you choose Save changes and confirm the summary of what will change. If a change
+would delete content, the summary says how many entries, and you have to tick "Delete this content" first.
+
+### In dev
+
+With `powcket dev`, saving writes `powcket.schema.ts`, just as if you had edited it yourself, and the database
+follows. Commit the file as usual. If the file changed on disk since the builder loaded it, saving stops and offers
+to reload, so neither change is lost without you knowing.
+
+### In production
+
+With `powcket start`, content types are locked: they match the schema file you deployed. An owner can choose
+Unlock editing. Saves then apply to the live site at once, as schema edits stored in the database. The file on the
+server isn't changed. Lock again when you're done.
+
+Edits made in production have to reach your code before your next deploy:
+
+1. Run `powcket pull --database <address>`. It adds the live edits to your local `powcket.schema.ts`. If you can't
+   reach the database, use `powcket pull --url <address of the server>` with a `drafts` token in `POWCKET_TOKEN`.
+2. Commit the file and deploy it.
+
+If a database has edits that your file doesn't include, `start`, `apply` and `check` stop before changing anything
+and ask you to pull first. Restarting the server on the same file you deployed, without pulling, is fine: it keeps
+using the live edits, and prints a reminder to run `powcket pull`.
+
+If you run several copies of the server on one database, each one picks up the others' live edits within a few
+seconds.
 
 ## Editing content
 
@@ -68,7 +94,8 @@ powcket has an admin for the people who write content. It runs inside the server
    choose your email, name and password. The code in the link works once.
 3. After that, open `/admin` on the server's address, such as http://127.0.0.1:4400/admin, and log in.
 
-To let someone else in, run `powcket invite` and send them the link or code it prints.
+To let someone else in, an owner can make an invite under Settings, then Invites, or run `powcket invite`. Send
+them the link.
 
 Each collection has a list you can search, filter and sort, with 25 entries to a page. Select several entries
 to publish, unpublish or delete them at once. Singletons, such as site settings, open straight in the editor.
@@ -103,7 +130,6 @@ version before anything is published.
 The admin doesn't have these yet:
 
 - **Media.** Media fields can't be filled in from the admin yet.
-- **The content type builder.** Change your content types in `powcket.schema.ts`.
 - **Preview** of an entry on your website.
 
 ## Accounts and tokens
@@ -124,12 +150,16 @@ curl http://127.0.0.1:4400/api/auth/join -H "Content-Type: application/json" \
 - **Owners** can do everything, including managing accounts and tokens.
 - **Editors** can only read, change and publish content.
 
+In the admin, Settings has Your account, where everyone changes their name and password. Owners also have Team,
+to change someone's role or remove them, Invites and Tokens.
+
 `powcket invite` makes a code for another editor, and `powcket invite --role owner` for another owner. It
 works once, within 7 days, in the same way as the setup code. Add `--url` with the server's address (or set
 `POWCKET_PUBLIC_URL`) to get a link to send instead.
 
 **Lost the only owner's password?** Run `powcket invite --role owner` on the server and create a new account
-with another email address. powcket sends no email, so there is no reset link. Then remove the old account:
+with another email address. powcket sends no email, so there is no reset link. Then remove the old account under
+Settings, then Team, or without a browser:
 
 ```
 URL=http://127.0.0.1:4400   # or your --public-url
@@ -145,6 +175,8 @@ Check `powcket token list` too.
 
 ### Tokens for websites and scripts
 
+Owners make them under Settings, then Tokens, or with:
+
 ```
 powcket token create website
 ```
@@ -157,7 +189,8 @@ Give the token to the SDK with `createClient<Schema>({ url, token })`.
 | `drafts` | Also read drafts and the schema's history |
 | `write` | Also create, change, delete and publish content |
 
-A token is shown once, and works until you run `powcket token remove <id>`, even if whoever made it leaves.
+A token is shown once, and works until it is removed (under Settings, then Tokens, or with
+`powcket token remove <id>`), even if whoever made it leaves.
 Keep tokens on your server. In a browser everyone can read them, so only use a `read` token there, and only
 if all your published content may be public.
 

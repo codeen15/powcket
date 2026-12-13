@@ -1,18 +1,22 @@
-import { execFileSync } from "node:child_process"
+import { execFileSync, spawn } from "node:child_process"
+import { copyFileSync, mkdtempSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { expect, type Locator, type Page } from "@playwright/test"
 
 /** What the tests share: where the server runs, and how to reach its command line. */
 export const PORT = 4455
 export const BASE_URL = `http://127.0.0.1:${PORT}`
+/** Where `startProduction` runs `powcket start`. */
+export const PRODUCTION_PORT = 4456
 export const REPO = resolve(import.meta.dirname, "../../..")
+/** The committed test schema. The servers run on copies of it, so the builder tests never change it. */
 export const SCHEMA = "apps/admin/e2e/powcket.schema.ts"
 
 /** The owner made by editing.spec.ts. The other tests start logged in as them, from the saved session. */
 export const OWNER = { name: "Olive Owner", email: "olive@example.com", password: "correct horse battery staple" }
 
 /** Set by global-setup.ts. */
-export function setting(name: "POWCKET_JOIN_URL" | "POWCKET_E2E_DIR" | "POWCKET_E2E_DATABASE"): string {
+export function setting(name: "POWCKET_JOIN_URL" | "POWCKET_E2E_DIR" | "POWCKET_E2E_DATABASE" | "POWCKET_E2E_SCHEMA"): string {
   const value = process.env[name]
   if (!value) throw new Error(`${name} is not set. Run the tests with \`pnpm --filter admin e2e\`.`)
   return value
@@ -23,13 +27,94 @@ export function ownerState(): string {
   return join(setting("POWCKET_E2E_DIR"), "owner.json")
 }
 
-/** Runs the powcket command line against the test database and returns what it printed. */
-export function powcket(...args: string[]): string {
-  return execFileSync(process.execPath, ["packages/server/src/bin.ts", ...args, "--database", setting("POWCKET_E2E_DATABASE")], {
+/** Runs the powcket command line and returns what it printed. */
+export function cli(...args: string[]): string {
+  return execFileSync(process.execPath, ["packages/server/src/bin.ts", ...args], {
     cwd: REPO,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
   }).trim()
+}
+
+/** Runs the powcket command line against the test database and returns what it printed. */
+export function powcket(...args: string[]): string {
+  return cli(...args, "--database", setting("POWCKET_E2E_DATABASE"))
+}
+
+/** A running `powcket dev` or `powcket start`. */
+export type Server = {
+  url: string
+  /** The link that creates the owner account. Empty when the database already has an owner. */
+  joinUrl: string
+  /** Everything the server has printed so far, on either stream. */
+  output(): string
+  stop(): Promise<void>
+}
+
+/**
+ * Runs `powcket <args>` and waits until it is running and, unless `hasOwner`, has printed the join link. `stop`
+ * sends Ctrl+C, and kills the server if it hasn't stopped 5 seconds later.
+ */
+export async function serve(args: string[], { hasOwner = false } = {}): Promise<Server> {
+  const server = spawn(process.execPath, ["packages/server/src/bin.ts", ...args], { cwd: REPO, stdio: ["ignore", "pipe", "pipe"] })
+  const stop = async () => {
+    if (server.exitCode !== null || server.signalCode !== null) return
+    const exited = new Promise((resolve) => server.once("exit", resolve))
+    server.kill("SIGINT")
+    await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 5_000))])
+    if (server.exitCode === null && server.signalCode === null) server.kill("SIGKILL")
+  }
+
+  let output = ""
+  const ready = new Promise<{ url: string; joinUrl: string }>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`powcket ${args[0]} wasn't ready in time:\n${output}`)), 30_000)
+    const read = (chunk: Buffer) => {
+      output += chunk.toString()
+      // Both end their line, so one cut off at the end of a chunk isn't taken.
+      const url = /powcket is running at (https?:\/\/\S+)\s/.exec(output)?.[1]
+      const joinUrl = /(https?:\/\/\S+\/admin\/join\?code=\S+)\s/.exec(output)?.[1]
+      if (url && (joinUrl || hasOwner)) {
+        clearTimeout(timer)
+        resolve({ url, joinUrl: joinUrl ?? "" })
+      }
+    }
+    server.stdout.on("data", read)
+    server.stderr.on("data", read)
+    server.once("exit", (code) => {
+      clearTimeout(timer)
+      reject(new Error(`powcket ${args[0]} stopped with code ${code}:\n${output}`))
+    })
+  })
+
+  try {
+    return { ...(await ready), output: () => output, stop }
+  } catch (error) {
+    await stop()
+    throw error
+  }
+}
+
+/** A `powcket start` server with its own schema file and database. */
+export type Production = Server & { schema: string; database: string }
+
+/**
+ * Runs `powcket start` on PRODUCTION_PORT, on a new copy of the test schema and a new database, inside the folder
+ * global setup removes. Given `files`, it starts on those instead, such as to restart on a database that has an owner.
+ */
+export async function startProduction(files?: { schema: string; database: string }): Promise<Production> {
+  let schema: string
+  let database: string
+  if (files) ({ schema, database } = files)
+  else {
+    const dir = mkdtempSync(join(setting("POWCKET_E2E_DIR"), "production-"))
+    schema = join(dir, "powcket.schema.ts")
+    database = join(dir, "data.db")
+    copyFileSync(join(REPO, SCHEMA), schema)
+  }
+  const server = await serve(["start", "--schema", schema, "--database", database, "--port", String(PRODUCTION_PORT)], {
+    hasOwner: files !== undefined,
+  })
+  return { ...server, schema, database }
 }
 
 /** Fills in the join form that a join link opened, and waits for the admin to open. */

@@ -81,11 +81,12 @@ it("uses a known icon at once and hides it from assistive technology", () => {
   expect(container.querySelector("svg")).toHaveAttribute("aria-hidden", "true")
 })
 
+// Loading the full Phosphor set can take over 10 seconds while the whole suite runs, so this waits longer.
 it("keeps the default while a less common icon loads, then shows it", async () => {
   const { container } = render(<EntityIcon kind="collection" name="acorn" />)
   expect(iconOf(container)).toBe("browsers")
-  await waitFor(() => expect(iconOf(container)).toBe("acorn"), { timeout: 10_000 })
-}, 15_000)
+  await waitFor(() => expect(iconOf(container)).toBe("acorn"), { timeout: 19_000 })
+}, 20_000)
 
 it("keeps the default for a name that is not an icon", async () => {
   const { container } = render(<EntityIcon kind="singleton" name="zzz-not-an-icon" />)
