@@ -1,6 +1,6 @@
 import { basename } from "node:path"
 import type { SchemaDef } from "@powcket/schema"
-import { describeChange, fillMissingIds, SchemaError } from "@powcket/schema/validate"
+import { describeChange, fillMissingIds, sameSchema, SchemaError } from "@powcket/schema/validate"
 import type { Kysely } from "kysely"
 import type { Auth } from "./auth/auth.ts"
 import type { Db } from "./db/open.ts"
@@ -73,8 +73,15 @@ export function createSchemaControl(options: {
     mode,
 
     async state() {
+      if (file) {
+        const schema = current()
+        const revision = await newest()
+        // Between a hand edit's apply and `switchTo`, the newest revision is ahead of the schema being served. A change
+        // based on it would pass the checks and undo the hand edit, so no revision is given: saving answers `stale`.
+        const matches = revision !== null && sameSchema(revision.schema, schema)
+        return { schema, revision: matches ? revision.id : null, mode, file: file.path, lock: null }
+      }
       const revision = await newest()
-      if (file) return { schema: current(), revision: revision?.id ?? null, mode, file: file.path, lock: null }
       // The newest revision rather than `current()`, so the schema and the revision always belong together.
       return {
         schema: revision?.schema ?? current(),

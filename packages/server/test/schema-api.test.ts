@@ -4,6 +4,7 @@ import { join } from "node:path"
 import type { SchemaDef } from "@powcket/schema"
 import { expect, test } from "vitest"
 import { createApp } from "../src/api/app.ts"
+import { applySchema } from "../src/migrate/apply.ts"
 import { setLock } from "../src/migrate/lock.ts"
 import { listRevisions, latestRevision } from "../src/migrate/revisions.ts"
 import { createSchemaControl, type SchemaFileLink } from "../src/schema-control.ts"
@@ -267,6 +268,35 @@ describeEachDb("schema API", (open: OpenDb) => {
     }
     const state = (await send(app, "GET", "schema/state", { cookie: opened.cookies.owner })).body.data
     expect(state).toMatchObject({ mode: "dev", file: file.path, lock: null })
+  })
+
+  test("state in dev gives no revision while the newest one isn't the schema being served", async () => {
+    const { db, opened, revision } = await setUp()
+    let served = start
+    const file: SchemaFileLink = {
+      path: "/project/powcket.schema.ts",
+      exclusive: (work) => work(),
+      appliedText: () => "",
+      pendingText: () => null,
+      wrote: () => {},
+    }
+    const schemaControl = createSchemaControl({ db, auth: opened.auth, current: () => served, switchTo: () => {}, file })
+    const app = createApp({ ...opened.options, schemaControl })
+    const state = async () => (await send(app, "GET", "schema/state", { cookie: opened.cookies.owner })).body.data
+    expect(await state()).toMatchObject({ schema: start, revision: await revision() })
+
+    // A hand edit has been applied to the database, but the server hasn't switched to it yet.
+    await applySchema(db, withSummary, { source: "file" })
+    const between = await state()
+    expect(between).toMatchObject({ schema: start, revision: null })
+    const check = await send(app, "POST", "schema/check", {
+      cookie: opened.cookies.owner,
+      body: { schema: between.schema, base: between.revision },
+    })
+    expect(check.body.error).toMatchObject({ code: "stale" })
+
+    served = withSummary
+    expect(await state()).toMatchObject({ schema: withSummary, revision: await revision() })
   })
 
   test("a save in dev says whether the file changed unseen or holds edits that weren't applied", async () => {
