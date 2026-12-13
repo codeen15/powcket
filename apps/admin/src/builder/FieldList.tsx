@@ -134,14 +134,20 @@ export function summaryOf(field: Field, fields: Readonly<Record<string, Field>>,
   }
 }
 
+// Nouns ending in "ie", whose plural only adds "s"
+const IE_NOUNS = new Set(["movie", "cookie", "zombie", "calorie", "rookie", "selfie", "hoodie", "smoothie", "tie", "pie", "lie"])
+
 /** The last word made singular, for the common English plurals a collection is named with: "Authors" gives "Author". */
 function singular(words: string): string {
   const last = /\S+$/.exec(words)?.[0] ?? ""
   const lower = last.toLowerCase()
   const start = words.slice(0, words.length - last.length)
+  const drop = (count: number) => `${start}${last.slice(0, -count)}`
   if (/(ss|us|is)$/.test(lower) || ["news", "series", "species"].includes(lower)) return words
-  if (lower.length > 3 && lower.endsWith("ies")) return `${start}${last.slice(0, -3)}y`
-  if (/(x|ch|sh|ss)es$/.test(lower)) return `${start}${last.slice(0, -2)}`
-  if (lower.endsWith("s")) return `${start}${last.slice(0, -1)}`
+  // "Categories", but "Movies" and "Days"
+  if (lower.endsWith("ies")) return /[^aeiou]ies$/.test(lower) && !IE_NOUNS.has(lower.slice(0, -1)) ? `${drop(3)}y` : drop(1)
+  // "Addresses", "Statuses", "Boxes", "Matches", "Dishes", but "Courses" and "Houses"
+  if (/(sses|[^aeiou]uses|xes|zzes|ches|shes)$/.test(lower)) return drop(2)
+  if (lower.endsWith("s")) return drop(1)
   return words
 }

@@ -36,18 +36,19 @@ export function BuilderPage() {
       </p>
     )
   }
-  if (state.isError) {
+  // Only a first load that failed has nothing to show. A later refresh that fails keeps the builder and its changes.
+  if (state.data === undefined) {
     return (
       <div role="alert" className="flex flex-col items-start gap-2 p-pad">
-        <p className="text-danger">{state.error.message}</p>
+        <p className="text-danger">{state.error?.message ?? "The content types could not be loaded."}</p>
         <Key onClick={() => void state.refetch()}>Try again</Key>
       </div>
     )
   }
-  return <Builder state={state.data} />
+  return <Builder state={state.data} refreshError={state.isRefetchError ? state.error.message : null} />
 }
 
-function Builder({ state }: { state: SchemaState }) {
+function Builder({ state, refreshError }: { state: SchemaState; refreshError: string | null }) {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const search = contentTypesRoute.useSearch()
@@ -107,6 +108,11 @@ function Builder({ state }: { state: SchemaState }) {
         onUnlock={() => setAskUnlock(true)}
         onLock={() => lockChange.mutate(true)}
       />
+      {refreshError ? (
+        <p role="status" className="border-b border-solid border-line bg-surface-2 px-pad py-2">
+          {`${refreshError} Your unsaved changes are kept.`}
+        </p>
+      ) : null}
       {lockChange.isError ? (
         <p role="alert" className="border-b border-solid border-line bg-surface-2 px-pad py-2 text-danger">
           {lockChange.error.message}

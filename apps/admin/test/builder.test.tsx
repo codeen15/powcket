@@ -1,10 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router"
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, expect, it, vi } from "vitest"
+import { summaryOf } from "../src/builder/FieldList.tsx"
 import { createAppRouter } from "../src/router.ts"
-import { mockFetch, owner, type Handler } from "./fetch.ts"
+import { mockFetch, owner, type Handler, type Reply } from "./fetch.ts"
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -60,7 +61,7 @@ async function open(url: string) {
     </QueryClientProvider>,
   )
   await router.load()
-  return { router }
+  return { router, queryClient }
 }
 
 const types = async () => within(await screen.findByRole("navigation", { name: "Types" }))
@@ -317,4 +318,41 @@ it("leaving with unsaved changes asks first", async () => {
   await user.click(sidebar.getByRole("link", { name: "News" }))
   await user.click(within(await screen.findByRole("dialog", { name: "Leave without saving?" })).getByRole("button", { name: "Leave" }))
   await waitFor(() => expect(router.state.location.pathname).toBe("/c/news"))
+})
+
+it("a failed or changed refresh of the state keeps the working copy", async () => {
+  const user = userEvent.setup()
+  let answer: Reply = { data: dev }
+  serve(dev, { handlers: { "GET /api/schema/state": () => answer } })
+  const { queryClient } = await open("/admin/content-types")
+  await types()
+  await user.type(screen.getByRole("textbox", { name: "Label" }), "Latest news")
+
+  // As when the window gets focus again while the server restarts
+  answer = { status: 503, error: { code: "network", message: "Could not reach the server." } }
+  await act(() => queryClient.refetchQueries({ queryKey: ["schema-state"] }))
+  expect(await screen.findByText("Could not reach the server. Your unsaved changes are kept.")).toBeInTheDocument()
+  expect(screen.getByRole("textbox", { name: "Label" })).toHaveValue("Latest news")
+  expect(screen.getByRole("navigation", { name: "Types" })).toBeInTheDocument()
+
+  // A newer schema from the server doesn't replace the changes either
+  answer = { data: { ...dev, schema: { collections: { other: { id: "c_other", fields: {} } } } } }
+  await act(() => queryClient.refetchQueries({ queryKey: ["schema-state"] }))
+  await waitFor(() => expect(screen.queryByText(/Your unsaved changes are kept/)).toBeNull())
+  expect(screen.getByRole("textbox", { name: "Label" })).toHaveValue("Latest news")
+  expect((await types()).queryByRole("link", { name: /^Other/ })).toBeNull()
+})
+
+it.each([
+  ["authors", "One Author"],
+  ["categories", "One Category"],
+  ["movies", "One Movie"],
+  ["statuses", "One Status"],
+  ["courses", "One Course"],
+  ["addresses", "One Address"],
+  ["matches", "One Match"],
+  ["news", "One News"],
+])("a relation to %s reads %s", (to, summary) => {
+  const target = { collections: { [to]: { fields: {} } } }
+  expect(summaryOf({ type: "relation", to }, {}, target)).toBe(summary)
 })
