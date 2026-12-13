@@ -9,13 +9,11 @@ import { createAuthTables } from "./auth/tables.ts"
 import { createStore } from "./content/store.ts"
 import { defaultDatabaseUrl, openDatabase } from "./db/open.ts"
 import { createFiles } from "./files/files.ts"
-import { openStorage, type Storage } from "./files/storage.ts"
+import { openStorage, storageProblem } from "./files/storage.ts"
 import { applySchema, startSchema } from "./migrate/apply.ts"
 import type { MigrationPlan } from "./migrate/plan.ts"
 import { latestRevision } from "./migrate/revisions.ts"
 import { createSchemaControl, type SchemaFileLink } from "./schema-control.ts"
-
-const STORAGE_CHECK_MS = 5000
 
 export type ServerOptions = {
   schema: SchemaDef
@@ -28,7 +26,7 @@ export type ServerOptions = {
   publicUrl?: string | undefined
   /** Believe the visitor's address in X-Forwarded-For. Only for servers that can't be reached without the proxy. */
   trustProxy?: boolean | undefined
-  /** Where files are kept: a folder, or s3://bucket/folder. Defaults to POWCKET_FILES, then next to the database. */
+  /** Where files are kept: a folder, or s3://bucket/folder. Defaults to next to the database. */
   files?: string | undefined
   /** The largest file that can be uploaded, in MB. Defaults to 50. */
   maxUpload?: number | undefined
@@ -65,7 +63,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   const publicUrl = options.publicUrl === undefined ? undefined : parsePublicUrl(options.publicUrl)
 
   const databaseUrl = options.databaseUrl ?? defaultDatabaseUrl()
-  const storage = openStorage(options.files ?? (process.env.POWCKET_FILES || undefined), databaseUrl)
+  const storage = openStorage(options.files, databaseUrl)
   const db = openDatabase(databaseUrl)
   const files = createFiles(db, storage, (options.maxUpload ?? 50) * 1024 * 1024)
   try {
@@ -74,7 +72,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     const started = await startSchema(db, options.schema, { allowDestructive: options.allowDestructive })
     await createAuthTables(db)
     const setupCode = await auth.createSetupCode()
-    const problem = await problemWith(storage)
+    const problem = await storageProblem(storage)
 
     let served = started.schema
     let current!: Hono
@@ -170,19 +168,6 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     await storage.close()
     throw error
   }
-}
-
-/** Why files can't be stored, or null. Content works without them, so this never stops a start, or holds it up for long. */
-async function problemWith(storage: Storage): Promise<string | null> {
-  let timer: NodeJS.Timeout | undefined
-  const late = new Promise<string>((resolve) => {
-    timer = setTimeout(resolve, STORAGE_CHECK_MS, `${storage.label} didn't answer within ${STORAGE_CHECK_MS / 1000} seconds`)
-  })
-  const checked = storage.check().then(
-    () => null,
-    (error: Error) => error.message,
-  )
-  return Promise.race([checked, late]).finally(() => clearTimeout(timer))
 }
 
 /** Returns the origin of a public url. Throws if it has more than that, because powcket needs a domain of its own. */

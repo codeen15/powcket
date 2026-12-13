@@ -53,6 +53,8 @@ const routes: [method: string, path: string, needs: Permission | "open", sample:
   ["PATCH", "/api/files/:id", "write", "files/none", { alt: "x" }],
   ["PUT", "/api/files/:id/thumbnail", "write", "files/none/thumbnail", {}],
   ["DELETE", "/api/files/:id", "write", "files/none"],
+  ["GET", "/api/settings/files", "manage", "settings/files"],
+  ["PUT", "/api/settings/files", "manage", "settings/files", {}],
   ["GET", "/api/singletons/:name", "read", "singletons/siteSettings"],
   ["PATCH", "/api/singletons/:name", "write", "singletons/siteSettings", {}],
   ["POST", "/api/singletons/:name/publish", "write", "singletons/siteSettings/publish"],

@@ -15,7 +15,7 @@ import { behindLiveReminder, describeAccess, stopped } from "./start.ts"
 // Editors often save in several steps, so this waits for them to finish.
 const SETTLE_MS = 100
 
-export async function dev({ schemaPath, databaseUrl, port, host, publicUrl, trustProxy }: Settings, io: Io): Promise<number> {
+export async function dev({ schemaPath, databaseUrl, port, host, publicUrl, trustProxy, files, maxUpload }: Settings, io: Io): Promise<number> {
   await createIfMissing(schemaPath, io)
   let text = await readSchemaText(schemaPath)
   const file = await addMissingIds(parseSchemaFile(schemaPath, text), io)
@@ -44,7 +44,7 @@ export async function dev({ schemaPath, databaseUrl, port, host, publicUrl, trus
       appliedText = written
     },
   }
-  const options = { schema: file.schema, databaseUrl, port, host, publicUrl, trustProxy, schemaFile }
+  const options = { schema: file.schema, databaseUrl, port, host, publicUrl, trustProxy, files, maxUpload, schemaFile }
   const server = await confirmLosses(
     (allowDestructive) => startServer({ ...options, allowDestructive }),
     schemaPath,
@@ -56,6 +56,7 @@ export async function dev({ schemaPath, databaseUrl, port, host, publicUrl, trus
   if (server.behindLive) io.error(behindLiveReminder(schemaPath))
   io.out(`powcket is running at ${publicUrl ?? server.url}
   Database  ${isPostgres(databaseUrl) ? "PostgreSQL" : `SQLite, ${databaseUrl}`}
+  Files     ${server.storage.label}
   Schema    ${schemaPath}
 
 Save the schema file to change the database. Press Ctrl+C to stop.`)

@@ -83,3 +83,18 @@ export async function tryOut(storage: Pick<Storage, "put" | "get" | "delete">): 
   await storage.delete(key)
   if (text !== "ok") throw new Error("A stored file couldn't be read back.")
 }
+
+const CHECK_MS = 5000
+
+/** Why files can't be stored, or null. Content works without them, so this never stops a start, or holds it up for long. */
+export async function storageProblem(storage: Storage): Promise<string | null> {
+  let timer: NodeJS.Timeout | undefined
+  const late = new Promise<string>((resolve) => {
+    timer = setTimeout(resolve, CHECK_MS, `${storage.label} didn't answer within ${CHECK_MS / 1000} seconds`)
+  })
+  const checked = storage.check().then(
+    () => null,
+    (error: Error) => error.message,
+  )
+  return Promise.race([checked, late]).finally(() => clearTimeout(timer))
+}

@@ -287,6 +287,44 @@ test("options win over the environment", async () => {
   expect((await startCli("--host", "127.0.0.1")).url).toContain("//127.0.0.1:")
 })
 
+test("start keeps files where it is told, and says where", async () => {
+  const uploadTo = async (url: string, size: number) => {
+    const headers = { authorization: `Bearer ${await tokenFor(database)}` }
+    return (await fetch(`${url}/api/files?name=a.txt`, { method: "POST", headers, body: new Uint8Array(size) })).status
+  }
+  const plain = await startCli()
+  expect(plain.output()).toContain(`  Files     ${join(folder, "data", "files")}\n`)
+  expect(await uploadTo(plain.url, 1024 * 1024 + 1)).toBe(201)
+  await plain.stop()
+
+  const told = await startCli("--files", join(folder, "media"), "--max-upload", "1")
+  expect(told.output()).toContain(`  Files     ${join(folder, "media", "files")}\n`)
+  expect([await uploadTo(told.url, 1024 * 1024 + 1), await uploadTo(told.url, 3)]).toEqual([413, 201])
+  expect(existsSync(join(folder, "media", "files"))).toBe(true)
+  await told.stop()
+
+  vi.stubEnv("POWCKET_FILES", join(folder, "env"))
+  vi.stubEnv("POWCKET_MAX_UPLOAD", "2")
+  const env = await startCli()
+  expect(env.output()).toContain(join(folder, "env", "files"))
+  expect(await uploadTo(env.url, 2 * 1024 * 1024 + 1)).toBe(413)
+  vi.stubEnv("POWCKET_MAX_UPLOAD", "lots")
+  expect(await cli("start")).toMatchObject({ code: 2, output: expect.stringContaining("--max-upload") })
+  expect((await cli("check")).code).toBe(0) // doesn't use it
+})
+
+test("start says why files can't be stored, and runs", async () => {
+  await writeFile(join(folder, "taken"), "a file")
+  const { url, output } = await startCli("--files", join(folder, "taken"))
+  expect(output()).toContain("Files can't be stored: ")
+  expect((await fetch(`${url}/api/health`)).status).toBe(200)
+})
+
+test("start refuses S3 without its keys, naming what is missing", async () => {
+  for (const name of ["AWS_REGION", "AWS_ENDPOINT_URL_S3", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"]) vi.stubEnv(name, "")
+  expect(await cli("start", "--files", "s3://my-files")).toMatchObject({ code: 1, output: expect.stringContaining("AWS_REGION") })
+})
+
 test("with --trust-proxy or POWCKET_TRUST_PROXY=1 visitors behind a proxy are counted apart", async () => {
   const refusals = async (url: string) => {
     const statuses: number[] = []
@@ -549,6 +587,10 @@ test("help, version and mistakes", async () => {
     ["start", "--public-url", "cms.example.com"],
     ["start", "--public-url", "https://example.com/cms"],
     ["check", "--host", "0.0.0.0"],
+    ["check", "--files", "media"],
+    ["start", "--max-upload", "0"],
+    ["start", "--max-upload", "5001"],
+    ["start", "--max-upload", "1.5"],
     ["types"],
     ["types", "--url", "cms.example.com"],
     ["types", "--url", "https://ann:secret@cms.example.com"],

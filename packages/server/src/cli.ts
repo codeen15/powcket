@@ -31,6 +31,10 @@ export type Settings = {
   host: string | undefined
   publicUrl: string | undefined
   trustProxy: boolean
+  /** Where files are kept: a folder or s3://bucket. */
+  files: string | undefined
+  /** In MB. */
+  maxUpload: number | undefined
   prefer: "live" | "local" | undefined
   allowDestructive: boolean
   scope: Scope | undefined
@@ -52,6 +56,8 @@ const SERVER_OPTIONS = {
   host: { type: "string" },
   "public-url": { type: "string" },
   "trust-proxy": { type: "boolean" },
+  files: { type: "string" },
+  "max-upload": { type: "string" },
 } as const
 
 const COMMANDS: Record<string, Command> = {
@@ -88,6 +94,10 @@ Options
                             https://cms.example.com (default: POWCKET_PUBLIC_URL)
   --trust-proxy             dev, start: tell visitors apart by X-Forwarded-For. Only use it
                             behind a proxy that sets it (or POWCKET_TRUST_PROXY=1)
+  --files <place>           dev, start: a folder, or s3://bucket/folder with its keys in AWS_*
+                            variables (default: POWCKET_FILES, then next to the database)
+  --max-upload <MB>         dev, start: the largest file people can upload
+                            (default: POWCKET_MAX_UPLOAD, then 50)
   --allow-destructive       apply: delete content the schema has no place for
   --prefer <live|local>     pull: which side wins where both changed the same thing
   --url <address>           pull, types: a running server to use instead of a database. Needs a
@@ -160,6 +170,8 @@ function readSettings(args: string[], { options = {}, positionals = 0, urlIsLink
     port: port === undefined ? undefined : Number(port),
     host: (values.host as string | undefined) || fromEnv("POWCKET_HOST") || undefined,
     publicUrl: publicUrl === undefined ? undefined : readPublicUrl(publicUrl),
+    files: (values.files as string | undefined) || fromEnv("POWCKET_FILES") || undefined,
+    maxUpload: readMaxUpload((values["max-upload"] as string | undefined) ?? (fromEnv("POWCKET_MAX_UPLOAD") || undefined)),
     trustProxy: values["trust-proxy"] === true || readSwitch("POWCKET_TRUST_PROXY", fromEnv("POWCKET_TRUST_PROXY")),
     prefer,
     allowDestructive: allowDestructive === true,
@@ -175,6 +187,13 @@ function readPublicUrl(text: string): string {
   } catch {
     throw new UsageError("--public-url must look like https://cms.example.com, without a path.")
   }
+}
+
+function readMaxUpload(text: string | undefined): number | undefined {
+  if (text === undefined) return undefined
+  if (!/^\d{1,4}$/.test(text) || Number(text) < 1 || Number(text) > 5000)
+    throw new UsageError("--max-upload must be a whole number of MB, from 1 to 5000.")
+  return Number(text)
 }
 
 function readSwitch(name: string, value: string | undefined): boolean {

@@ -4,12 +4,12 @@ import { startServer, type RunningServer } from "../server.ts"
 import { forWriting, withDatabase } from "./database.ts"
 import { describeRefusal, formatPlan, joinLink, loadCompleteSchema } from "./output.ts"
 
-export async function start({ schemaPath, databaseUrl, port, host, publicUrl, trustProxy }: Settings, io: Io): Promise<number> {
+export async function start({ schemaPath, databaseUrl, port, host, publicUrl, trustProxy, files, maxUpload }: Settings, io: Io): Promise<number> {
   const { schema } = await loadCompleteSchema(schemaPath)
   await withDatabase(forWriting(databaseUrl), async () => {}) // reports connection problems clearly
   let server: RunningServer
   try {
-    server = await startServer({ schema, databaseUrl, port, host, publicUrl, trustProxy })
+    server = await startServer({ schema, databaseUrl, port, host, publicUrl, trustProxy, files, maxUpload })
   } catch (error) {
     if (!(error instanceof MigrationError)) throw error
     io.error(describeRefusal(error, schemaPath))
@@ -17,7 +17,7 @@ export async function start({ schemaPath, databaseUrl, port, host, publicUrl, tr
   }
   if (server.applied.changes.length > 0) io.out(`${formatPlan(server.applied, true)}\n`)
   if (server.behindLive) io.error(behindLiveReminder(schemaPath))
-  io.out(`powcket is running at ${publicUrl ?? server.url}`)
+  io.out(`powcket is running at ${publicUrl ?? server.url}\n  Files     ${server.storage.label}`)
   describeAccess(server, { publicUrl, trustProxy }, io)
   await stopped(io.signal)
   await server.close()
@@ -28,12 +28,13 @@ export async function start({ schemaPath, databaseUrl, port, host, publicUrl, tr
 export const behindLiveReminder = (schemaPath: string): string =>
   `This database has schema edits made in the admin that ${schemaPath} doesn't include. The server uses them. Run powcket pull to bring them into your code.\n`
 
-/** Says how to get in, and warns if others could listen in. */
+/** Says how to get in, and warns if files can't be stored or others could listen in. */
 export function describeAccess(
-  { url, setupCode }: RunningServer,
+  { url, setupCode, storage }: RunningServer,
   { publicUrl, trustProxy }: Pick<Settings, "publicUrl" | "trustProxy">,
   io: Io,
 ): void {
+  if (storage.problem !== null) io.error(`\nFiles can't be stored: ${storage.problem}`)
   if (setupCode !== null)
     io.out(
       `\nOpen this link to create the owner account:\n  ${joinLink(publicUrl ?? url, setupCode)}\nOr enter this code: ${setupCode}`,

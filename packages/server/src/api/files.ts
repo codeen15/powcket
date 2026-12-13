@@ -1,8 +1,10 @@
 import type { Context, Hono } from "hono"
+import type { Db } from "../db/open.ts"
+import { checkDomain, hostOf, instanceId, parseFilesUrl, readFilesUrl, saveFilesUrl, wrongUrl } from "../files/domain.ts"
 import { keyOf, readFileQuery, type FileRecord, type Files } from "../files/files.ts"
 import { opensInBrowser } from "../files/inspect.ts"
 import type { Usage } from "../files/usage.ts"
-import type { Range } from "../files/storage.ts"
+import { storageProblem, type Range } from "../files/storage.ts"
 import { ApiError } from "../errors.ts"
 import { bodyOf, idOf, type AddRoute, type Env } from "./access.ts"
 
@@ -60,6 +62,42 @@ export function addFileRoutes(app: Hono<Env>, route: AddRoute, { files, baseOf, 
 
   // GET also answers HEAD. Everyone who knows the address may open it.
   app.get("/files/*", (c) => serve(c, files))
+}
+
+/** The domain that files are served from, which owners choose in the admin. */
+export function addFileSettings(
+  app: Hono<Env>,
+  route: AddRoute,
+  { db, files, publicUrl }: { db: Db; files: Files; publicUrl: string | undefined },
+): void {
+  const answer = async (c: Context<Env>) =>
+    c.json({
+      data: {
+        url: await readFilesUrl(db),
+        defaultUrl: publicUrl ?? new URL(c.req.url).origin,
+        storage: { label: files.storage.label, problem: await storageProblem(files.storage) },
+      },
+    })
+
+  route("GET", "/api/settings/files", "manage", answer)
+  route("PUT", "/api/settings/files", "manage", async (c) => {
+    const { url: input, force = false, ...rest } = ((await bodyOf(c)) ?? {}) as Record<string, unknown>
+    if (Object.keys(rest).length > 0 || typeof force !== "boolean")
+      throw new ApiError("invalid", 'Send an object with "url", and "force" if it should be saved without a check')
+    const url = input === null ? null : parseFilesUrl(input)
+    if (url !== null) {
+      // The admin isn't served on the files domain, so this would lock everyone out.
+      if ([c.req.url, ...(publicUrl === undefined ? [] : [publicUrl])].some((own) => hostOf(own) === hostOf(url)))
+        throw wrongUrl("is the address of the admin. Leave it empty to serve files from there")
+      if (!force && !(await checkDomain(url, await instanceId(db))))
+        throw new ApiError("unreachable_domain", "powcket didn't answer at this address")
+    }
+    await saveFilesUrl(db, url)
+    return answer(c)
+  })
+
+  // Before the files themselves, whose ids never look like this.
+  app.get("/files/check", async (c) => c.text(await instanceId(db), 200, { ...SHARED, "Cache-Control": "no-store" }))
 }
 
 /** A file as the API gives it. `path` is its address on this server, whatever the files domain is. */

@@ -7,6 +7,7 @@ import { cors } from "hono/cors"
 import type { Store } from "../content/store.ts"
 import type { Db } from "../db/open.ts"
 import { ApiError } from "../errors.ts"
+import { filesBase, hostOf, usableFilesUrl } from "../files/domain.ts"
 import { MAX_THUMBNAIL, type Files } from "../files/files.ts"
 import { findUsage } from "../files/usage.ts"
 import type { SchemaControl } from "../schema-control.ts"
@@ -14,7 +15,7 @@ import { checkOrigin, identify, routesOf, type Env } from "./access.ts"
 import { addAdminRoutes } from "./admin.ts"
 import { addAuthRoutes, type AuthRouteOptions } from "./auth.ts"
 import { addContentRoutes } from "./content.ts"
-import { addFileRoutes, takesFile } from "./files.ts"
+import { addFileRoutes, addFileSettings, takesFile } from "./files.ts"
 import { addSchemaRoutes } from "./schema.ts"
 
 const MAX_BODY = 5 * 1024 * 1024
@@ -54,6 +55,14 @@ export function createApp(options: AppOptions): Hono {
     throw new ApiError("not_found", "There is nothing at this address")
   })
 
+  // Only files are served on the files domain, so nothing that was uploaded shares an address with a session.
+  app.use(async (c, next) => {
+    const { host, pathname } = new URL(c.req.url)
+    if (pathname.startsWith("/files/") || (publicUrl !== undefined && host === hostOf(publicUrl))) return next()
+    const filesUrl = await usableFilesUrl(db, publicUrl)
+    if (filesUrl !== null && host === hostOf(filesUrl)) return c.text("Not found\n", 404, { "Cache-Control": "no-store" })
+    return next()
+  })
   // Nothing is cached unless a route says so.
   app.use(async (c, next) => {
     c.header("Cache-Control", "no-store")
@@ -90,9 +99,10 @@ export function createApp(options: AppOptions): Hono {
   const route = routesOf(app, auth)
   route("GET", "/api/health", "open", (c) => c.json({ data: "ok" }))
   addAuthRoutes(route, options)
-  const baseOf = (c: Context<Env>) => publicUrl ?? new URL(c.req.url).origin
+  const baseOf = (c: Context<Env>) => filesBase(db, publicUrl, c.req.url)
   addContentRoutes(route, store, schema, baseOf)
   addSchemaRoutes(route, db, def, options.schemaControl)
+  addFileSettings(app, route, { db, files, publicUrl })
   addFileRoutes(app, route, { files, baseOf, usageOf: (id) => findUsage(db, schema, id) })
   addAdminRoutes(app, options.adminDir ?? ADMIN_DIR)
   return app as unknown as Hono

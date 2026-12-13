@@ -43,7 +43,10 @@ export function addContentRoutes(route: AddRoute, store: Store, schema: ParsedSc
     }
     return c.json({ data })
   }
-  const find = async (c: Context<Env>, query: unknown) => store.find(collection(c), query, { filesBase: await baseOf(c) })
+  // Only an include can bring in the address of a file.
+  const readOptions = async (c: Context<Env>, query: unknown) =>
+    (query as { include?: unknown } | null)?.include === undefined ? {} : { filesBase: await baseOf(c) }
+  const find = async (c: Context<Env>, query: unknown) => store.find(collection(c), query, await readOptions(c, query))
   const inAddress = (c: Context<Env>) => parseJson(c.req.query("q") ?? "{}")
 
   route("GET", "/api/content/:name", "read", (c) => read(c, inAddress(c), (query) => find(c, query)))
@@ -76,7 +79,7 @@ export function addContentRoutes(route: AddRoute, store: Store, schema: ParsedSc
   )
 
   route("GET", "/api/singletons/:name", "read", (c) =>
-    read(c, inAddress(c), async (query) => store.getSingleton(singleton(c), query, { filesBase: await baseOf(c) })),
+    read(c, inAddress(c), async (query) => store.getSingleton(singleton(c), query, await readOptions(c, query))),
   )
   route("PATCH", "/api/singletons/:name", "write", async (c) => {
     const { values, options } = await changeOf(c)
