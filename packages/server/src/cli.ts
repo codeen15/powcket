@@ -43,6 +43,8 @@ type Command = {
   options?: ParseArgsOptionsConfig
   /** How many words it takes besides options. None unless it says so. */
   positionals?: number
+  /** Whether `--url` and POWCKET_PUBLIC_URL are the address to link to, next to a database. Otherwise `--url` replaces the database. */
+  urlIsLink?: boolean
 }
 
 const SERVER_OPTIONS = {
@@ -60,7 +62,7 @@ const COMMANDS: Record<string, Command> = {
   pull: { run: pull, options: { prefer: { type: "string" }, url: { type: "string" } } },
   types: { run: types, options: { url: { type: "string" } } },
   token: { run: token, options: { scope: { type: "string" } }, positionals: 2 },
-  invite: { run: invite, options: { role: { type: "string" } } },
+  invite: { run: invite, options: { role: { type: "string" }, url: { type: "string" } }, urlIsLink: true },
 }
 
 const USAGE = `Usage: powcket <command> [options]
@@ -73,7 +75,7 @@ Commands
   powcket pull    Add schema edits made in production to the schema file
   powcket types   Write the schema of a running server to a file, for a website in another repo
   powcket token   Manage API tokens: create <name>, list, or remove <id>
-  powcket invite  Make a code that creates an account
+  powcket invite  Make a code and a link that create an account
 
 Options
   --schema <path>           The schema file (default: ./powcket.schema.ts)
@@ -90,6 +92,8 @@ Options
   --prefer <live|local>     pull: which side wins where both changed the same thing
   --url <address>           pull, types: a running server to use instead of a database. Needs a
                             token in POWCKET_TOKEN, with the scope drafts (pull) or read (types)
+                            invite: the address people use, to print a link to join (default:
+                            POWCKET_PUBLIC_URL, otherwise only the code is printed)
   --scope <name>            token create: read for published content, drafts to include
                             drafts, or write to change content (default: read)
   --role <owner|editor>     invite: what the account can do (default: editor)
@@ -122,7 +126,7 @@ export async function runCli(args: string[], io: Io): Promise<number> {
   }
 }
 
-function readSettings(args: string[], { options = {}, positionals = 0 }: Command): Settings {
+function readSettings(args: string[], { options = {}, positionals = 0, urlIsLink = false }: Command): Settings {
   let values: Record<string, unknown>
   let words: string[]
   try {
@@ -143,11 +147,12 @@ function readSettings(args: string[], { options = {}, positionals = 0 }: Command
     throw new UsageError('--scope must be "read", "drafts" or "write".')
   if (role !== undefined && role !== "owner" && role !== "editor")
     throw new UsageError('--role must be "owner" or "editor".')
-  if (values.url !== undefined && database !== undefined) throw new UsageError("Use either --url or --database.")
+  if (!urlIsLink && values.url !== undefined && database !== undefined) throw new UsageError("Use either --url or --database.")
   // Only commands that run a server look at its environment variables.
   const isServer = "host" in options
   const fromEnv = (name: string) => (isServer ? process.env[name] : undefined)
-  const publicUrl = (values["public-url"] as string | undefined) || fromEnv("POWCKET_PUBLIC_URL") || undefined
+  const publicUrlFromEnv = isServer || urlIsLink ? process.env.POWCKET_PUBLIC_URL : undefined
+  const publicUrl = (values["public-url"] as string | undefined) || publicUrlFromEnv || undefined
   return {
     schemaPath: (schema as string | undefined) || "powcket.schema.ts",
     databaseUrl: (database as string | undefined) || defaultDatabaseUrl(),

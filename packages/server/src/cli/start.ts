@@ -2,7 +2,7 @@ import type { Io, Settings } from "../cli.ts"
 import { MigrationError } from "../migrate/apply.ts"
 import { startServer, type RunningServer } from "../server.ts"
 import { forWriting, withDatabase } from "./database.ts"
-import { describeRefusal, formatPlan, loadCompleteSchema } from "./output.ts"
+import { describeRefusal, formatPlan, joinLink, loadCompleteSchema } from "./output.ts"
 
 export async function start({ schemaPath, databaseUrl, port, host, publicUrl, trustProxy }: Settings, io: Io): Promise<number> {
   const { schema } = await loadCompleteSchema(schemaPath)
@@ -30,7 +30,9 @@ export function describeAccess(
   io: Io,
 ): void {
   if (setupCode !== null)
-    io.out(`\nThis server has no owner yet. Use this code to create one:\n  ${setupCode}`)
+    io.out(
+      `\nOpen this link to create the owner account:\n  ${joinLink(publicUrl ?? url, setupCode)}\nOr enter this code: ${setupCode}`,
+    )
   // powcket doesn't handle HTTPS itself, so there has to be a proxy.
   if (publicUrl?.startsWith("https:") && !trustProxy)
     io.error(

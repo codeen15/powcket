@@ -221,20 +221,27 @@ test("start applies the schema and serves until stopped", async () => {
   await expect(fetch(`${url}/api/health`)).rejects.toThrow()
 })
 
-const SETUP = /This server has no owner yet\. Use this code to create one:\n  ((?:\w{5}-){3}\w{5})\n/
+const SETUP = /Open this link to create the owner account:\n  (\S+)\/admin\/join\?code=((?:\w{5}-){3}\w{5})\nOr enter this code: \2\n/
 
 test("start prints a setup code until there is an owner", async () => {
   const first = await startCli()
-  const code = SETUP.exec(first.output())![1]
+  const code = SETUP.exec(first.output())![2]
   await first.stop()
   const second = await startCli()
-  expect(SETUP.exec(second.output())![1]).not.toBe(code)
+  expect(SETUP.exec(second.output())![2]).not.toBe(code)
   // Codes from earlier starts keep working, because several servers can share a database.
   const body = JSON.stringify({ code, email: "ann@example.com", name: "Ann", password: PASSWORD })
   const init = { method: "POST", headers: { "content-type": "application/json" }, body }
   expect((await fetch(`${second.url}/api/auth/join`, init)).status).toBe(201)
   await second.stop()
   expect((await startCli()).output()).not.toMatch(/code|owner/)
+})
+
+test("the setup link points at the public address, or else the server's own", async () => {
+  const plain = await startCli()
+  expect(SETUP.exec(plain.output())![1]).toBe(plain.url)
+  const proxied = await startCli("--public-url", "https://cms.example.com/")
+  expect(SETUP.exec(proxied.output())![1]).toBe("https://cms.example.com")
 })
 
 test("warns when listening beyond this computer without https", async () => {
@@ -331,7 +338,7 @@ test("an owner who lost their password gets back in with an invite", async () =>
     return { status: response.status, data: ((await response.json()) as any).data }
   }
   const account = { name: "Ann", password: PASSWORD }
-  const first = await call("POST", "auth/join", { ...account, code: SETUP.exec(output())![1], email: "ann@example.com" })
+  const first = await call("POST", "auth/join", { ...account, code: SETUP.exec(output())![2], email: "ann@example.com" })
   cookie = ""
   const invited = await cli("invite", "--role", "owner")
   expect(invited).toMatchObject({ code: 0, output: expect.stringMatching(/owner[\s\S]*7 days/) })
@@ -343,6 +350,28 @@ test("an owner who lost their password gets back in with an invite", async () =>
   expect((await call("DELETE", `users/${first.data.id}`)).status).toBe(200)
   expect((await call("GET", "users")).data).toMatchObject([{ email: "ann2@example.com" }])
   expect((await cli("invite")).output).toContain("editor")
+})
+
+test("invite prints a join link when it knows the address, and only the code otherwise", async () => {
+  const CODE = /(?:\w{5}-){3}\w{5}/
+  await cli("apply")
+  const alone = await cli("invite")
+  expect(alone.out).toMatch(new RegExp(`^${CODE.source}\n$`))
+  expect(alone.output).not.toContain("/admin/join")
+
+  const linked = await cli("invite", "--url", "https://cms.example.com/")
+  const linkedCode = CODE.exec(linked.out)![0]
+  expect(linked).toMatchObject({ code: 0, output: expect.stringMatching(/editor[\s\S]*7 days/) })
+  expect(linked.out).toBe(`https://cms.example.com/admin/join?code=${linkedCode}\nOr enter this code: ${linkedCode}\n`)
+
+  vi.stubEnv("POWCKET_PUBLIC_URL", "https://env.example.com")
+  const fromEnv = await cli("invite", "--role", "owner")
+  const envCode = CODE.exec(fromEnv.out)![0]
+  expect(fromEnv.out).toBe(`https://env.example.com/admin/join?code=${envCode}\nOr enter this code: ${envCode}\n`)
+  expect((await cli("invite", "--url", "http://localhost:4400")).out).toContain("http://localhost:4400/admin/join?code=")
+  vi.stubEnv("POWCKET_PUBLIC_URL", "")
+  expect((await cli("invite")).out).toMatch(new RegExp(`^${CODE.source}\n$`))
+  expect(await cli("invite", "--url", "cms")).toMatchObject({ code: 2, output: expect.stringContaining("--url") })
 })
 
 test("a mistyped database path is reported, and nothing is created", async () => {

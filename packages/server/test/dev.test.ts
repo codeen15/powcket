@@ -99,7 +99,7 @@ test("starts in an empty folder and creates a schema file", async () => {
   const url = await dev.ready()
   expect(await readFile(schemaPath, "utf8")).toBe(STARTER_FILE)
   expect((await fetch(`${url}/api/health`)).status).toBe(200)
-  await dev.waitFor(/This server has no owner yet\. Use this code to create one:\n  (\w{5}-){3}\w{5}\n/)
+  await dev.waitFor(/Open this link to create the owner account:\n  http\S+\/admin\/join\?code=(\w{5}-){3}\w{5}\nOr enter this code: (\w{5}-){3}\w{5}\n/)
 })
 
 test("adds missing ids to the file, at the start and later", async () => {

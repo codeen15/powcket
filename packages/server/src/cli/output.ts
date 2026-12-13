@@ -10,6 +10,11 @@ export class CliError extends Error {}
 /** A command that was called wrongly. */
 export class UsageError extends Error {}
 
+/** The address where someone creates their account with a setup code or an invite. */
+export function joinLink(base: string, code: string): string {
+  return `${base}/admin/join?code=${encodeURIComponent(code)}`
+}
+
 /** Lists what a plan does, or did if it has been `applied`. */
 export function formatPlan({ changes, losses, blocked, warnings }: MigrationPlan, applied = false): string {
   const section = (title: string, lines: string[]) =>
