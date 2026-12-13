@@ -1,6 +1,12 @@
 import type { ComponentPropsWithRef } from "react"
-import { controlClasses } from "./input.tsx"
+import { controlLook } from "./input.tsx"
 
-export function Textarea({ className, rows = 1, ...props }: ComponentPropsWithRef<"textarea">) {
-  return <textarea rows={rows} className={[controlClasses, "h-auto min-h-ctl resize-none py-1", className].filter(Boolean).join(" ")} {...props} />
+export type TextareaProps = ComponentPropsWithRef<"textarea"> & {
+  /** Whether the person can drag it taller. Off for one that sizes itself. */
+  resize?: "none" | "y"
+}
+
+// No fixed height: the rows, or the script that sizes it, decide how tall it is.
+export function Textarea({ className, rows = 1, resize = "none", ...props }: TextareaProps) {
+  return <textarea rows={rows} className={[controlLook, "min-h-ctl py-1", resize === "y" ? "resize-y" : "resize-none", className].filter(Boolean).join(" ")} {...props} />
 }

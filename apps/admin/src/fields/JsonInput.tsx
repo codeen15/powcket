@@ -140,7 +140,8 @@ export function JsonInput({ name, field, value, onChange, issues }: FieldProps<u
           {...control}
           rows={6}
           spellCheck={false}
-          className="resize-y font-mono"
+          resize="y"
+          className="font-mono"
           value={text}
           onChange={(event) => {
             const next = event.target.value

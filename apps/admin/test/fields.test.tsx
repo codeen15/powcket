@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { useState } from "react"
+import { StrictMode, useState } from "react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Field } from "@powcket/schema"
 import { fieldInput, type FieldContext, type FieldProps } from "../src/fields/registry.tsx"
@@ -181,22 +181,92 @@ describe("select", () => {
 })
 
 describe("date", () => {
-  it("shows the time in the browser's zone, with its name", () => {
-    show("publishedAt", { type: "date" }, { value: new Date(2026, 11, 13, 9, 30).toISOString() })
-    expect(screen.getByLabelText("Published at")).toHaveValue("2026-12-13T09:30")
+  const stored = new Date(2026, 11, 13, 9, 30).toISOString()
+  const midnight = new Date(2026, 11, 13, 0, 0).toISOString()
+  const date = () => screen.getByLabelText("Published at")
+  const time = () => screen.getByLabelText("Published at time")
+  // jsdom does not know when a segment is half typed, so say so.
+  const badInput = (input: HTMLElement, bad: boolean) => Object.defineProperty(input, "validity", { configurable: true, value: { badInput: bad } })
+
+  it("shows the date and the time in the browser's zone, with its name", () => {
+    show("publishedAt", { type: "date" }, { value: stored })
+    expect(date()).toHaveValue("2026-12-13")
+    expect(time()).toHaveValue("09:30")
     expect(screen.getByText(Intl.DateTimeFormat().resolvedOptions().timeZone)).toBeInTheDocument()
   })
 
-  it("sends UTC", () => {
-    const { onChange } = show("publishedAt", { type: "date" }, { value: null })
-    fireEvent.change(screen.getByLabelText("Published at"), { target: { value: "2026-12-13T08:00" } })
-    expect(onChange).toHaveBeenLastCalledWith(new Date(2026, 11, 13, 8, 0).toISOString())
+  it("is empty with no value", () => {
+    show("publishedAt", { type: "date" }, { value: null })
+    expect(date()).toHaveValue("")
+    expect(time()).toHaveValue("")
   })
 
-  it("sends null when cleared", () => {
-    const { onChange } = show("publishedAt", { type: "date" }, { value: new Date(2026, 11, 13).toISOString() })
-    fireEvent.change(screen.getByLabelText("Published at"), { target: { value: "" } })
+  it("takes a date alone as the start of that day", () => {
+    const { onChange } = show("publishedAt", { type: "date" }, { value: null })
+    fireEvent.change(date(), { target: { value: "2026-12-13" } })
+    expect(onChange).toHaveBeenLastCalledWith(midnight)
+    expect(time()).toHaveValue("00:00")
+  })
+
+  it("keeps the date when the time changes", () => {
+    const { onChange } = show("publishedAt", { type: "date" }, { value: stored })
+    fireEvent.change(time(), { target: { value: "17:45" } })
+    expect(onChange).toHaveBeenLastCalledWith(new Date(2026, 11, 13, 17, 45).toISOString())
+  })
+
+  it("keeps the time when the date changes", () => {
+    const { onChange } = show("publishedAt", { type: "date" }, { value: stored })
+    fireEvent.change(date(), { target: { value: "2027-01-02" } })
+    expect(onChange).toHaveBeenLastCalledWith(new Date(2027, 0, 2, 9, 30).toISOString())
+  })
+
+  it("goes back to the start of the day when the time is cleared", () => {
+    const { onChange } = show("publishedAt", { type: "date" }, { value: stored })
+    fireEvent.change(time(), { target: { value: "" } })
+    expect(onChange).toHaveBeenLastCalledWith(midnight)
+    expect(time()).toHaveValue("00:00")
+  })
+
+  it("sends null when the date is cleared", () => {
+    const { onChange } = show("publishedAt", { type: "date" }, { value: stored })
+    fireEvent.change(date(), { target: { value: "" } })
     expect(onChange).toHaveBeenLastCalledWith(null)
+    expect(time()).toHaveValue("")
+  })
+
+  it("sends nothing while a part is half typed", () => {
+    const { onChange } = show("publishedAt", { type: "date" }, { value: stored })
+    // A browser reports "" with badInput set while a segment is empty.
+    badInput(date(), true)
+    fireEvent.change(date(), { target: { value: "" } })
+    badInput(time(), true)
+    fireEvent.change(time(), { target: { value: "" } })
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it("sends the date once a half-typed one is finished", () => {
+    const { onChange } = show("publishedAt", { type: "date" }, { value: stored })
+    badInput(date(), true)
+    fireEvent.change(date(), { target: { value: "" } })
+    badInput(date(), false)
+    fireEvent.change(date(), { target: { value: "2026-12-20" } })
+    expect(onChange).toHaveBeenCalledOnce()
+    expect(onChange).toHaveBeenLastCalledWith(new Date(2026, 11, 20, 9, 30).toISOString())
+  })
+
+  it("shows a value that comes from outside", () => {
+    const { rerender } = show("publishedAt", { type: "date" }, { value: stored })
+    const Input = fieldInput("date")
+    rerender(<Input name="publishedAt" field={{ type: "date" }} value={new Date(2027, 0, 5, 6, 15).toISOString()} onChange={vi.fn()} issues={[]} context={context()} />)
+    expect(date()).toHaveValue("2027-01-05")
+    expect(time()).toHaveValue("06:15")
+  })
+
+  it("ties the issues to both inputs", () => {
+    show("publishedAt", { type: "date" }, { value: stored, issues: ["Pick a later date."] })
+    expect(date()).toBeInvalid()
+    expect(time()).toBeInvalid()
+    expect(time().getAttribute("aria-describedby")).toBe(date().getAttribute("aria-describedby"))
   })
 })
 
@@ -204,6 +274,15 @@ describe("json", () => {
   it("shows the value as formatted text", () => {
     show("extra", { type: "json" }, { value: { a: 1 } })
     expect(screen.getByLabelText("Extra")).toHaveValue('{\n  "a": 1\n}')
+  })
+
+  it("is a tall text area, not one line", () => {
+    show("extra", { type: "json" }, { value: null })
+    const area = screen.getByLabelText("Extra")
+    expect(area).toHaveAttribute("rows", "6")
+    expect(area.className.split(" ")).not.toContain("h-ctl")
+    expect(area.className.split(" ")).toContain("resize-y")
+    expect(area.className.split(" ")).not.toContain("resize-none")
   })
 
   it("sends what parses", () => {
@@ -314,6 +393,37 @@ describe("slug", () => {
     await userEvent.click(screen.getByRole("button", { name: "Follow Title" }))
     expect(setFollowing).toHaveBeenCalledWith("slug", true)
     expect(onChange).toHaveBeenLastCalledWith("hello")
+  })
+
+  it("leaves an existing slug alone when it opens in StrictMode", () => {
+    const onChange = vi.fn()
+    const Input = fieldInput("slug")
+    render(
+      <StrictMode>
+        <Input name="slug" field={field} value="hello-2" onChange={onChange} issues={[]} context={context({ entry: { title: "Hello" }, following: new Set(["slug"]) })} />
+      </StrictMode>,
+    )
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it("fills an empty slug once in StrictMode", () => {
+    const onChange = vi.fn()
+    const Input = fieldInput("slug")
+    render(
+      <StrictMode>
+        <Input name="slug" field={field} value="" onChange={onChange} issues={[]} context={context({ entry: { title: "Hello" }, following: new Set(["slug"]) })} />
+      </StrictMode>,
+    )
+    expect(onChange).toHaveBeenCalledOnce()
+    expect(onChange).toHaveBeenCalledWith("hello")
+  })
+
+  it("does not follow once published, even if asked to", () => {
+    const { onChange, rerender } = show("slug", field, { value: "hello", context: context({ entry: { title: "Hello" }, following: new Set(["slug"]), published: true }) })
+    const Input = fieldInput("slug")
+    rerender(<Input name="slug" field={field} value="hello" onChange={onChange} issues={[]} context={context({ entry: { title: "Changed" }, following: new Set(["slug"]), published: true })} />)
+    expect(onChange).not.toHaveBeenCalled()
+    expect(screen.queryByText("Follows title")).toBeNull()
   })
 
   it("has no link while it is following", () => {

@@ -12,22 +12,25 @@ import { slugify } from "./slug.ts"
  */
 export function SlugInput({ name, field, value, onChange, issues, context }: FieldProps<string | null | undefined>) {
   const from = field.type === "slug" ? field.from : undefined
-  const following = from !== undefined && context.following.has(name)
+  // A published entry keeps its address, so it no longer follows even if it was asked to.
+  const following = from !== undefined && !context.published && context.following.has(name)
   const source = from === undefined ? undefined : context.entry[from]
   const derived = typeof source === "string" ? slugify(source) : ""
   const text = value ?? ""
 
   // Write the slug when what it follows changes. When it opens, only fill one that is empty, so a slug that is
-  // already there (the server may have made it unique) is not rewritten.
-  const last = useRef<string | null>(null)
+  // already there (the server may have made it unique) is not rewritten. The previous source is kept in a ref so
+  // that React running this effect twice on open (StrictMode) does not count as a change.
+  const previous = useRef<string | null>(null)
   const latest = useRef({ text, onChange })
   latest.current = { text, onChange }
   useEffect(() => {
-    const first = last.current === null
-    last.current = derived
-    if (!following || derived === latest.current.text) return
-    if (first && latest.current.text !== "") return
-    latest.current.onChange(derived)
+    const before = previous.current
+    previous.current = derived
+    if (!following) return
+    const changed = before !== null && before !== derived
+    const opening = before === null && latest.current.text === ""
+    if ((changed || opening) && derived !== latest.current.text) latest.current.onChange(derived)
   }, [following, derived])
 
   const sourceLabel = from === undefined ? "" : labelOf(from)
