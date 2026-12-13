@@ -28,6 +28,8 @@ export function InviteSettings() {
   const settle = () => queryClient.invalidateQueries({ queryKey: invitesQuery.queryKey })
   const make = useMutation({
     mutationFn: createInvite,
+    // The result holds what is shown once. It leaves the cache as soon as nothing shows it, even without Done.
+    gcTime: 0,
     onMutate: () => setError(null),
     onSuccess: ({ invite, link }) => setPanel({ step: "made", link, expiresAt: invite.expiresAt }),
     onError: (failure) => setError(messageOf(failure)),

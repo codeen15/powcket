@@ -28,8 +28,15 @@ async function open(url: string) {
     </QueryClientProvider>,
   )
   await router.load()
-  return router
+  return { router, queryClient }
 }
+
+/** True while any mutation in the cache still holds `secret` in its result. */
+const cacheHolds = (queryClient: QueryClient, secret: string) =>
+  queryClient
+    .getMutationCache()
+    .getAll()
+    .some((mutation) => JSON.stringify(mutation.state.data ?? null).includes(secret))
 
 /** user-event puts its own clipboard on `navigator`, so a test sets what it needs after `setup()`. */
 const withClipboard = (clipboard: unknown) => Object.defineProperty(navigator, "clipboard", { value: clipboard, configurable: true })
@@ -268,4 +275,41 @@ it("removing a token warns that it stops working", async () => {
   await waitFor(() => expect(screen.queryByText("Website")).toBeNull())
   expect(mock).toHaveBeenCalledWith("/api/tokens/t1", expect.objectContaining({ method: "DELETE" }))
   expect(screen.getByText("Previews")).toBeInTheDocument()
+})
+
+it("leaving without Done drops the invite link from the mutation cache", async () => {
+  mockFetch({
+    ...signedIn,
+    "GET /api/invites": { data: [] },
+    "GET /api/tokens": { data: [] },
+    "POST /api/invites": { status: 201, data: { invite, code: "ABCDE-FGHIJ", link } },
+  })
+  const { router, queryClient } = await open("/admin/settings/invites")
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole("button", { name: "Invite someone" }))
+  await user.click(screen.getByRole("button", { name: "Create invite" }))
+  expect(await screen.findByRole("textbox", { name: "Invite link" })).toHaveValue(link)
+  expect(cacheHolds(queryClient, "ABCDE-FGHIJ")).toBe(true)
+  await router.navigate({ to: "/settings/tokens" })
+  expect(await screen.findByText("No tokens yet.")).toBeInTheDocument()
+  await waitFor(() => expect(cacheHolds(queryClient, "ABCDE-FGHIJ")).toBe(false))
+})
+
+it("leaving without Done drops the token secret from the mutation cache", async () => {
+  mockFetch({
+    ...signedIn,
+    "GET /api/invites": { data: [] },
+    "GET /api/tokens": { data: [] },
+    "POST /api/tokens": { status: 201, data: { token, secret: "pk_live_secret_ab12" } },
+  })
+  const { router, queryClient } = await open("/admin/settings/tokens")
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole("button", { name: "New token" }))
+  await user.type(screen.getByLabelText("Name"), "Website")
+  await user.click(screen.getByRole("button", { name: "Create token" }))
+  expect(await screen.findByRole("textbox", { name: "Token" })).toHaveValue("pk_live_secret_ab12")
+  expect(cacheHolds(queryClient, "pk_live_secret_ab12")).toBe(true)
+  await router.navigate({ to: "/settings/invites" })
+  expect(await screen.findByText("No open invites.")).toBeInTheDocument()
+  await waitFor(() => expect(cacheHolds(queryClient, "pk_live_secret_ab12")).toBe(false))
 })

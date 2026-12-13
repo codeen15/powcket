@@ -35,6 +35,8 @@ export function TokenSettings() {
   const settle = () => queryClient.invalidateQueries({ queryKey: tokensQuery.queryKey })
   const make = useMutation({
     mutationFn: createToken,
+    // The result holds what is shown once. It leaves the cache as soon as nothing shows it, even without Done.
+    gcTime: 0,
     onMutate: () => {
       setError(null)
       setNameIssue(undefined)
