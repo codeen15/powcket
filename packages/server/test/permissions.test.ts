@@ -47,6 +47,12 @@ const routes: [method: string, path: string, needs: Permission | "open", sample:
   ["POST", "/api/content/:name/:id/publish", "write", "content/posts/none/publish"],
   ["POST", "/api/content/:name/:id/publish", "write", "content/posts/none/publish", { version: 1 }],
   ["POST", "/api/content/:name/:id/unpublish", "write", "content/posts/none/unpublish"],
+  ["GET", "/api/files", "drafts", "files"],
+  ["GET", "/api/files/:id", "drafts", "files/none"],
+  ["POST", "/api/files", "write", "files?name=a.txt", {}],
+  ["PATCH", "/api/files/:id", "write", "files/none", { alt: "x" }],
+  ["PUT", "/api/files/:id/thumbnail", "write", "files/none/thumbnail", {}],
+  ["DELETE", "/api/files/:id", "write", "files/none"],
   ["GET", "/api/singletons/:name", "read", "singletons/siteSettings"],
   ["PATCH", "/api/singletons/:name", "write", "singletons/siteSettings", {}],
   ["POST", "/api/singletons/:name/publish", "write", "singletons/siteSettings/publish"],
@@ -87,7 +93,7 @@ test.each(routes.filter((route) => route[2] !== "open"))(
     for (const [name, call] of Object.entries(callers(shared))) {
       const { status, body: answer } = await send(shared.app, method, sample, { ...call, body })
       const allowed = ALLOWED[needs as Permission].includes(name)
-      if (allowed) expect([name, [200, 201, 404, 422].includes(status), status]).toEqual([name, true, status])
+      if (allowed) expect([name, [200, 201, 404, 411, 422].includes(status), status]).toEqual([name, true, status])
       else if (name === "nobody") expect([name, status, answer.error.code]).toEqual([name, 401, "unauthorized"])
       else expect([name, status, answer.error.code]).toEqual([name, 403, "forbidden"])
     }

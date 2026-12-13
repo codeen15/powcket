@@ -13,10 +13,12 @@ const STATUS = {
   destructive: 409,
   blocked: 409,
   unpulled: 409,
+  length_required: 411,
   too_large: 413,
   unsupported_media: 415,
   invalid: 422,
   rate_limited: 429,
+  storage_failed: 503,
 } as const
 
 export type ErrorCode = keyof typeof STATUS

@@ -82,6 +82,6 @@ function not(expression: Sql): Sql {
 }
 
 /** Only A-Z is lowercased, because that is all `lower` does in SQLite and in Postgres's "C" collation. */
-function escapeLike(text: string): string {
+export function escapeLike(text: string): string {
   return text.replace(/[A-Z]/g, (letter) => letter.toLowerCase()).replace(/[\\%_]/g, "\\$&")
 }

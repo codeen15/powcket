@@ -1,4 +1,5 @@
 import type { Db } from "../db/open.ts"
+import { FILES } from "../files/files.ts"
 import { SETTINGS } from "../migrate/lock.ts"
 import { lockSchema } from "../migrate/revisions.ts"
 
@@ -9,7 +10,7 @@ export const INVITES = "_invites"
 export const TOKENS = "_tokens"
 
 /**
- * Creates the tables for accounts, tokens and settings where they don't exist yet. Passwords, session ids, codes and
+ * Creates the tables for accounts, tokens, settings and files where they don't exist yet. Passwords, session ids, codes and
  * tokens are only ever stored as hashes, in columns that end in "hash".
  */
 export async function createAuthTables(db: Db): Promise<void> {
@@ -58,6 +59,22 @@ export async function createAuthTables(db: Db): Promise<void> {
       .ifNotExists()
       .addColumn("key", "text", (column) => column.primaryKey())
       .addColumn("value", "text", (column) => column.notNull()) // JSON
+      .execute()
+    await trx.schema
+      .createTable(FILES)
+      .ifNotExists()
+      .addColumn("id", "text", (column) => column.primaryKey())
+      .addColumn("name", "text", (column) => column.notNull())
+      .addColumn("originalName", "text", (column) => column.notNull())
+      .addColumn("type", "text", (column) => column.notNull())
+      .addColumn("kind", "text", (column) => column.notNull())
+      .addColumn("size", "bigint", (column) => column.notNull())
+      .addColumn("width", "integer")
+      .addColumn("height", "integer")
+      .addColumn("alt", "text", (column) => column.notNull())
+      .addColumn("thumbnail", "text")
+      .addColumn("createdAt", "text", (column) => column.notNull())
+      .addColumn("createdBy", "text") // as "updatedBy" in content
       .execute()
   })
 }

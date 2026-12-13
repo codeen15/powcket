@@ -7,11 +7,13 @@ import { cors } from "hono/cors"
 import type { Store } from "../content/store.ts"
 import type { Db } from "../db/open.ts"
 import { ApiError } from "../errors.ts"
+import { MAX_THUMBNAIL, type Files } from "../files/files.ts"
 import type { SchemaControl } from "../schema-control.ts"
 import { checkOrigin, identify, routesOf, type Env } from "./access.ts"
 import { addAdminRoutes } from "./admin.ts"
 import { addAuthRoutes, type AuthRouteOptions } from "./auth.ts"
 import { addContentRoutes } from "./content.ts"
+import { addFileRoutes, takesFile } from "./files.ts"
 import { addSchemaRoutes } from "./schema.ts"
 
 const MAX_BODY = 5 * 1024 * 1024
@@ -23,6 +25,7 @@ export type AppOptions = AuthRouteOptions & {
   store: Store
   def: SchemaDef
   schema: ParsedSchema
+  files: Files
   /** Previews and saves changes to content types. */
   schemaControl: SchemaControl
   /** The built admin. Defaults to `admin/` in this package. */
@@ -34,7 +37,7 @@ export type AppOptions = AuthRouteOptions & {
  * use, such as https://cms.example.com.
  */
 export function createApp(options: AppOptions): Hono {
-  const { db, store, def, schema, auth, publicUrl } = options
+  const { db, store, def, schema, files, auth, publicUrl } = options
   const app = new Hono<Env>()
 
   app.onError((error, c) => {
@@ -60,28 +63,35 @@ export function createApp(options: AppOptions): Hono {
   app.use("/api/content/*", openToWebsites)
   app.use("/api/singletons/*", openToWebsites)
 
-  // Browsers let any website send plain forms and text here, but not JSON.
+  // Browsers let any website send plain forms and text here, but not JSON. Files are guarded by the origin check below.
   app.use(async (c, next) => {
     const type = c.req.header("content-type")?.split(";")[0]?.trim().toLowerCase()
-    if (c.req.method !== "GET" && c.req.method !== "HEAD" && type !== "application/json")
+    if (c.req.method !== "GET" && c.req.method !== "HEAD" && type !== "application/json" && !takesFile(c.req.method, c.req.path))
       throw new ApiError("unsupported_media", "Send this request with Content-Type: application/json")
     await next()
   })
   app.use(checkOrigin(publicUrl))
-  app.use(
+  const limitTo = (maxSize: number, message: string) =>
     bodyLimit({
-      maxSize: MAX_BODY,
+      maxSize,
       onError: () => {
-        throw new ApiError("too_large", "The request is larger than 5 MB")
+        throw new ApiError("too_large", message)
       },
-    }),
-  )
+    })
+  const limitBody = limitTo(MAX_BODY, "The request is larger than 5 MB")
+  const limitThumbnail = limitTo(MAX_THUMBNAIL, "The preview is larger than 500 kB")
+  app.use((c, next) => {
+    const taking = takesFile(c.req.method, c.req.path)
+    if (taking === "upload") return next() // has a limit of its own, and is never read as a whole
+    return (taking === "thumbnail" ? limitThumbnail : limitBody)(c, next)
+  })
 
   const route = routesOf(app, auth)
   route("GET", "/api/health", "open", (c) => c.json({ data: "ok" }))
   addAuthRoutes(route, options)
   addContentRoutes(route, store, schema)
   addSchemaRoutes(route, db, def, options.schemaControl)
+  addFileRoutes(app, route, files, (c) => publicUrl ?? new URL(c.req.url).origin)
   addAdminRoutes(app, options.adminDir ?? ADMIN_DIR)
   return app as unknown as Hono
 }

@@ -8,6 +8,8 @@ import type { Role, Scope } from "../src/auth/permissions.ts"
 import { createAuthTables } from "../src/auth/tables.ts"
 import { createStore, type Store } from "../src/content/store.ts"
 import { openDatabase, type Db } from "../src/db/open.ts"
+import { createFiles, type Files } from "../src/files/files.ts"
+import { openStorage } from "../src/files/storage.ts"
 import { applySchema } from "../src/migrate/apply.ts"
 import { createSchemaControl } from "../src/schema-control.ts"
 
@@ -19,6 +21,7 @@ export type ContentApp = {
   current(): Hono
   auth: Auth
   store: Store
+  files: Files
   tokens: Record<Scope, string>
   options: AppOptions
 }
@@ -31,6 +34,8 @@ export async function openContentApp(db: Db, def: SchemaDef): Promise<ContentApp
   const schema = parseSchema(def)
   const store = createStore(db, schema)
   const auth = createAuth(db)
+  // In a temporary folder that is only made when a test stores something.
+  const files = createFiles(db, openStorage(undefined, ":memory:"), 50 * 1024 * 1024)
   let served = def
   let current: Hono
   const options: AppOptions = {
@@ -39,6 +44,7 @@ export async function openContentApp(db: Db, def: SchemaDef): Promise<ContentApp
     def,
     schema,
     auth,
+    files,
     limiter: createLimiter(),
     schemaControl: createSchemaControl({
       db,
@@ -56,7 +62,7 @@ export async function openContentApp(db: Db, def: SchemaDef): Promise<ContentApp
   app.all("*", (c) => current.fetch(c.req.raw, c.env))
   const token = async (scope: Scope) => (await auth.createToken({ name: scope, scope })).secret
   const tokens = { read: await token("read"), drafts: await token("drafts"), write: await token("write") }
-  return { app, current: () => current, auth, store, tokens, options }
+  return { app, current: () => current, auth, store, files, tokens, options }
 }
 
 /** Adds accounts for owner@example.com and editor@example.com, who are both logged in. */
@@ -74,6 +80,8 @@ export async function openApp(db: Db, def: SchemaDef): Promise<TestApp> {
 
 export type Call = {
   body?: unknown
+  /** Sent as it is, instead of `body`. */
+  raw?: Uint8Array<ArrayBuffer>
   token?: string | undefined
   cookie?: string | undefined
   /** Cookies come with the server's own origin unless another one is given. Null leaves it out. */
@@ -92,6 +100,11 @@ export async function send(app: Hono, method: string, path: string, call: Call =
   if (origin !== null) headers.origin = origin
   const init: RequestInit = { method, headers }
   if (body !== undefined) init.body = JSON.stringify(body)
+  if (call.raw !== undefined) {
+    init.body = call.raw
+    headers["content-type"] = call.headers?.["content-type"] ?? "application/octet-stream"
+    headers["content-length"] = call.headers?.["content-length"] ?? String(call.raw.byteLength)
+  }
   const env = from === undefined ? {} : { incoming: { socket: { remoteAddress: from } } }
   const response = await app.request(`http://localhost/api/${path}`, init, env)
   const text = await response.text()
