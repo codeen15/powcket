@@ -71,7 +71,8 @@ describe("issues", () => {
 
 describe("registry", () => {
   it("answers clearly for a type that has no input yet", () => {
-    show("body", { type: "blocks", allow: ["hero"] })
+    // Every type the schema has today has an input, so this is a type from a newer schema.
+    show("place", { type: "geo" } as unknown as Field)
     expect(screen.getByText("This field type can't be edited here yet.")).toBeInTheDocument()
   })
 })

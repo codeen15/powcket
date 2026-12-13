@@ -692,3 +692,32 @@ it("drops a field the content type no longer has, says so, and stops showing it"
   expect(calls(mock, "PATCH").at(-1)?.body).toEqual({ title: "Home!", version: 3 })
   expect(screen.queryByRole("textbox", { name: "Summary" })).toBeNull()
 })
+
+it("names the block and field for an issue inside a block", async () => {
+  const blockSchema = {
+    collections: {
+      pages: { fields: { title: { type: "text", required: true }, body: { type: "blocks", allow: ["hero", "callToAction"] } } },
+    },
+    blocks: {
+      hero: { fields: { heading: { type: "text", required: true } } },
+      callToAction: { fields: { label: { type: "text", required: true } } },
+    },
+  }
+  serve({
+    schema: () => blockSchema,
+    entry: page({ slug: undefined, summary: undefined, body: [{ id: "b1", type: "hero", heading: "Hi" }, { id: "b2", type: "callToAction", label: "" }] }),
+    handlers: {
+      "POST /api/content/pages/p1/publish": {
+        status: 422,
+        error: { code: "invalid", message: "missing", issues: [{ path: "body.1.label", message: "is required" }] },
+      },
+    },
+  })
+  await open("/admin/c/pages/p1")
+  const user = setup()
+  await title()
+  await screen.findByRole("button", { name: "Add block" })
+  await user.click(screen.getAllByRole("button", { name: "Publish" })[0]!)
+  await screen.findByRole("button", { name: "1 field needs a value before publishing" })
+  expect(screen.getByRole("group", { name: "Body" })).toHaveAccessibleDescription("Block 2 (Call to action), Label: needs a value before publishing.")
+})

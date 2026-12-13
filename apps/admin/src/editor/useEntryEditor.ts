@@ -16,6 +16,7 @@ import {
 } from "../api/content.ts"
 import { authQuery, schemaQuery } from "../api/queries.ts"
 import { followsSource, slugify } from "../fields/slug.ts"
+import { labelOf } from "../schema/label.ts"
 import { refreshSchema, useSchema } from "../schema/useSchema.ts"
 import { createAutosave, type Autosave, type AutosaveState } from "./autosave.ts"
 
@@ -110,14 +111,39 @@ function same(a: unknown, b: unknown): boolean {
   return true
 }
 
-/** Server issues in words for the person, by the field they are about. */
-function issuesByField(issues: Issue[]): Record<string, string[]> {
+const INDEX = /^\d+$/
+
+/** What a server issue says, as the end of a sentence: "needs a value before publishing" or the message itself. */
+const said = (message: string) => (message === "is required" ? "needs a value before publishing" : message)
+
+/**
+ * An issue inside a blocks field (`body.2.title`), named by the block's place, its type and the inner field:
+ * "Block 3 (Hero), Title: needs a value before publishing." The type is read from `items`, the list the issue is about.
+ */
+function blockIssue(path: string[], message: string, items: unknown): string {
+  const [, index, ...rest] = path
+  const n = Number(index)
+  const item = Array.isArray(items) ? (items[n] as { type?: unknown } | undefined) : undefined
+  const block = typeof item?.type === "string" ? `Block ${n + 1} (${labelOf(item.type)})` : `Block ${n + 1}`
+  const inner = rest.length > 0 ? `, ${rest.map(labelOf).join(", ")}` : ""
+  return `${block}${inner}: ${said(message)}.`
+}
+
+/**
+ * Server issues in words for the person, by the field they are about. An issue inside a block also names the block,
+ * so `entity` (which fields are blocks) and `values` (which block is at each place) are needed for those.
+ */
+export function issuesByField(issues: Issue[], entity?: EntityDef, values: Record<string, unknown> = {}): Record<string, string[]> {
   const byField: Record<string, string[]> = {}
   for (const issue of issues) {
-    const field = fieldOf(issue.path)
-    // A field the schema no longer has is dropped and named in its own notice.
-    if (!field || UNKNOWN_FIELD.test(issue.message)) continue
-    const words = issue.message === "is required" ? "Needs a value before publishing." : `This field ${issue.message}.`
+    const path = issue.path.split(".")
+    const field = path[0] ?? ""
+    const inBlock = entity?.fields[field]?.type === "blocks" && path.length > 1 && INDEX.test(path[1] ?? "")
+    // A field the schema no longer has is dropped and named in its own notice. A block's field is not dropped that way, so it is shown.
+    if (!field || (!inBlock && UNKNOWN_FIELD.test(issue.message))) continue
+    let words: string
+    if (inBlock) words = blockIssue(path, issue.message, values[field])
+    else words = issue.message === "is required" ? "Needs a value before publishing." : `This field ${issue.message}.`
     const list = (byField[field] ??= [])
     if (!list.includes(words)) list.push(words)
   }
@@ -125,10 +151,15 @@ function issuesByField(issues: Issue[]): Record<string, string[]> {
 }
 
 /** Publish issues, and the issues of a save the server refused, together for the fields to show. */
-function withSaveIssues(publishIssues: Record<string, string[]>, state: AutosaveState): Record<string, string[]> {
+function withSaveIssues(
+  publishIssues: Record<string, string[]>,
+  state: AutosaveState,
+  entity: EntityDef | undefined,
+  values: Record<string, unknown>,
+): Record<string, string[]> {
   if (state.kind !== "failed" || state.error?.code !== "invalid") return publishIssues
   const all: Record<string, string[]> = { ...publishIssues }
-  for (const [field, words] of Object.entries(issuesByField(state.error.issues))) all[field] = [...(all[field] ?? []), ...words]
+  for (const [field, words] of Object.entries(issuesByField(state.error.issues, entity, values))) all[field] = [...(all[field] ?? []), ...words]
   return all
 }
 
@@ -412,7 +443,9 @@ export function useEntryEditor(target: EditorTarget, options: { onCreated?(id: s
     [r],
   )
 
-  const shownIssues = useMemo(() => withSaveIssues(issues, state), [issues, state])
+  // Blocks are named by the values when the save failed, not as they move afterwards: that is the list the server read.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const shownIssues = useMemo(() => withSaveIssues(issues, state, entity, values), [issues, state, entity])
 
   function change(field: string, value: unknown) {
     setLocal({ ...r.values, [field]: value })
@@ -465,7 +498,7 @@ export function useEntryEditor(target: EditorTarget, options: { onCreated?(id: s
         const version = typeof failure.extra.version === "number" ? failure.extra.version : autosave.state.version
         setBanner({ by: (failure.extra.updatedBy as UpdatedBy | null | undefined) ?? null, version, from: "publish" })
       } else if (failure instanceof ApiFailure && failure.code === "invalid" && failure.issues.length > 0) {
-        setIssues(issuesByField(failure.issues))
+        setIssues(issuesByField(failure.issues, entityIn(queryClient.getQueryData(schemaQuery.queryKey), kind, name), r.values))
       } else setActionError(message(failure))
     } finally {
       setBusy(null)

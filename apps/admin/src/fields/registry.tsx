@@ -1,4 +1,4 @@
-import type { ComponentType } from "react"
+import { lazy, Suspense, useId, type ComponentType } from "react"
 import type { Field } from "@powcket/schema"
 import { labelOf } from "../schema/label.ts"
 import { BooleanInput } from "./BooleanInput.tsx"
@@ -18,7 +18,30 @@ export type { FieldContext, FieldProps } from "./FieldShell.tsx"
 // Each input takes the value type of its own field, so the registry cannot be more precise than any.
 type Input = ComponentType<FieldProps<any>>
 
-/** The input for each field type. Blocks add theirs here as they are built. */
+// The block editor (with dnd-kit) is fetched when a blocks field is first shown, so the main bundle stays small.
+// Importing it lazily also keeps it out of a loop: it renders its blocks' fields with this registry.
+const BlocksEditor = lazy(() => import("../blocks/BlocksInput.tsx"))
+
+/** A blocks field: the block editor, with its label shown while the editor loads. */
+function BlocksInput(props: FieldProps<unknown>) {
+  const labelId = useId()
+  return (
+    <Suspense
+      fallback={
+        <div role="group" aria-labelledby={labelId} aria-busy="true" className="flex flex-col gap-1">
+          <span id={labelId} className="text-sm font-semibold text-text">
+            {labelOf(props.name)}
+          </span>
+          <p className="text-base text-muted">Loading the blocks</p>
+        </div>
+      }
+    >
+      <BlocksEditor {...props} />
+    </Suspense>
+  )
+}
+
+/** The input for each field type. */
 const inputs: Partial<Record<Field["type"], Input>> = {
   text: TextInput,
   slug: SlugInput,
@@ -30,6 +53,7 @@ const inputs: Partial<Record<Field["type"], Input>> = {
   media: MediaInput,
   richtext: RichTextInput,
   relation: RelationInput,
+  blocks: BlocksInput,
 }
 
 function Unsupported({ name, field }: FieldProps<unknown>) {
