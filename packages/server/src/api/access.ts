@@ -14,7 +14,7 @@ export type Env = {
   /** Filled in by the Node server, and missing when a request is passed straight to the app. */
   Bindings: { incoming?: { socket?: { remoteAddress?: string } } }
 }
-export type Method = "GET" | "POST" | "PATCH" | "DELETE"
+export type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
 /** Adds a route together with what it needs, so that none can be added without deciding that. */
 export type AddRoute = (
   method: Method,

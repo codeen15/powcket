@@ -10,6 +10,7 @@ import { createStore } from "./content/store.ts"
 import { defaultDatabaseUrl, openDatabase } from "./db/open.ts"
 import { applySchema, startSchema } from "./migrate/apply.ts"
 import type { MigrationPlan } from "./migrate/plan.ts"
+import { createSchemaControl } from "./schema-control.ts"
 
 export type ServerOptions = {
   schema: SchemaDef
@@ -52,14 +53,21 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   try {
     const auth = createAuth(db)
     const limiter = createLimiter()
-    const appFor = (def: SchemaDef) => {
-      const schema = parseSchema(def)
-      return createApp({ db, store: createStore(db, schema), def, schema, auth, limiter, publicUrl, trustProxy })
-    }
     const started = await startSchema(db, options.schema, { allowDestructive: options.allowDestructive })
     await createAuthTables(db)
     const setupCode = await auth.createSetupCode()
-    let current = appFor(started.schema)
+
+    let served = started.schema
+    let current!: Hono
+    // Requests that already started finish on the app they started with.
+    const switchTo = (def: SchemaDef) => {
+      const schema = parseSchema(def)
+      const store = createStore(db, schema)
+      current = createApp({ db, store, def, schema, schemaControl, auth, limiter, publicUrl, trustProxy })
+      served = def
+    }
+    const schemaControl = createSchemaControl({ db, auth, current: () => served, switchTo })
+    switchTo(served)
     const app = new Hono()
     app.all("*", (c) => current.fetch(c.req.raw, c.env))
 
@@ -74,7 +82,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       setupCode,
       async reload(schema, { allowDestructive } = {}) {
         const plan = await applySchema(db, schema, { source: "file", allowDestructive })
-        current = appFor(schema)
+        switchTo(schema)
         return plan
       },
       async close() {

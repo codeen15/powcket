@@ -12,7 +12,13 @@ export type ApplyOptions = {
   source: Revision["source"]
   /** Deletes content the new schema has no place for, instead of refusing. */
   allowDestructive?: boolean | undefined
+  /** The revision the change was made from. When given, refuses with `stale` unless it is still the newest. */
+  base?: string | null | undefined
+  /** Runs inside the transaction once the plan is known, just before anything changes. Throw to stop. */
+  beforeExecute?: ((plan: MigrationPlan) => void) | undefined
 }
+
+export const STALE = "The schema changed since this change was made. Reload to see the latest version."
 
 /**
  * Why a schema can't be applied. Nothing has been changed when this is thrown.
@@ -20,9 +26,10 @@ export type ApplyOptions = {
  * - `destructive`: content would be deleted, which wasn't allowed.
  * - `blocked`: content has to be fixed first.
  * - `unsupported`: the database has a table that powcket didn't record creating.
+ * - `stale`: the change was made from a revision that is no longer the newest.
  */
 export class MigrationError extends Error {
-  readonly reason: "unpulled" | "destructive" | "blocked" | "unsupported"
+  readonly reason: "unpulled" | "destructive" | "blocked" | "unsupported" | "stale"
   readonly plan: MigrationPlan | undefined
 
   constructor(reason: MigrationError["reason"], message: string, plan?: MigrationPlan) {
@@ -100,6 +107,8 @@ async function apply(
   to: ParsedSchema,
   options: ApplyOptions,
 ): Promise<MigrationPlan> {
+  if (options.base !== undefined && (revisions.at(-1)?.id ?? null) !== options.base)
+    throw new MigrationError("stale", STALE)
   const { from, plan, isCurrent } = await inspect(trx, kind, revisions, next, to, { source: options.source, lock: true })
   if (isCurrent) {
     // Every deployed file is recorded, even one that changes nothing, so a restart can tell it from a new deploy.
@@ -112,6 +121,7 @@ async function apply(
     throw new MigrationError("blocked", withList("Some content has to be fixed first:", plan.blocked), plan)
   if (plan.losses.length > 0 && !options.allowDestructive)
     throw new MigrationError("destructive", withList("This would delete content:", plan.losses), plan)
+  options.beforeExecute?.(plan)
   await executeMigration(trx, kind, from, to)
   await addRevision(trx, options.source, next)
   return plan

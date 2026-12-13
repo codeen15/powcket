@@ -1,6 +1,6 @@
 import type { SchemaDef } from "@powcket/schema"
 import { parseSchema } from "@powcket/schema/validate"
-import type { Hono } from "hono"
+import { Hono } from "hono"
 import { createApp, type AppOptions } from "../src/api/app.ts"
 import { createAuth, type Auth } from "../src/auth/auth.ts"
 import { createLimiter } from "../src/auth/limiter.ts"
@@ -9,10 +9,19 @@ import { createAuthTables } from "../src/auth/tables.ts"
 import { createStore, type Store } from "../src/content/store.ts"
 import { openDatabase, type Db } from "../src/db/open.ts"
 import { applySchema } from "../src/migrate/apply.ts"
+import { createSchemaControl } from "../src/schema-control.ts"
 
 export const PASSWORD = "correct horse"
 
-export type ContentApp = { app: Hono; auth: Auth; store: Store; tokens: Record<Scope, string>; options: AppOptions }
+export type ContentApp = {
+  /** Passes each request to the current app, which a schema save replaces. */
+  app: Hono
+  current(): Hono
+  auth: Auth
+  store: Store
+  tokens: Record<Scope, string>
+  options: AppOptions
+}
 export type TestApp = ContentApp & { cookies: Record<Role, string> }
 
 /** The API on an empty database, with a token for every scope. `options` can be changed to make another app. */
@@ -22,10 +31,32 @@ export async function openContentApp(db: Db, def: SchemaDef): Promise<ContentApp
   const schema = parseSchema(def)
   const store = createStore(db, schema)
   const auth = createAuth(db)
-  const options: AppOptions = { db, store, def, schema, auth, limiter: createLimiter() }
+  let served = def
+  let current: Hono
+  const options: AppOptions = {
+    db,
+    store,
+    def,
+    schema,
+    auth,
+    limiter: createLimiter(),
+    schemaControl: createSchemaControl({
+      db,
+      auth,
+      current: () => served,
+      switchTo(next) {
+        const parsed = parseSchema(next)
+        current = createApp({ ...options, store: createStore(db, parsed), def: next, schema: parsed })
+        served = next
+      },
+    }),
+  }
+  current = createApp(options)
+  const app = new Hono()
+  app.all("*", (c) => current.fetch(c.req.raw, c.env))
   const token = async (scope: Scope) => (await auth.createToken({ name: scope, scope })).secret
   const tokens = { read: await token("read"), drafts: await token("drafts"), write: await token("write") }
-  return { app: createApp(options), auth, store, tokens, options }
+  return { app, current: () => current, auth, store, tokens, options }
 }
 
 /** Adds accounts for owner@example.com and editor@example.com, who are both logged in. */

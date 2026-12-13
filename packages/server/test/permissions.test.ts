@@ -31,6 +31,11 @@ const routes: [method: string, path: string, needs: Permission | "open", sample:
   ["DELETE", "/api/tokens/:id", "manage", "tokens/none"],
   ["GET", "/api/schema", "read", "schema"],
   ["GET", "/api/schema/revisions", "drafts", "schema/revisions"],
+  ["GET", "/api/schema/state", "schema", "schema/state"],
+  ["POST", "/api/schema/check", "schema", "schema/check", {}],
+  ["PUT", "/api/schema", "schema", "schema", {}],
+  ["POST", "/api/schema/lock", "schema", "schema/lock"],
+  ["POST", "/api/schema/unlock", "schema", "schema/unlock"],
   ["GET", "/api/content/:name", "read", "content/posts"],
   ["GET", "/api/content/:name/count", "read", "content/posts/count"],
   ["POST", "/api/content/:name/query", "read", "content/posts/query", {}],
@@ -54,6 +59,7 @@ const ALLOWED: Record<Permission, string[]> = {
   write: ["write", "editor", "owner"],
   account: ["editor", "owner"],
   manage: ["owner"],
+  schema: ["owner"],
 }
 
 function callers({ tokens, cookies }: TestApp): Record<string, Call> {
@@ -69,7 +75,7 @@ function callers({ tokens, cookies }: TestApp): Record<string, Call> {
 
 test("every route is in the permission table", () => {
   // The admin's files and the redirect to them are public. Everything else in the API needs a permission.
-  const registered = shared.app.routes.filter((route) => route.method !== "ALL" && route.path.startsWith("/api/"))
+  const registered = shared.current().routes.filter((route) => route.method !== "ALL" && route.path.startsWith("/api/"))
   const names = new Set(registered.map((route) => `${route.method} ${route.path}`))
   // A route may be in the table more than once, with different bodies.
   expect([...names].sort()).toEqual([...new Set(routes.map(([method, path]) => `${method} ${path}`))].sort())

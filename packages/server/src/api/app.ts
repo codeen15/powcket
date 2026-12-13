@@ -7,6 +7,7 @@ import { cors } from "hono/cors"
 import type { Store } from "../content/store.ts"
 import type { Db } from "../db/open.ts"
 import { ApiError } from "../errors.ts"
+import type { SchemaControl } from "../schema-control.ts"
 import { checkOrigin, identify, routesOf, type Env } from "./access.ts"
 import { addAdminRoutes } from "./admin.ts"
 import { addAuthRoutes, type AuthRouteOptions } from "./auth.ts"
@@ -22,6 +23,8 @@ export type AppOptions = AuthRouteOptions & {
   store: Store
   def: SchemaDef
   schema: ParsedSchema
+  /** Previews and saves changes to content types. */
+  schemaControl: SchemaControl
   /** The built admin. Defaults to `admin/` in this package. */
   adminDir?: string
 }
@@ -78,7 +81,7 @@ export function createApp(options: AppOptions): Hono {
   route("GET", "/api/health", "open", (c) => c.json({ data: "ok" }))
   addAuthRoutes(route, options)
   addContentRoutes(route, store, schema)
-  addSchemaRoutes(route, db, def)
+  addSchemaRoutes(route, db, def, options.schemaControl)
   addAdminRoutes(app, options.adminDir ?? ADMIN_DIR)
   return app as unknown as Hono
 }

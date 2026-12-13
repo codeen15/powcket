@@ -1,4 +1,5 @@
 import type { Db } from "../db/open.ts"
+import { SETTINGS } from "../migrate/lock.ts"
 import { lockSchema } from "../migrate/revisions.ts"
 
 // Names in a schema start with a letter, so these can't clash with one.
@@ -8,7 +9,7 @@ export const INVITES = "_invites"
 export const TOKENS = "_tokens"
 
 /**
- * Creates the tables for accounts and tokens where they don't exist yet. Passwords, session ids, codes and
+ * Creates the tables for accounts, tokens and settings where they don't exist yet. Passwords, session ids, codes and
  * tokens are only ever stored as hashes, in columns that end in "hash".
  */
 export async function createAuthTables(db: Db): Promise<void> {
@@ -51,6 +52,12 @@ export async function createAuthTables(db: Db): Promise<void> {
       .addColumn("ending", "text", (column) => column.notNull())
       .addColumn("createdAt", "text", (column) => column.notNull())
       .addColumn("lastUsedAt", "text")
+      .execute()
+    await trx.schema
+      .createTable(SETTINGS)
+      .ifNotExists()
+      .addColumn("key", "text", (column) => column.primaryKey())
+      .addColumn("value", "text", (column) => column.notNull()) // JSON
       .execute()
   })
 }
