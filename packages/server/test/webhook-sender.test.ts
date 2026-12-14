@@ -254,7 +254,7 @@ describeEachDb("webhook sender", (open) => {
   })
 
   test("only calls this computer in dev", async () => {
-    const site = await website()
+    const site = await website((response) => setTimeout(() => response.end(), 100))
     const { db, start } = await setUp(open, "https://www.example.com/hook", { localOnly: true })
     await addWebhook(db, "w2", site.url)
     const call = vi.spyOn(globalThis, "fetch")
@@ -265,7 +265,8 @@ describeEachDb("webhook sender", (open) => {
     await sender.sendNow("w1")
     expect(await sender.test("w1")).toBe("powcket dev only calls this computer")
     expect(call.mock.calls.map(([url]) => String(url))).toEqual([site.url])
-    expect(await waiting(db)).toEqual(["remote"])
+    // Only removed once the website has answered, which is after it received the request.
+    await until(async () => expect(await waiting(db)).toEqual(["remote"]))
     expect((await webhook(db)).problem).toBeNull()
   })
 
