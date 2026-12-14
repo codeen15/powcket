@@ -44,17 +44,11 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # Builds the admin and each package, as for any install of the tarballs.
       - run: node scripts/pack.ts "$RUNNER_TEMP/tarballs"
-      # Without NPM_TOKEN, and without trusted publishing set up at npm, the first of these fails and nothing is
-      # published. The packages go in this order, so that each one's dependencies are already there.
+      # npm trusts this workflow for each package (trusted publishing), so no token is needed. If that isn't set up for
+      # a package, its step fails. The packages go in this order, so that each one's dependencies are already there.
       - name: Publish @powcket/schema
         run: npm publish "$RUNNER_TEMP"/tarballs/powcket-schema-*.tgz --provenance --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
       - name: Publish @powcket/sdk
         run: npm publish "$RUNNER_TEMP"/tarballs/powcket-sdk-*.tgz --provenance --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
       - name: Publish powcket
         run: npm publish "$RUNNER_TEMP"/tarballs/powcket-[0-9]*.tgz --provenance --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

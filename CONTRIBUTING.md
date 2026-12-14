@@ -37,7 +37,7 @@ job in `.github/workflows/ci.yml` does with MinIO.
 
 ## Run it from a clone
 
-powcket isn't published to npm yet, so this is how to run it. Replace `npx powcket` in the docs with
+To run your working copy instead of the published package, replace `npx powcket` in the docs with
 `node <your clone>/packages/server/src/bin.ts`. In a folder of your own, that is:
 
 ```

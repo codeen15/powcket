@@ -4,23 +4,30 @@ For the maintainer. A pushed tag such as `v0.1.0` starts the release workflow
 (`.github/workflows/release.yml`). It checks that the tag matches the versions, runs every job of CI, and only then
 publishes `@powcket/schema`, `@powcket/sdk` and `powcket` to npm, in that order, with provenance.
 
-Until the first two steps below are done, the workflow can't publish: the publish step fails and nothing is released.
+The workflow publishes through npm's trusted publishing: npm trusts `release.yml` in this repository for each package,
+so no token is stored anywhere. A package that hasn't been set up this way fails its publish step.
 
-## Once, before the first release
+## The first release (done once, by hand)
 
-1. **Check that the names are free** on npm: `powcket` and the scope `@powcket`. Nobody has checked yet. If one is
-   taken, rename the package before anything else, because the name appears in every `package.json`, the docs and the
-   example.
-2. **Give the workflow a way to publish.** Either:
-   - add an npm access token that can publish these packages as the repository secret `NPM_TOKEN`
-     (Settings, Secrets and variables, Actions), or
-   - set up trusted publishing for each of the three packages at npmjs.com, with this repository and the workflow
-     `release.yml`. Then remove the `NODE_AUTH_TOKEN` lines from the workflow, because no token is needed.
-3. **Create the `@powcket` organization at npm,** and make the token's account (or the trusted publisher) a member who
-   can publish, so that `--access public` can create the scoped packages.
-4. **Delete the "isn't published yet" notes** in `README.md` and `docs/getting-started.md`, in the commit that goes
-   with the first release. They are the lines that link to `CONTRIBUTING.md#run-it-from-a-clone`. Leave the package
-   READMEs alone, and leave "Run it from a clone" in `CONTRIBUTING.md`: it is still how to work on powcket.
+npm only lets a trusted publisher be added to a package that already exists, so version 0.1.0 went out from the
+maintainer's machine:
+
+1. The `@powcket` organization exists at npm, and the publishing account has two-factor authentication on.
+2. From the commit to release, after `pnpm check`:
+
+   ```
+   node scripts/pack.ts /tmp/tarballs
+   npm publish /tmp/tarballs/powcket-schema-*.tgz --access public
+   npm publish /tmp/tarballs/powcket-sdk-*.tgz --access public
+   npm publish /tmp/tarballs/powcket-[0-9]*.tgz --access public
+   ```
+
+3. That commit is tagged `v0.1.0` and the tag pushed. Its Release run then fails at the publish step, because the
+   version is already on npm. That's expected for this one tag.
+4. For each of the three packages, on its npm page: Settings, Trusted Publisher, GitHub Actions, with the repository
+   `codeen15/powcket` and the workflow `release.yml`.
+
+From then on, every release goes through the steps below.
 
 ## Each release
 
