@@ -46,8 +46,10 @@ export function fillPreviewUrl(previewUrl: string, entry: Record<string, unknown
 
 /** An address that a browser may trust: https, or http on this computer. */
 export function isWebAddress(url: URL): boolean {
-  return url.protocol === "https:" || (url.protocol === "http:" && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(url.hostname))
+  return url.protocol === "https:" || (url.protocol === "http:" && isThisComputer(url.hostname))
 }
+
+export const isThisComputer = (hostname: string): boolean => /^(localhost|127\.0\.0\.1|\[::1\])$/.test(hostname)
 
 /** Browsers read some paths, such as "//a.example" and "/\a.example", as another website. */
 function isPath(text: string): boolean {

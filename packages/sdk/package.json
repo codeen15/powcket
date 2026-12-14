@@ -6,7 +6,8 @@
   "license": "MIT",
   "exports": {
     ".": "./src/index.ts",
-    "./preview": "./src/preview.ts"
+    "./preview": "./src/preview.ts",
+    "./webhooks": "./src/webhooks.ts"
   },
   "dependencies": {
     "@powcket/schema": "workspace:*"
