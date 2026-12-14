@@ -14,7 +14,8 @@ export const settingsRoute = createRoute({
   component: function Settings() {
     const { auth } = settingsRoute.useRouteContext()
     const owner = auth.user?.role === "owner"
-    const link = (to: "/settings/account" | "/settings/team" | "/settings/invites" | "/settings/tokens" | "/settings/files", label: string) => (
+    type Screen = "account" | "team" | "invites" | "tokens" | "files" | "preview"
+    const link = (to: `/settings/${Screen}`, label: string) => (
       <Link to={to} className={item} activeProps={{ className: `${item} ${current}` }}>
         {label}
       </Link>
@@ -33,6 +34,7 @@ export const settingsRoute = createRoute({
                 {link("/settings/invites", "Invites")}
                 {link("/settings/tokens", "Tokens")}
                 {link("/settings/files", "Files")}
+                {link("/settings/preview", "Preview")}
               </>
             ) : null}
           </nav>
@@ -54,7 +56,7 @@ const settingsIndexRoute = createRoute({
   },
 })
 
-// Only owners manage the team, invites, tokens and the files domain. The server decides again for every request.
+// Only owners manage the team, invites, tokens, the files domain and the website. The server decides again for every request.
 const ownersOnly = ({ context }: { context: { auth: { user: { role: string } | null } } }) => {
   if (context.auth.user?.role !== "owner") throw redirect({ to: "/", replace: true })
 }
@@ -106,4 +108,12 @@ export const filesRoute = createRoute({
   errorComponent: failed,
 })
 
-export const settingsRoutes = settingsRoute.addChildren([settingsIndexRoute, accountRoute, teamRoute, invitesRoute, tokensRoute, filesRoute])
+export const previewRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/preview",
+  beforeLoad: ownersOnly,
+  component: lazyRouteComponent(() => import("../settings/PreviewSettings.tsx"), "PreviewSettings"),
+  errorComponent: failed,
+})
+
+export const settingsRoutes = settingsRoute.addChildren([settingsIndexRoute, accountRoute, teamRoute, invitesRoute, tokensRoute, filesRoute, previewRoute])

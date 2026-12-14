@@ -11,11 +11,12 @@ import { labelOf } from "../schema/label.ts"
 import { deleteType, renameType, setTypeSettings, type TypeRef } from "./draft.ts"
 import { BAD_NAME, followingName, RENAME_NOTE, unusableName } from "./names.ts"
 import { IconPicker } from "./IconPicker.tsx"
+import { PreviewUrlInput } from "./PreviewUrlInput.tsx"
 import { GROUPS } from "./TypeList.tsx"
 
 const MAX_NAME = 30
 
-/** The selected type's label, name in code and Delete, above its fields. */
+/** The selected type's label, name in code, preview page and Delete, above its fields. */
 export function TypeSettings({
   schema,
   typeRef,
@@ -112,6 +113,14 @@ export function TypeSettings({
         </div>
         <IconPicker kind={kind.kind} value={type.icon} onChange={(icon) => onChange(setTypeSettings(schema, typeRef, { icon: icon ?? "" }))} />
       </div>
+      {group === "blocks" ? null : (
+        <PreviewUrlInput
+          typeRef={typeRef}
+          type={type as EntityDef}
+          error={issueAt(issues, `${path}.previewUrl`, "Preview page")}
+          onChange={(previewUrl) => onChange(setTypeSettings(schema, typeRef, { previewUrl }))}
+        />
+      )}
       <div className="flex flex-col items-start gap-1">
         <Key variant="danger" icon={<TrashIcon className="size-4" />} onClick={startDelete}>
           {`Delete ${kind.one}`}

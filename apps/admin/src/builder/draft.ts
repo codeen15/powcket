@@ -1,5 +1,5 @@
 import type { BlockDef, EntityDef, Field, SchemaDef } from "@powcket/schema"
-import { newId, parseSchema, SchemaError, type Issue } from "@powcket/schema/validate"
+import { newId, parseSchema, renamePreviewFields, SchemaError, type Issue } from "@powcket/schema/validate"
 import { labelOf as wordsOf } from "../schema/label.ts"
 import { nameFromLabel } from "./names.ts"
 
@@ -45,8 +45,8 @@ export function renameType(schema: SchemaDef, ref: TypeRef, name: string): Schem
   })
 }
 
-/** Changes the label or icon. An empty string takes it away. What is left out stays as it is. */
-export function setTypeSettings(schema: SchemaDef, ref: TypeRef, settings: { label?: string; icon?: string }): SchemaDef {
+/** Changes the label, icon or preview page. An empty string takes it away. What is left out stays as it is. */
+export function setTypeSettings(schema: SchemaDef, ref: TypeRef, settings: { label?: string; icon?: string; previewUrl?: string }): SchemaDef {
   const type: Record<string, unknown> = { ...typeOf(schema, ref) }
   for (const [key, value] of Object.entries(settings)) {
     if (value === undefined) continue
@@ -95,7 +95,10 @@ export function addField(schema: SchemaDef, ref: TypeRef, type: Field["type"], l
   return { schema: replaceFields(schema, ref, { ...fields, [name]: field }), name }
 }
 
-/** Gives a field a new name, in the same place. Slugs of the same type that take their value from it follow. */
+/**
+ * Gives a field a new name, in the same place. Slugs of the same type that take their value from it follow, and so
+ * does the preview page.
+ */
 export function renameField(schema: SchemaDef, ref: TypeRef, from: string, to: string): SchemaDef {
   const fields = fieldsOf(schema, ref)
   if (!Object.hasOwn(fields, from)) throw new Error(`There is no field named "${from}"`)
@@ -106,7 +109,10 @@ export function renameField(schema: SchemaDef, ref: TypeRef, from: string, to: s
       field.type === "slug" && field.from === from ? { ...field, from: to } : field,
     ]),
   )
-  return replaceFields(schema, ref, renamed)
+  const result = replaceFields(schema, ref, renamed)
+  const { previewUrl } = typeOf(schema, ref) as EntityDef
+  if (previewUrl === undefined) return result
+  return setTypeSettings(result, ref, { previewUrl: renamePreviewFields(previewUrl, (name) => (name === from ? to : name)) })
 }
 
 /** Replaces a field's settings. It keeps its place, and its id when the new settings have none. */
@@ -141,7 +147,7 @@ export function changeFieldType(schema: SchemaDef, ref: TypeRef, name: string, t
   return replaceFields(schema, ref, type === "text" ? changed : withoutSource(changed, name))
 }
 
-/** Removes a field. Slugs that took their value from it no longer do. */
+/** Removes a field. Slugs that took their value from it no longer do. A preview page that uses it then has an issue. */
 export function deleteField(schema: SchemaDef, ref: TypeRef, name: string): SchemaDef {
   const { [name]: _removed, ...rest } = fieldsOf(schema, ref)
   return replaceFields(schema, ref, withoutSource(rest, name))
@@ -219,7 +225,10 @@ function indexFields(owner: Indexed): Map<string, FieldEntry> {
 }
 
 function typeKey({ group, name, type }: Indexed): string {
-  const { fields: _fields, ...settings } = type
+  const { fields, ...settings } = type as EntityDef
+  // Fields in the preview page are named by id, so renaming one is only a change to that field.
+  if (settings.previewUrl !== undefined)
+    settings.previewUrl = renamePreviewFields(settings.previewUrl, (field) => (Object.hasOwn(fields, field) ? fields[field]!.id : undefined) ?? field)
   return canonical({ group, name, ...settings })
 }
 

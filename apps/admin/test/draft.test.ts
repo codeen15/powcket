@@ -319,6 +319,30 @@ describe("adding", () => {
   })
 })
 
+describe("the preview page", () => {
+  const withPage = (previewUrl: string) => setTypeSettings(sample(), news, { previewUrl })
+  const pageOf = (schema: SchemaDef) => schema.collections.news!.previewUrl
+
+  it("is set, and an empty one is taken away", () => {
+    expect(pageOf(withPage("/n/{slug}"))).toBe("/n/{slug}")
+    expect(setTypeSettings(withPage("/n"), news, { previewUrl: "" })).toEqual(sample())
+  })
+
+  it("follows a field that is renamed, as one change", () => {
+    const base = withPage("/n/{slug}/{title}")
+    const renamed = renameField(base, news, "slug", "address")
+    expect(pageOf(renamed)).toBe("/n/{address}/{title}")
+    expect(countChanges(base, renamed)).toBe(1)
+    expect(countChanges(base, setTypeSettings(renamed, news, { previewUrl: "/other/{address}" }))).toBe(2)
+  })
+
+  it("keeps a field that is deleted, so that its issue shows", () => {
+    const without = deleteField(withPage("/n/{slug}"), news, "slug")
+    expect(pageOf(without)).toBe("/n/{slug}")
+    expect(issuesOf(without)).toEqual([{ path: "collections.news.previewUrl", message: 'has no field "slug"' }])
+  })
+})
+
 describe("countChanges", () => {
   it("is 0 for equal schemas", () => {
     expect(countChanges(sample(), sample())).toBe(0)
