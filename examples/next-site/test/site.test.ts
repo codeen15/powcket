@@ -7,7 +7,7 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }
 import { revalidatePath } from "next/cache"
 import { POST } from "../app/api/revalidate/route.ts"
 import { read } from "../lib/content.ts"
-import { proxy } from "../proxy.ts"
+import { config, proxy } from "../proxy.ts"
 
 // Requests are signed here with node:crypto, the way Standard Webhooks says, so this MIT example needs nothing from
 // powcket's server to test its route.
@@ -61,7 +61,7 @@ describe("POST /api/revalidate", () => {
 
   it("revalidates the whitepapers list for a whitepaper", async () => {
     await POST(webhook([entryEvent("whitepapers", "guide")]))
-    expect(refreshed()).toEqual([["/whitepapers"]])
+    expect(refreshed()).toEqual([["/whitepapers", "layout"]])
   })
 
   it("revalidates the home page for the page with the slug home, and nothing for other pages", async () => {
@@ -160,9 +160,21 @@ describe("proxy", () => {
   })
 
   it("keeps the rest of the query", () => {
-    expect(rewritten("http://localhost:3000/whitepapers?category=Guide&powcket-preview=key_1")).toBe(
-      "http://localhost:3000/preview/key_1/whitepapers?category=Guide",
+    expect(rewritten("http://localhost:3000/whitepapers/guide?page=2&powcket-preview=key_1")).toBe(
+      "http://localhost:3000/preview/key_1/whitepapers/guide?page=2",
     )
+  })
+
+  it("only looks at pages, not at the API or Next's files", () => {
+    const { source } = config.matcher[0]!
+    const matches = (path: string) => new RegExp(`^${source}$`).test(path)
+    expect([matches("/"), matches("/news/a"), matches("/apiary"), matches("/api/revalidate"), matches("/_next/static/a.js")]).toEqual([
+      true,
+      true,
+      true,
+      false,
+      false,
+    ])
   })
 
   it("leaves other requests alone", () => {

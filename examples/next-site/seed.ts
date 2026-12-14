@@ -57,41 +57,34 @@ const whitepapers = [
   },
 ]
 
-for (const { slug, ...data } of news) {
-  if (await isNew(cms.news, slug)) await publish(cms.news, { slug, ...data })
-}
-for (const { slug, ...data } of whitepapers) {
-  if (await isNew(cms.whitepapers, slug)) await publish(cms.whitepapers, { slug, ...data })
-}
-if (await isNew(cms.pages, "home")) {
-  await publish(cms.pages, {
-    slug: "home",
-    title: "Home",
-    body: [
-      { type: "hero", heading: "Harbour Works", text: "Moving goods through the east coast since 1976." },
-      { type: "richText", body: text("We run the quays, the gate and the yard, so that your goods leave when you planned.") },
-      { type: "latestNews", heading: "Latest news", limit: 3 },
-      { type: "callToAction", label: "Read our whitepapers", href: "/whitepapers" },
-    ],
-  })
-}
+for (const data of news) await ensure(cms.news, data.slug, data)
+for (const data of whitepapers) await ensure(cms.whitepapers, data.slug, data)
+await ensure(cms.pages, "home", {
+  slug: "home",
+  title: "Home",
+  body: [
+    { type: "hero", heading: "Harbour Works", text: "Moving goods through the east coast since 1976." },
+    { type: "richText", body: text("We run the quays, the gate and the yard, so that your goods leave when you planned.") },
+    { type: "latestNews", heading: "Latest news", limit: 3 },
+    { type: "callToAction", label: "Read our whitepapers", href: "/whitepapers" },
+  ],
+})
 
-/** Whether there is no entry with this slug yet. Drafts count, so an entry that wasn't published is not made twice. */
-async function isNew(collection: Collection, slug: string): Promise<boolean> {
-  const found = await collection.findOne({ where: { slug }, stage: "draft" })
-  if (found) console.log(`Skipped ${slug}, it exists`)
-  return !found
-}
-
-async function publish(collection: Collection, data: Record<string, unknown>): Promise<void> {
-  const entry = await collection.create(data)
+/**
+ * Creates the entry and publishes it. If an earlier run made it but stopped before publishing, it only publishes it.
+ * Drafts are looked for too, so an entry that was never published is not made twice.
+ */
+async function ensure<D extends object>(collection: Collection<D>, slug: string, data: D): Promise<void> {
+  const draft = await collection.findOne({ where: { slug }, stage: "draft" })
+  if (draft && (await collection.findOne({ where: { slug } }))) return console.log(`Skipped ${slug}, it exists`)
+  const entry = draft ?? (await collection.create(data))
   await collection.publish(entry.id)
-  console.log(`Published ${data.slug}`)
+  console.log(`Published ${slug}`)
 }
 
-// The collections share the methods this script uses, but their types differ, so they are loose here.
-type Collection = {
-  findOne(query: { where: { slug: string }; stage: "draft" }): Promise<unknown>
-  create(data: any): Promise<{ id: string }>
+// What the three collections have in common, so one function can seed them.
+type Collection<D> = {
+  findOne(query: { where: { slug: string }; stage?: "draft" }): Promise<{ id: string } | null>
+  create(data: D): Promise<{ id: string }>
   publish(id: string): Promise<unknown>
 }

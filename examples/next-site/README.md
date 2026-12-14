@@ -73,12 +73,12 @@ you publish, update or unpublish something, powcket calls `/api/revalidate`. The
 | Event for | Refreshes |
 |---|---|
 | `news` | `/`, `/news` and `/news/<slug>` (the old slug too, if it changed) |
-| `whitepapers` | `/whitepapers` |
+| `whitepapers` | `/whitepapers` and each `/whitepapers/<category>` |
 | `pages` with the slug `home` | `/` |
 | a file | every page |
 
-A request with a wrong or missing signature gets a 401 and refreshes nothing. `/whitepapers` reads its category
-from the address, so it is made for each request and is always current.
+A request with a wrong or missing signature gets a 401 and refreshes nothing. The category filter on whitepapers is
+a path, `/whitepapers/<category>`, so that those pages are static too.
 
 **Drafts never share a page with visitors.** powcket opens the page with `?powcket-preview=<key>`. A page that
 reads that would have to be built for every request, so `proxy.ts` sends such a request to the same page under

@@ -23,7 +23,8 @@ export function pathsFor(events: WebhookEvent[]): Refresh[] {
         for (const name of [slug, previousSlug]) if (name) add(`/news/${encodeURIComponent(name)}`)
         break
       case "whitepapers":
-        add("/whitepapers")
+        // The list and the page of each category.
+        add("/whitepapers", "layout")
         break
       case "pages":
         if (slug === "home" || previousSlug === "home") add("/")

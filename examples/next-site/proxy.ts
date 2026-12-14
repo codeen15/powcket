@@ -16,5 +16,5 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: [{ source: "/((?!api|_next/).*)", has: [{ type: "query", key: "powcket-preview" }] }],
+  matcher: [{ source: "/((?!api/|_next/).*)", has: [{ type: "query", key: "powcket-preview" }] }],
 }
