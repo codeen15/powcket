@@ -138,9 +138,11 @@ test("a live rename updates local references to it", () => {
       s.collections.posts.fields.editor = { id: "f_editor", type: "relation", to: "authors" }
       s.collections.authors.fields.page = { id: "f_page", type: "blocks", allow: ["hero"] }
       s.collections.posts.fields.slug = { id: "f_slug", type: "slug", from: "title" }
+      s.collections.posts.previewUrl = "/posts/{title}/{id}"
     },
   )
   expect(conflicts).toEqual([])
+  expect(schema.collections.posts.previewUrl).toBe("/posts/{headline}/{id}")
   expect(schema.collections.posts.fields.editor.to).toBe("people")
   expect(schema.collections.people.fields.page.allow).toEqual(["banner"])
   expect(schema.collections.posts.fields.slug.from).toBe("headline")

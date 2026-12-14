@@ -65,10 +65,8 @@ test.each<[string, (s: any) => void, string[]]>([
     rename(s.collections, "authors", "people")
     s.collections.posts.fields.author.to = "people"
   }, ['Rename collection "authors" to "people"']],
-  ["preview addresses and unset options", (s) => {
-    s.collections.posts.previewUrl = "http://x"
-    s.collections.authors.fields.name.required = false
-  }, []],
+  ["unset options", (s) => (s.collections.authors.fields.name.required = false), []],
+  ["a new preview page", (s) => (s.collections.posts.previewUrl = "/posts/{slug}"), ['Change the preview page of "posts"']],
   ["reordered fields", (s) => reverse(s.collections.posts.fields), ['Reorder the fields of "posts"']],
   ["reordered options", (s) => (s.collections.posts.fields.kind.options = ["b", "a"]), ['Reorder the options of "kind" in "posts"']],
   ["a new label", (s) => (s.collections.posts.fields.kind.label = "Topic"), ['Change the label of "kind" in "posts" to "Topic"']],
@@ -133,6 +131,16 @@ test("reports label and icon changes", () => {
     'Remove the label of "kind" in "posts"',
     'Change the icon of "hero"',
   ])
+})
+
+test("a preview page that follows a renamed field isn't a change of its own", () => {
+  const before = parsed((s) => (s.collections.posts.previewUrl = "/posts/{slug}"))
+  const after = parsed((s) => {
+    s.collections.posts.previewUrl = "/posts/{address}"
+    rename(s.collections.posts.fields, "slug", "address")
+  })
+  expect(diffSchemas(before, after).map((change) => change.kind)).toEqual(["renameField"])
+  expect(diffSchemas(before, parsed())).toEqual([{ kind: "changePreview", owner: owner("posts"), from: "/posts/{slug}", to: undefined }])
 })
 
 test("a select option change with a new order is only a changeField", () => {

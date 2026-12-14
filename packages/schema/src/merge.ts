@@ -1,5 +1,6 @@
 import type { BlockDef, EntityDef, Field, SchemaDef } from "./define.ts"
 import { SchemaError, type Issue } from "./parse.ts"
+import { renamePreviewFields } from "./preview.ts"
 
 /** Two different edits of the same thing. `undefined` means that side deleted it. */
 export type Conflict = { path: string; live: unknown; local: unknown }
@@ -127,7 +128,10 @@ function readSide(schema: SchemaDef): Side {
         if (field.type === "slug" && field.from) settings.from = idIn(fields, field.from)
         return [field.id!, { name: fieldName, settings, original: { ...field } }]
       })
-      owners.set(original.id!, { group, name, settings: original, original, fields: new Map(items) })
+      const settings: Settings = { ...original }
+      if ("previewUrl" in original && original.previewUrl !== undefined)
+        settings.previewUrl = renamePreviewFields(original.previewUrl, (field) => idIn(fields, field))
+      owners.set(original.id!, { group, name, settings, original, fields: new Map(items) })
     }
   return owners
 }
@@ -157,7 +161,9 @@ function writeSchema(merged: Side, sides: Side[], local: SchemaDef): SchemaDef {
       if (settings.type === "slug" && settings.from) settings.from = fieldName(settings.from)
       add(fields, field.name, settings, `${owner.group}.${owner.name}.fields`)
     }
-    add((schema[owner.group] ??= {}), owner.name, { ...owner.settings, fields }, owner.group)
+    const settings: Settings = { ...owner.settings }
+    if (typeof settings.previewUrl === "string") settings.previewUrl = renamePreviewFields(settings.previewUrl, (id) => String(fieldName(id)))
+    add((schema[owner.group] ??= {}), owner.name, { ...settings, fields }, owner.group)
   }
   if (issues.length > 0) throw new SchemaError(issues)
   return schema as SchemaDef

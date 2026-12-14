@@ -92,6 +92,17 @@ describeEachDb("apply", (open) => {
     expect(tablesAfter).toEqual(tables)
   })
 
+  test("a change to a preview page is recorded without touching tables", async () => {
+    const db = await open()
+    await file(db, base)
+    const { _schema_revisions: _before, ...tables } = await dump(db)
+    const { changes } = await file(db, edited((posts) => (posts.previewUrl = "/posts/{title}")))
+    expect(changes).toMatchObject([{ kind: "changePreview", from: undefined, to: "/posts/{title}" }])
+    expect((await newest(db)).schema.collections.posts!.previewUrl).toBe("/posts/{title}")
+    const { _schema_revisions: _after, ...tablesAfter } = await dump(db)
+    expect(tablesAfter).toEqual(tables)
+  })
+
   test("losing content needs confirmation, and nothing changes without it", async () => {
     const db = await open()
     await file(db, base)

@@ -44,6 +44,17 @@ describeEachDb("pull", (open) => {
     expect((await file(db, result.schema)).changes).toEqual([])
   })
 
+  test("brings in a preview page that was set live", async () => {
+    const db = await open()
+    await file(db, base)
+    const edited: any = structuredClone(base)
+    edited.collections.posts.previewUrl = "/posts/{title}"
+    await live(db, edited)
+    const { schema, changes } = (await pullSchema(db, base))!
+    expect(changes).toMatchObject([{ kind: "changePreview", owner: { name: "posts" }, to: "/posts/{title}" }])
+    expect(schema.collections.posts!.previewUrl).toBe("/posts/{title}")
+  })
+
   test("keeps local changes that aren't deployed yet", async () => {
     const db = await open()
     await file(db, base)

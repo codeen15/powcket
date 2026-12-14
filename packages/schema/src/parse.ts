@@ -1,5 +1,6 @@
 import { z } from "zod"
 import type { BlockDef, BlocksField, EntityDef, Field, RelationField, SchemaDef, SimpleField } from "./define.ts"
+import { previewProblem } from "./preview.ts"
 
 export type Issue = { path: string; message: string }
 export type ParsedField = { id: string; name: string } & (
@@ -13,6 +14,7 @@ export type ParsedEntity = {
   kind: "collection" | "singleton"
   label?: string
   icon?: string
+  previewUrl?: string
   fields: Map<string, ParsedField>
 }
 export type ParsedBlock = { id: string; name: string; label?: string; icon?: string; fields: Map<string, ParsedField> }
@@ -131,7 +133,10 @@ export function parseSchema(input: unknown): ParsedSchema {
       const path = `${group}.${name}`
       checkName(path, name, RESERVED_ENTITIES, entityNames)
       const id = checkId(path, def.id, prefix, ids)
-      entities.set(name, { id, name, kind, label: def.label, icon: def.icon, fields: parseFields(path, def, RESERVED_FIELDS) })
+      const problem = def.previewUrl === undefined ? null : previewProblem(def.previewUrl, def.fields)
+      if (problem) report(`${path}.previewUrl`, problem)
+      const { label, icon, previewUrl } = def
+      entities.set(name, { id, name, kind, label, icon, previewUrl, fields: parseFields(path, def, RESERVED_FIELDS) })
     }
   }
   addEntities("collections", "collection", "c")

@@ -1,4 +1,5 @@
 import type { ParsedField, ParsedSchema } from "./parse.ts"
+import { renamePreviewFields } from "./preview.ts"
 
 export type Owner = { kind: "collection" | "singleton" | "block"; id: string; name: string }
 
@@ -13,13 +14,19 @@ export type Change =
   | { kind: "reorder"; owner: Owner; field?: ParsedField }
   | { kind: "relabel"; owner: Owner; field?: ParsedField; from: string | undefined; to: string | undefined }
   | { kind: "changeIcon"; owner: Owner; from: string | undefined; to: string | undefined }
+  | { kind: "changePreview"; owner: Owner; from: string | undefined; to: string | undefined }
 
-type FullOwner = Owner & { label?: string | undefined; icon?: string | undefined; fields: Map<string, ParsedField> }
+type FullOwner = Owner & {
+  label?: string | undefined
+  icon?: string | undefined
+  previewUrl?: string | undefined
+  fields: Map<string, ParsedField>
+}
 
 /** Changes that only affect how the admin shows things, never the stored content. */
-export const DISPLAY_CHANGES: ReadonlySet<Change["kind"]> = new Set(["reorder", "relabel", "changeIcon"])
+export const DISPLAY_CHANGES: ReadonlySet<Change["kind"]> = new Set(["reorder", "relabel", "changeIcon", "changePreview"])
 
-/** Lists what changed, leaving out preview addresses, which only the admin uses. */
+/** Lists what changed. */
 export function diffSchemas(from: ParsedSchema, to: ParsedSchema): Change[] {
   const before = ownersById(from)
   const after = ownersById(to)
@@ -35,6 +42,7 @@ export function diffSchemas(from: ParsedSchema, to: ParsedSchema): Change[] {
     if (old.name !== owner.name) changes.push({ kind: "renameOwner", owner, from: old.name })
     if (old.label !== full.label) changes.push({ kind: "relabel", owner, from: old.label, to: full.label })
     if (old.icon !== full.icon) changes.push({ kind: "changeIcon", owner, from: old.icon, to: full.icon })
+    if (previewOf(old) !== previewOf(full)) changes.push({ kind: "changePreview", owner, from: old.previewUrl, to: full.previewUrl })
     const oldFields = new Map([...old.fields.values()].map((field) => [field.id, field]))
     for (const field of fields.values()) {
       const oldField = oldFields.get(field.id)
@@ -90,12 +98,19 @@ export function describeChange(change: Change): string {
     }
     case "changeIcon":
       return `Change the icon of "${owner.name}"`
+    case "changePreview":
+      return `Change the preview page of "${owner.name}"`
   }
 }
 
 function ownersById(schema: ParsedSchema): Map<string, FullOwner> {
   const blocks = [...schema.blocks.values()].map((block) => ({ ...block, kind: "block" as const }))
   return new Map([...schema.entities.values(), ...blocks].map((owner) => [owner.id, owner]))
+}
+
+/** The preview page with fields as ids, so that renaming one doesn't count as a change. */
+function previewOf({ previewUrl, fields }: FullOwner): string | undefined {
+  return previewUrl === undefined ? undefined : renamePreviewFields(previewUrl, (name) => fields.get(name)?.id ?? name)
 }
 
 /** A field's settings with references as ids, so that renaming a target doesn't count as a change. */
