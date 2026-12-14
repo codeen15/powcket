@@ -1,24 +1,27 @@
 import type { Metadata } from "next"
 import Link from "next/link"
-import { cms } from "../../lib/cms.ts"
+import { read } from "../../lib/content.ts"
 import { schema } from "../../powcket.schema.ts"
 
 export const metadata: Metadata = { title: "Whitepapers" }
 
 const categories = schema.collections.whitepapers.fields.category.options
 
-type Props = { searchParams: Promise<{ category?: string | string[] }> }
+type Props = { params?: Promise<{ key?: string }>; searchParams: Promise<{ category?: string | string[] }> }
 
-export default async function WhitepapersPage({ searchParams }: Props) {
+export default async function WhitepapersPage({ params, searchParams }: Props) {
+  const key = (await params)?.key
   const { category } = await searchParams
   // Only a category the schema has. Anything else in the address shows them all.
   const chosen = categories.find((option) => option === category)
-  const papers = await cms().whitepapers.find({
-    ...(chosen && { where: { category: chosen } }),
-    orderBy: { publishedAt: "desc" },
-    include: { file: true },
-    limit: 100,
-  })
+  const papers = await read(key, (cms) =>
+    cms.whitepapers.find({
+      ...(chosen && { where: { category: chosen } }),
+      orderBy: { publishedAt: "desc" },
+      include: { file: true },
+      limit: 100,
+    }),
+  )
   return (
     <>
       <h1>Whitepapers</h1>

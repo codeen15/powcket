@@ -1,17 +1,20 @@
 import type { Metadata } from "next"
 import Link from "next/link"
-import { cms } from "../../lib/cms.ts"
+import { read } from "../../lib/content.ts"
 import { formatDate } from "../../lib/dates.ts"
 
 export const metadata: Metadata = { title: "News" }
 
-export default async function NewsPage() {
-  const news = await cms().news.find({
-    where: { slug: { isNull: false } },
-    orderBy: { publishedAt: "desc" },
-    include: { cover: true },
-    limit: 100,
-  })
+export default async function NewsPage({ params }: { params?: Promise<{ key?: string }> }) {
+  const key = (await params)?.key
+  const news = await read(key, (cms) =>
+    cms.news.find({
+      where: { slug: { isNull: false } },
+      orderBy: { publishedAt: "desc" },
+      include: { cover: true },
+      limit: 100,
+    }),
+  )
   return (
     <>
       <h1>News</h1>
