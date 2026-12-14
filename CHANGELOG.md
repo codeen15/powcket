@@ -20,7 +20,8 @@ All three packages (`powcket`, `@powcket/sdk` and `@powcket/schema`) are release
 
 - **Labels:** the label of a collection, singleton, block or field shows everywhere in the admin. Before, only Content
   types showed it, and the rest of the admin showed the name in code.
-- **Left menu:** a long collection or singleton name stays on one line, and shows in full when you point at it.
+- **Left menu:** it is a little wider. A name that is still too long stays on one line, and shows in full when you
+  point at it.
 
 ## 0.1.0 (2026-12-14)
 
