@@ -1,5 +1,5 @@
 import type { SchemaDef } from "@powcket/schema"
-import { parseSchema } from "@powcket/schema/validate"
+import { parseSchema, type ParsedSchema } from "@powcket/schema/validate"
 import { Hono } from "hono"
 import { createApp, type AppOptions } from "../src/api/app.ts"
 import { createAuth, type Auth } from "../src/auth/auth.ts"
@@ -11,6 +11,7 @@ import { openDatabase, type Db } from "../src/db/open.ts"
 import { createFiles, type Files } from "../src/files/files.ts"
 import { openStorage } from "../src/files/storage.ts"
 import { applySchema } from "../src/migrate/apply.ts"
+import { createReleases } from "../src/releases/releases.ts"
 import { createSchemaControl } from "../src/schema-control.ts"
 import { createSender } from "../src/webhooks/sender.ts"
 import { createWebhooks } from "../src/webhooks/webhooks.ts"
@@ -33,12 +34,18 @@ export type TestApp = ContentApp & {
   preview: string
 }
 
+/** The content of one schema, as a server makes it. */
+function contentOf(db: Db, schema: ParsedSchema) {
+  const store: Store = createStore(db, schema, { leaveRelease: (trx, entity, id) => releases.leave(trx, entity, id) })
+  const releases = createReleases(db, schema, store)
+  return { schema, store, releases }
+}
+
 /** The API on an empty database, with a token for every scope. `options` can be changed to make another app. */
 export async function openContentApp(db: Db, def: SchemaDef): Promise<ContentApp> {
   await applySchema(db, def, { source: "file" })
   await createAuthTables(db)
-  const schema = parseSchema(def)
-  const store = createStore(db, schema)
+  const content = contentOf(db, parseSchema(def))
   const auth = createAuth(db)
   // In a temporary folder that is only made when a test stores something.
   const files = createFiles(db, openStorage(undefined, ":memory:"), 50 * 1024 * 1024)
@@ -48,9 +55,8 @@ export async function openContentApp(db: Db, def: SchemaDef): Promise<ContentApp
   let current: Hono
   const options: AppOptions = {
     db,
-    store,
+    ...content,
     def,
-    schema,
     auth,
     files,
     webhooks: createWebhooks(db, sender, { localOnly: false }),
@@ -60,8 +66,7 @@ export async function openContentApp(db: Db, def: SchemaDef): Promise<ContentApp
       auth,
       current: () => served,
       switchTo(next) {
-        const parsed = parseSchema(next)
-        current = createApp({ ...options, store: createStore(db, parsed), def: next, schema: parsed })
+        current = createApp({ ...options, ...contentOf(db, parseSchema(next)), def: next })
         served = next
       },
     }),
@@ -71,7 +76,7 @@ export async function openContentApp(db: Db, def: SchemaDef): Promise<ContentApp
   app.all("*", (c) => current.fetch(c.req.raw, c.env))
   const token = async (scope: Scope) => (await auth.createToken({ name: scope, scope })).secret
   const tokens = { read: await token("read"), drafts: await token("drafts"), write: await token("write") }
-  return { app, current: () => current, auth, store, files, tokens, options }
+  return { app, current: () => current, auth, store: content.store, files, tokens, options }
 }
 
 /** Adds accounts for owner@example.com and editor@example.com, who are both logged in. */

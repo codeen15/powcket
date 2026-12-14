@@ -113,7 +113,11 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       const store = createStore(db, schema, { record, leaveRelease: (trx, entity, id) => own.leave(trx, entity, id) })
       const own = createReleases(db, schema, store)
       releases = own
-      current = createApp({ db, store, def, schema, files, webhooks, schemaControl, auth, limiter, publicUrl, trustProxy })
+      current = createApp({
+        db, store, def, schema, files, webhooks, schemaControl, auth, limiter, publicUrl, trustProxy,
+        releases: own,
+        onScheduleChange: () => scheduler?.wake(),
+      })
       served = def
       switches++
     }

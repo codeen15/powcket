@@ -11,6 +11,7 @@ import { filesBase, hostOf, usableFilesUrl } from "../files/domain.ts"
 import { MAX_THUMBNAIL, type Files } from "../files/files.ts"
 import { findUsage } from "../files/usage.ts"
 import { frameOrigins } from "../preview.ts"
+import type { Releases } from "../releases/releases.ts"
 import type { SchemaControl } from "../schema-control.ts"
 import type { Webhooks } from "../webhooks/webhooks.ts"
 import { checkOrigin, identify, routesOf, type Env } from "./access.ts"
@@ -19,6 +20,7 @@ import { addAuthRoutes, type AuthRouteOptions } from "./auth.ts"
 import { addContentRoutes } from "./content.ts"
 import { addFileRoutes, addFileSettings, takesFile } from "./files.ts"
 import { addPreviewRoutes } from "./preview.ts"
+import { addReleaseRoutes } from "./releases.ts"
 import { addSchemaRoutes } from "./schema.ts"
 import { addWebhookRoutes } from "./webhooks.ts"
 
@@ -32,6 +34,9 @@ export type AppOptions = AuthRouteOptions & {
   def: SchemaDef
   schema: ParsedSchema
   files: Files
+  releases: Releases
+  /** Called when a release was scheduled or unscheduled. */
+  onScheduleChange?: () => void
   webhooks: Webhooks
   /** Previews and saves changes to content types. */
   schemaControl: SchemaControl
@@ -111,6 +116,7 @@ export function createApp(options: AppOptions): Hono {
   addFileRoutes(app, route, { files, baseOf, usageOf: (id) => findUsage(db, schema, id) })
   addPreviewRoutes(route, { db, store, schema, auth, publicUrl })
   addWebhookRoutes(route, options.webhooks)
+  addReleaseRoutes(route, options.releases, options.onScheduleChange)
   addAdminRoutes(app, options.adminDir ?? ADMIN_DIR, () => frameOrigins(db, schema))
   return app as unknown as Hono
 }
