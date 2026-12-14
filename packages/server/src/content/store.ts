@@ -17,6 +17,7 @@ import { fromRow, toColumns, toData, type EntryJson } from "./codec.ts"
 import { applyIncludes } from "./include.ts"
 import { findMissingTargets, knownTargets, loadLinks, saveLinks } from "./links.ts"
 import { parseQuery, type Query, type Status } from "./query.ts"
+import { entryTitle } from "./title.ts"
 import { publishedVersionSql, whereSql } from "./where.ts"
 
 /** The id of a singleton's only entry. */
@@ -30,6 +31,32 @@ export type WriteOptions = { by?: Actor | null; version?: number }
 
 /** `filesBase` goes in front of the addresses of included files, such as "https://cms.example.com". */
 export type ReadOptions = { filesBase?: string }
+
+export type BatchItem = { entity: ParsedEntity; id: string; action: "publish" | "unpublish" }
+export type BatchCheck =
+  | { gone: true } // there is no draft with this id
+  | {
+      gone: false
+      title: string | null
+      /** What stops it from being published. Always empty for `unpublish`. */
+      issues: Issue[]
+      version: number
+      live: boolean
+      /** There is nothing to do: the draft is live as it is, or an entry to unpublish isn't live. */
+      unchanged: boolean
+    }
+
+/** Changes to what is live, for many entries in one transaction. */
+export interface Batch {
+  /** Says what `apply` would do with an entry. `lock` keeps its draft as it is until the transaction ends. */
+  check(item: BatchItem, options?: { lock?: boolean }): Promise<BatchCheck>
+  /**
+   * Publishes the latest drafts and unpublishes, without checking them: call `check` first. Unchanged entries are
+   * skipped. Everything is taken down before anything goes up, so entries can swap unique values. Doesn't call
+   * `leaveRelease`, because the release itself is what publishes these.
+   */
+  apply(items: BatchItem[], by: Actor | null): Promise<void>
+}
 
 export interface Store {
   /** Returns the matching entries of a collection. `query` is checked against the schema. */
@@ -50,10 +77,21 @@ export interface Store {
   unpublish(entity: string, id: string, options?: WriteOptions): Promise<EntryJson>
   /** Changes a singleton's draft, creating it the first time. A draft that doesn't exist yet has version 0. */
   updateSingleton(name: string, input: unknown, options?: WriteOptions): Promise<EntryJson>
+  /** Runs `work` in one transaction. A unique value that is taken fails it with `conflict`, which names the entry and field. */
+  batch<T>(work: (batch: Batch, trx: Kysely<any>) => Promise<T>): Promise<T>
 }
 
-/** `record` hears of everything that changes on the live site, in the same transaction. */
-export function createStore(db: Db, schema: ParsedSchema, { record }: { record?: Recorder } = {}): Store {
+export type StoreOptions = {
+  /** Hears of everything that changes on the live site, in the same transaction. */
+  record?: Recorder
+  /**
+   * Called when one entry is published, unpublished or deleted on its own, in the same transaction. It comes before the
+   * entry is locked, because publishing a release locks in that order too.
+   */
+  leaveRelease?: (trx: Kysely<any>, entity: ParsedEntity, id: string) => Promise<void>
+}
+
+export function createStore(db: Db, schema: ParsedSchema, { record, leaveRelease }: StoreOptions = {}): Store {
   const { kysely } = db
 
   function entityNamed(name: string, kind?: ParsedEntity["kind"]): ParsedEntity {
@@ -67,10 +105,7 @@ export function createStore(db: Db, schema: ParsedSchema, { record }: { record?:
     try {
       return await kysely.transaction().execute(work)
     } catch (error) {
-      const path = duplicateField(entity, error)
-      if (path === undefined) throw error
-      const message = "is already used by another entry"
-      throw new ApiError("conflict", `"${path}" ${message}`, [{ path, message }])
+      throw duplicateError(entity, error) ?? error
     }
   }
 
@@ -132,14 +167,9 @@ export function createStore(db: Db, schema: ParsedSchema, { record }: { record?:
   async function read(trx: Kysely<any>, entity: ParsedEntity, id: string, stage: Stage): Promise<EntryJson> {
     const { row, links } = await load(trx, entity, id, stage)
     if (stage !== "draft") return fromRow(schema, entity, row, links)
-    const published = await trx
-      .selectFrom(entity.name)
-      .select("version")
-      .where("id", "=", id)
-      .where("stage", "=", "published")
-      .executeTakeFirst()
+    const published = await publishedVersion(trx, entity, id)
     const names = await namesOf(trx, [row.updatedBy])
-    return fromRow(schema, entity, { ...row, publishedVersion: published?.version ?? null }, links, names)
+    return fromRow(schema, entity, { ...row, publishedVersion: published }, links, names)
   }
 
   /** Refuses a change that is based on another version than the one in the database. */
@@ -231,6 +261,90 @@ export function createStore(db: Db, schema: ParsedSchema, { record }: { record?:
       .where("stage", "=", "draft")
       .execute()
 
+  type Loaded = Awaited<ReturnType<typeof load>>
+
+  /** Writes a draft over the published version, which has to be gone already. `previousSlug` is what was live, if anything. */
+  async function publishRow(
+    trx: Kysely<any>,
+    entity: ParsedEntity,
+    { row, links }: Loaded,
+    previousSlug: string | null | undefined,
+    updatedBy: string | null,
+  ) {
+    const { id } = row as { id: string }
+    const publishedAt = row.publishedAt ?? new Date().toISOString()
+    await trx.insertInto(entity.name).values({ ...row, stage: "published", publishedAt, updatedBy }).execute()
+    await saveLinks(trx, entity, "published", id, links)
+    await setPublishedAt(trx, entity, id, publishedAt, updatedBy)
+    const slug = slugOf(entity, row)
+    await recordEntry(trx, entity, previousSlug === undefined ? "entry.published" : "entry.updated", {
+      id,
+      slug,
+      ...(previousSlug && previousSlug !== slug && { previousSlug }),
+    })
+  }
+
+  /** Marks an entry as not live, once its published version is gone. */
+  async function unpublishRow(
+    trx: Kysely<any>,
+    entity: ParsedEntity,
+    id: string,
+    slug: string | null | undefined,
+    updatedBy: string | null,
+  ) {
+    await setPublishedAt(trx, entity, id, null, updatedBy)
+    if (slug !== undefined) await recordEntry(trx, entity, "entry.unpublished", { id, slug })
+  }
+
+  async function publishedVersion(trx: Kysely<any>, entity: ParsedEntity, id: string): Promise<number | null> {
+    const row = await trx.selectFrom(entity.name).select("version").where("id", "=", id).where("stage", "=", "published").executeTakeFirst()
+    return row ? Number(row.version) : null
+  }
+
+  const batchOn = (trx: Kysely<any>): Batch => ({
+    async check({ entity, id, action }, { lock = false } = {}) {
+      const loaded = await load(trx, entity, id, "draft", lock).catch((error: unknown) => {
+        if (error instanceof ApiError && error.code === "not_found") return null
+        throw error
+      })
+      if (!loaded) return { gone: true }
+      const { row, links } = loaded
+      const version = Number(row.version)
+      const published = await publishedVersion(trx, entity, id)
+      return {
+        gone: false,
+        title: entryTitle(entity, row),
+        issues: action === "publish" ? missingRequired(schema, entity, toData(entity, row, links)) : [],
+        version,
+        live: published !== null,
+        unchanged: action === "publish" ? published === version : published === null,
+      }
+    },
+
+    async apply(items, by) {
+      const updatedBy = actorValue(by)
+      const changes = []
+      for (const { entity, id, action } of items) {
+        const loaded = await load(trx, entity, id, "draft", true)
+        const published = await publishedVersion(trx, entity, id)
+        if (action === "publish" ? published === Number(loaded.row.version) : published === null) continue
+        changes.push({ entity, id, action, loaded, slug: await liveSlug(trx, entity, id) })
+      }
+      for (const { entity, id } of changes) await removePublished(trx, entity, id)
+      for (const { entity, id, action, loaded, slug } of changes) {
+        if (action === "unpublish") {
+          await unpublishRow(trx, entity, id, slug, updatedBy)
+          continue
+        }
+        try {
+          await publishRow(trx, entity, loaded, slug, updatedBy)
+        } catch (error) {
+          throw duplicateError(entity, error, { type: entity.name, id }) ?? error
+        }
+      }
+    },
+  })
+
   return {
     async find(name, raw, options) {
       const entity = entityNamed(name, "collection")
@@ -289,6 +403,7 @@ export function createStore(db: Db, schema: ParsedSchema, { record }: { record?:
     async delete(name, id) {
       const entity = entityNamed(name, "collection")
       await write(entity, async (trx) => {
+        await leaveRelease?.(trx, entity, id)
         await load(trx, entity, id, "draft", true)
         const slug = await liveSlug(trx, entity, id)
         for (const field of [...entity.fields.values()].filter(isManyRelation))
@@ -301,22 +416,13 @@ export function createStore(db: Db, schema: ParsedSchema, { record }: { record?:
     async publish(name, id, options = {}) {
       const entity = entityNamed(name)
       return write(entity, async (trx) => {
-        const { row, links } = await load(trx, entity, id, "draft", true)
-        await checkVersion(trx, row, options.version)
-        failIfAny(missingRequired(schema, entity, toData(entity, row, links)))
-        const publishedAt = row.publishedAt ?? new Date().toISOString()
+        await leaveRelease?.(trx, entity, id)
+        const loaded = await load(trx, entity, id, "draft", true)
+        await checkVersion(trx, loaded.row, options.version)
+        failIfAny(missingRequired(schema, entity, toData(entity, loaded.row, loaded.links)))
         const previousSlug = await liveSlug(trx, entity, id)
         await removePublished(trx, entity, id)
-        const updatedBy = actorValue(options.by)
-        await trx.insertInto(entity.name).values({ ...row, stage: "published", publishedAt, updatedBy }).execute()
-        await saveLinks(trx, entity, "published", id, links)
-        await setPublishedAt(trx, entity, id, publishedAt, updatedBy)
-        const slug = slugOf(entity, row)
-        await recordEntry(trx, entity, previousSlug === undefined ? "entry.published" : "entry.updated", {
-          id,
-          slug,
-          ...(previousSlug && previousSlug !== slug && { previousSlug }),
-        })
+        await publishRow(trx, entity, loaded, previousSlug, actorValue(options.by))
         return read(trx, entity, id, "published")
       })
     },
@@ -324,11 +430,11 @@ export function createStore(db: Db, schema: ParsedSchema, { record }: { record?:
     async unpublish(name, id, options = {}) {
       const entity = entityNamed(name)
       return write(entity, async (trx) => {
+        await leaveRelease?.(trx, entity, id)
         await load(trx, entity, id, "draft", true)
         const slug = await liveSlug(trx, entity, id)
         await removePublished(trx, entity, id)
-        await setPublishedAt(trx, entity, id, null, actorValue(options.by))
-        if (slug !== undefined) await recordEntry(trx, entity, "entry.unpublished", { id, slug })
+        await unpublishRow(trx, entity, id, slug, actorValue(options.by))
         return read(trx, entity, id, "draft")
       })
     },
@@ -345,6 +451,8 @@ export function createStore(db: Db, schema: ParsedSchema, { record }: { record?:
         return updateDraft(trx, entity, SINGLETON_ID, input, options)
       })
     },
+
+    batch: (work) => kysely.transaction().execute((trx) => work(batchOn(trx), trx)),
   }
 }
 
@@ -364,6 +472,14 @@ function linksIn(entity: ParsedEntity, data: Record<string, unknown>): Map<strin
   for (const [name, value] of Object.entries(data))
     if (isManyRelation(entity.fields.get(name)!)) links.set(name, value as string[])
   return links
+}
+
+/** What to tell someone about a "must be unique" database error, or undefined for any other error. */
+function duplicateError(entity: ParsedEntity, error: unknown, extra?: { type: string; id: string }): ApiError | undefined {
+  const path = duplicateField(entity, error)
+  if (path === undefined) return undefined
+  const message = "is already used by another entry"
+  return new ApiError("conflict", `"${path}" ${message}`, [{ path, message }], extra)
 }
 
 /** The field a "must be unique" database error is about, or undefined for any other error. */

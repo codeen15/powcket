@@ -2,7 +2,7 @@ import { parseSchema, type ParsedSchema } from "@powcket/schema/validate"
 import { expect, test } from "vitest"
 import { createAuth } from "../src/auth/auth.ts"
 import { createAuthTables } from "../src/auth/tables.ts"
-import { createStore, type Store } from "../src/content/store.ts"
+import { createStore, type BatchItem, type Store } from "../src/content/store.ts"
 import type { Db } from "../src/db/open.ts"
 import { createTables, describeEachDb, type OpenDb } from "./databases.ts"
 import { failure } from "./failure.ts"
@@ -453,5 +453,97 @@ describeEachDb("store", (open) => {
     await store.update("posts", id, { title: "B" }, { by: { kind: "token", id: token.id } })
     const error = await store.update("posts", id, { title: "C" }, { version: 1 }).catch((e) => e)
     expect(error.extra).toEqual({ version: 2, updatedBy: { kind: "token", name: "site" } })
+  })
+
+  /** A store that keeps the events it records, and items for `batch`. */
+  async function setUpBatch() {
+    const { db } = await setUp(open)
+    const events: string[] = []
+    const store = createStore(db, blog, { record: async (_trx, event) => void events.push(event.event) })
+    const item = (id: string, action: BatchItem["action"] = "publish", type = "posts"): BatchItem => ({ entity: blog.entities.get(type)!, id, action })
+    const apply = (...items: BatchItem[]) => store.batch((batch) => batch.apply(items, null))
+    const live = async (id: string) => (await rawRow(db, "posts", id, "published"))?.slug
+    return { db, store, events, item, apply, live }
+  }
+
+  test("a batch publishes and unpublishes together, with one event each", async () => {
+    const { store, events, item, apply, live } = await setUpBatch()
+    const [a, b, c] = [await store.create("posts", { title: "A" }), await store.create("posts", { title: "B" }), await store.create("posts", { title: "C" })]
+    await store.publish("posts", c.id)
+    events.length = 0
+    await apply(item(a.id), item(b.id), item(c.id, "unpublish"))
+    expect([await live(a.id), await live(b.id), await live(c.id)]).toEqual(["a", "b", undefined])
+    expect(events.sort()).toEqual(["entry.published", "entry.published", "entry.unpublished"])
+    expect((await store.find("posts", { stage: "draft", where: { id: c.id } }))[0]!.publishedAt).toBeNull()
+  })
+
+  test("a batch writes nothing when any write fails", async () => {
+    const { store, item, apply, live } = await setUpBatch()
+    const taken = await store.create("posts", { title: "Taken" })
+    await store.publish("posts", taken.id)
+    await store.update("posts", taken.id, { slug: "moved" })
+    const fine = await store.create("posts", { title: "Fine" })
+    const clash = await store.create("posts", { title: "Clash", slug: "taken" })
+    expect(await failure(apply(item(fine.id), item(clash.id)))).toEqual({ code: "conflict", paths: ["slug"] })
+    await expect(apply(item(fine.id), item(clash.id))).rejects.toMatchObject({ extra: { type: "posts", id: clash.id } })
+    expect(await live(fine.id)).toBeUndefined()
+  })
+
+  test("entries in a batch can swap slugs", async () => {
+    const { store, item, apply, live } = await setUpBatch()
+    const [a, b] = [await store.create("posts", { title: "A" }), await store.create("posts", { title: "B" })]
+    await apply(item(a.id), item(b.id))
+    await store.update("posts", a.id, { slug: "free" })
+    await store.update("posts", b.id, { slug: "a" })
+    await store.update("posts", a.id, { slug: "b" })
+    await apply(item(a.id), item(b.id))
+    expect([await live(a.id), await live(b.id)]).toEqual(["b", "a"])
+  })
+
+  test("check reports what would stop publishing, and changes nothing", async () => {
+    const { store, events, item, live } = await setUpBatch()
+    const untitled = await store.create("posts", {})
+    const done = await store.create("posts", { title: "Done" })
+    await store.publish("posts", done.id)
+    events.length = 0
+    const check = (each: BatchItem) => store.batch((batch) => batch.check(each))
+    expect(await check(item(untitled.id))).toEqual({
+      gone: false, issues: [{ path: "title", message: expect.any(String) }], version: 1, live: false, unchanged: false, title: null,
+    })
+    expect(await check(item("nope"))).toEqual({ gone: true })
+    expect(await check(item(done.id))).toEqual({ gone: false, issues: [], version: 1, live: true, unchanged: true, title: "Done" })
+    // An entry without its required values can still be taken down.
+    expect(await check(item(done.id, "unpublish"))).toMatchObject({ issues: [], unchanged: false })
+    expect(await check(item(untitled.id, "unpublish"))).toMatchObject({ issues: [], unchanged: true })
+    expect([events, await live(untitled.id), await live(done.id)]).toEqual([[], undefined, "done"])
+  })
+
+  test("apply skips unchanged items and records nothing for them", async () => {
+    const { store, events, item, apply } = await setUpBatch()
+    const done = await store.create("posts", { title: "Done" })
+    const draft = await store.create("posts", { title: "Draft" })
+    await store.publish("posts", done.id)
+    events.length = 0
+    await apply(item(done.id), item(draft.id, "unpublish"))
+    expect(events).toEqual([])
+  })
+
+  test("publishing, unpublishing or deleting one entry calls leaveRelease in its transaction", async () => {
+    const { db, store, item, apply, live } = await setUpBatch()
+    const post = await store.create("posts", { title: "A" })
+    const left: string[] = []
+    const noting = createStore(db, blog, { leaveRelease: async (_trx, entity, id) => void left.push(`${entity.name}/${id}`) })
+    await noting.publish("posts", post.id)
+    await noting.unpublish("posts", post.id)
+    expect(left).toEqual([`posts/${post.id}`, `posts/${post.id}`])
+    await noting.batch((batch) => batch.apply([item(post.id)], null))
+    expect(left).toHaveLength(2)
+    await apply(item(post.id, "unpublish"))
+
+    const refusing = createStore(db, blog, { leaveRelease: () => Promise.reject(new Error("no")) })
+    await expect(refusing.publish("posts", post.id)).rejects.toThrow("no")
+    expect(await live(post.id)).toBeUndefined()
+    await expect(refusing.delete("posts", post.id)).rejects.toThrow("no")
+    expect(await store.count("posts", { stage: "draft" })).toBe(1)
   })
 })
