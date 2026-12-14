@@ -16,6 +16,8 @@ import { applySchema, startSchema } from "./migrate/apply.ts"
 import type { MigrationPlan } from "./migrate/plan.ts"
 import { latestRevision } from "./migrate/revisions.ts"
 import { createSchemaControl, type SchemaFileLink } from "./schema-control.ts"
+import { createReleases, type Releases } from "./releases/releases.ts"
+import { createScheduler, type Scheduler } from "./releases/scheduler.ts"
 import { createRecorder } from "./webhooks/events.ts"
 import { createSender, type Sender } from "./webhooks/sender.ts"
 import { createWebhooks } from "./webhooks/webhooks.ts"
@@ -77,6 +79,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   const storage = openStorage(options.files, databaseUrl)
   const db = openDatabase(databaseUrl)
   let sender: Sender | undefined
+  let scheduler: Scheduler | undefined
   const record = createRecorder(() => sender?.wake())
   const files = createFiles(db, storage, (options.maxUpload ?? 50) * 1024 * 1024, { record })
   try {
@@ -93,6 +96,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
 
     let served = started.schema
     let current!: Hono
+    let releases!: Releases
     // The revision this copy serves, to tell when another copy has written a newer one.
     // Only when the newest revision holds the schema being served. Another copy may have written one since it
     // was applied, and then `otherwise` keeps the next check from taking the newer one for this one.
@@ -106,7 +110,9 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     // Requests that already started finish on the app they started with.
     const serveSchema = (def: SchemaDef) => {
       const schema = parseSchema(def)
-      const store = createStore(db, schema, { record })
+      const store = createStore(db, schema, { record, leaveRelease: (trx, entity, id) => own.leave(trx, entity, id) })
+      const own = createReleases(db, schema, store)
+      releases = own
       current = createApp({ db, store, def, schema, files, webhooks, schemaControl, auth, limiter, publicUrl, trustProxy })
       served = def
       switches++
@@ -124,6 +130,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     app.all("*", (c) => current.fetch(c.req.raw, c.env))
 
     const server = await listen(app, host, port, options.idleMs ?? 60_000)
+    scheduler = createScheduler(db, () => releases)
 
     // Production copies share one database, so they follow each other's live edits.
     let following: Promise<void> = Promise.resolve()
@@ -182,12 +189,14 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         } finally {
           clearTimeout(cutOff)
         }
+        await scheduler?.stop()
         await sender?.stop()
         await db.close()
         await storage.close()
       },
     }
   } catch (error) {
+    await scheduler?.stop()
     await sender?.stop()
     await db.close()
     await storage.close()
