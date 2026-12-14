@@ -76,6 +76,14 @@ it("publishes each package with provenance, schema before sdk before server", ()
   expect(lines[2]).toContain("powcket-[0-9]")
 })
 
+it("gives the jobs read-only access, and only the publish job the right to sign provenance", () => {
+  const workflow = read(".github/workflows/release.yml")
+  expect(workflow).toMatch(/^permissions:\n  contents: read\n/m)
+  const publish = /^  publish:\n(?:(?!^  \S)[\s\S])*/m.exec(workflow)![0]
+  expect(publish).toMatch(/^      id-token: write$/m)
+  expect(workflow.replace(publish, "")).not.toContain("id-token")
+})
+
 it("lets the release workflow call the CI workflow", () => {
   expect(read(".github/workflows/ci.yml")).toMatch(/^on:\n(?:[ \t]+.*\n)*?  workflow_call:/m)
 })

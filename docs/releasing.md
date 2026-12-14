@@ -41,3 +41,6 @@ Until the first two steps below are done, the workflow can't publish: the publis
 The packages go out one after another. If the first succeeds and a later one fails, the first is already on npm, and
 npm doesn't allow publishing a version twice. Fix the cause, bump all three versions to the next one, and release
 again. Don't unpublish: others may already depend on it.
+
+The tag of the version that never fully shipped can stay, as a record of what was tried, or you can delete it locally
+and on the remote with the commands from step 6 above.

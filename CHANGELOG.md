@@ -10,7 +10,8 @@ The first version.
   it to a SQLite or PostgreSQL database and keep the content. Renames are recognised, destructive changes need
   confirmation, and `check`, `apply` and `pull` cover CI and production edits.
 - **SDK and types:** `@powcket/sdk` is a typed client for reading and writing content, with filters, `include` for
-  relations and files, and types inferred from the schema. It also renders rich text and reads blocks in React.
+  relations and files, and types inferred from the schema. `@powcket/sdk/react` has `<Blocks>`, which draws a blocks
+  field with your own components.
 - **Admin:** an editor for entries with lists, search, filters, drafts, publishing, and a warning when two people edit
   the same entry. It runs inside the server at `/admin`.
 - **Builder:** owners change collections, singletons, blocks and fields in the admin. In production, content types are
