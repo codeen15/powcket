@@ -210,8 +210,8 @@ job in CI runs it on Ubuntu and Windows and fails when a number is over that sys
 
 - Install size: every file in `node_modules` right after `npm install` of the three tarballs, in bytes. React, which
   is only added to type-check a small website afterwards, isn't counted.
-- Ready: from starting `npx powcket start` with a new SQLite file to the first 200 from `/api/health`. It includes npm
-  starting through npx, so it can't be compared with the sections above, which started the server from source.
+- Ready: from starting `node node_modules/powcket/dist/bin.js start` with a new SQLite file to the first 200 from
+  `/api/health`. The script checks `npx powcket --version` separately, so the time doesn't include npm.
 - Idle memory: the server process's RSS 3 seconds after ready, before anything is requested. It is read from outside
   the process, from `/proc` on Linux and with `Get-CimInstance Win32_Process` on Windows, where it is the working set.
   Both are what `process.memoryUsage().rss` reports on that system.
@@ -222,8 +222,8 @@ Node 24.22.2). MB here is 1,000,000 bytes.
 | What | Measured | Budget on Linux | Budget on Windows |
 |---|---|---|---|
 | Install size | 16.2 MB (16,157,571 bytes) every run | 20.2 MB | 40.4 MB |
-| Ready | 460 to 506 ms | 1,020 ms | 2,040 ms |
-| Idle memory | 105.5 to 106.1 MB | 133 MB | 266 MB |
+| Ready | 263 to 321 ms | 650 ms | 1,300 ms |
+| Idle memory | 105.9 to 106.8 MB | 134 MB | 268 MB |
 
 The Linux budgets are the highest of these runs plus 25% for install size and memory, and plus 100% for ready time,
 which varies more. Windows hasn't been measured yet, so its budgets are twice the Linux ones, to keep a guess from

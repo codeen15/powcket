@@ -4,13 +4,14 @@
 //
 // Packs the three packages and installs the tarballs with npm in a new project. Both folders have a space in their
 // names, as Windows user folders often do. Then it checks that nothing installed runs an install script or builds
-// native code, that `npx powcket` starts and serves the admin, and that a website using the packages type-checks.
+// native code, that `npx powcket` runs, that the server starts and serves the admin, and that a website using the
+// packages type-checks.
 // Prints one JSON line, `{ os, installBytes, readyMs, idleRssBytes }`, and with --budgets fails when a number is over
 // this operating system's budget. Progress goes to stderr.
 import { exec, execFile, spawn, type ChildProcess } from "node:child_process"
-import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { basename, join } from "node:path"
+import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { parseArgs, promisify } from "node:util"
 import { packAll } from "./pack.ts"
@@ -22,8 +23,10 @@ const PORT = 4480
 const SERVER = `http://127.0.0.1:${PORT}`
 const isWindows = process.platform === "win32"
 
-// The names `powcket` and `@powcket/*` must never come from the registry, where they may belong to someone else: a
-// scope lookup goes to an address where nothing listens, so it fails instead. Audit would send the names too.
+// The names `powcket` and `@powcket/*` must never come from the registry, where they may belong to someone else. For
+// the scope, a lookup goes to an address where nothing listens, so it fails instead. The unscoped `powcket` is
+// protected by installing it from a file and running it with `npx --no-install`, not by this file. Audit would send
+// the names too.
 const NPMRC = "@powcket:registry=http://127.0.0.1:9/\naudit=false\nfund=false\nupdate-notifier=false\n"
 
 const SCHEMA = `import { defineSchema } from "@powcket/schema"
@@ -162,70 +165,38 @@ async function healthy(): Promise<boolean> {
   }
 }
 
-type Process = { pid: number; parent: number; name: string; rssBytes: number }
-
-/** The running processes, with memory as `process.memoryUsage().rss` reports it: RSS, or the working set on Windows. */
-async function processes(cwd: string): Promise<Process[]> {
+/** A process's memory as `process.memoryUsage().rss` reports it: RSS, or the working set on Windows. */
+async function rssBytes(pid: number, cwd: string): Promise<number> {
   if (isWindows) {
-    const command =
-      "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,WorkingSetSize | ConvertTo-Json"
-    const list = JSON.parse(await run("powershell", ["-NoProfile", "-Command", command], cwd))
-    return list.map((item: Record<string, any>) => ({
-      pid: item.ProcessId,
-      parent: item.ParentProcessId,
-      name: item.Name,
-      rssBytes: Number(item.WorkingSetSize),
-    }))
+    const command = `(Get-CimInstance Win32_Process -Filter 'ProcessId = ${pid}').WorkingSetSize`
+    return Number((await run("powershell", ["-NoProfile", "-Command", command], cwd)).trim())
   }
-  const found: Process[] = []
-  for (const pid of readdirSync("/proc").filter((name) => /^\d+$/.test(name))) {
-    try {
-      const stat = readFileSync(`/proc/${pid}/stat`, "utf8")
-      const status = readFileSync(`/proc/${pid}/status`, "utf8")
-      // The program, not the process name: npm renames its process "npm exec".
-      const name = basename(readlinkSync(`/proc/${pid}/exe`))
-      const parent = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1])
-      const rssKb = Number(/^VmRSS:\s+(\d+) kB/m.exec(status)?.[1] ?? 0)
-      found.push({ pid: Number(pid), parent, name, rssBytes: rssKb * 1024 })
-    } catch {
-      // It ended while the list was read.
-    }
-  }
-  return found
+  const status = readFileSync(`/proc/${pid}/status`, "utf8")
+  return Number(/^VmRSS:\s+(\d+) kB/m.exec(status)![1]) * 1024
 }
 
-/** The powcket server: the deepest Node process under `npx`, which runs npm, a shell and then the server. */
-async function serverProcess(root: number, cwd: string): Promise<Process> {
-  const all = await processes(cwd)
-  let deepest: { process: Process; depth: number } | undefined
-  const visit = (pid: number, depth: number) => {
-    for (const child of all.filter((item) => item.parent === pid)) {
-      const isNode = /^node(\.exe)?$/i.test(child.name)
-      if (isNode && depth > (deepest?.depth ?? -1)) deepest = { process: child, depth }
-      visit(child.pid, depth + 1)
-    }
-  }
-  visit(root, 0)
-  if (!deepest) throw new Error("Couldn't find the server's process")
-  return deepest.process
-}
-
-function stop(child: ChildProcess): Promise<void> {
-  if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return Promise.resolve()
-  const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()))
-  if (isWindows) execFile("taskkill", ["/pid", String(child.pid), "/t", "/f"])
-  else process.kill(-child.pid!, "SIGTERM") // the whole group: npx, the shell and the server
-  return exited
+/** Stops the server, and forces it if it hasn't stopped after 10 seconds. */
+async function stop(child: ChildProcess): Promise<void> {
+  if (child.pid === undefined) return
+  const exited = new Promise<boolean>((resolve) => {
+    if (child.exitCode !== null || child.signalCode !== null) resolve(true)
+    else child.once("exit", () => resolve(true))
+  })
+  child.kill()
+  if (await Promise.race([exited, sleep(10_000).then(() => false)])) return
+  child.kill("SIGKILL")
+  await exited
 }
 
 /** Starts the server, times it from process start to ready, reads its idle memory and checks the admin. */
 async function checkServer(project: string): Promise<Pick<Numbers, "readyMs" | "idleRssBytes">> {
   if (await healthy()) throw new Error(`Something is already listening on port ${PORT}`)
-  const args = ["--no-install", "powcket", "start", "--port", String(PORT), "--database", "data.db"]
+  // Timed without npx, which only finds this file and starts it: the time is powcket's own.
+  const folder = join(project, "node_modules", "powcket")
+  const bin = join(folder, JSON.parse(readFileSync(join(folder, "package.json"), "utf8")).bin.powcket)
+  const args = [bin, "start", "--port", String(PORT), "--database", "data.db"]
   const started = performance.now()
-  const child = isWindows
-    ? spawn(`npx ${args.join(" ")}`, { cwd: project, shell: true, stdio: ["ignore", "pipe", "pipe"] })
-    : spawn("npx", args, { cwd: project, detached: true, stdio: ["ignore", "pipe", "pipe"] })
+  const child = spawn(process.execPath, args, { cwd: project, stdio: ["ignore", "pipe", "pipe"] })
   let output = ""
   child.stdout!.on("data", (data) => (output += data))
   child.stderr!.on("data", (data) => (output += data))
@@ -233,7 +204,7 @@ async function checkServer(project: string): Promise<Pick<Numbers, "readyMs" | "
   child.once("error", (error) => (failed = error))
   try {
     while (!(await healthy())) {
-      if (failed) throw new Error(`Couldn't run npx: ${failed.message}`)
+      if (failed) throw new Error(`Couldn't start powcket: ${failed.message}`)
       if (child.exitCode !== null) throw new Error(`powcket start stopped with code ${child.exitCode}:\n${output}`)
       if (performance.now() - started > 60_000) throw new Error(`powcket start wasn't ready after 60 seconds:\n${output}`)
       await sleep(10)
@@ -242,7 +213,7 @@ async function checkServer(project: string): Promise<Pick<Numbers, "readyMs" | "
     log(`ready in ${readyMs} ms`)
 
     await sleep(3000)
-    const { rssBytes: idleRssBytes } = await serverProcess(child.pid!, project)
+    const idleRssBytes = await rssBytes(child.pid!, project)
 
     // Read after measuring, so the admin's files don't count towards idle memory.
     const admin = await fetch(`${SERVER}/admin/`)
