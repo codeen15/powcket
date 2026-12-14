@@ -1,0 +1,4 @@
+{
+  "linux": { "installBytes": 20200000, "readyMs": 1020, "idleRssBytes": 133000000 },
+  "win32": { "installBytes": 40400000, "readyMs": 2040, "idleRssBytes": 266000000 }
+}

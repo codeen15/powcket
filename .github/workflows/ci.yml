@@ -47,6 +47,7 @@ jobs:
         with:
           name: admin-screenshots
           path: apps/admin/e2e/screenshots/
+          retention-days: 3
       - uses: actions/upload-artifact@v7
         if: ${{ failure() }}
         with:
@@ -56,6 +57,32 @@ jobs:
             apps/admin/e2e/test-results/
             examples/next-site/e2e/playwright-report/
             examples/next-site/e2e/test-results/
+          retention-days: 7
+
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Packs the three packages, installs the tarballs with npm in an empty folder as a user would, and checks that
+      # they work and stay within this operating system's budgets.
+      - run: node scripts/smoke.ts --budgets scripts/budgets.json --record smoke-${{ runner.os }}.json
+      # Kept even when a number is over budget, so the first run on each system can set its budgets.
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: smoke-${{ runner.os }}
+          path: smoke-${{ runner.os }}.json
+          retention-days: 7
 
   postgres:
     runs-on: ubuntu-latest

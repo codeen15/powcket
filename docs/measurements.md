@@ -201,13 +201,32 @@ Looking for events to send, every 30 seconds and after each change, adds nothing
 | Webhooks settings | Opening it | 6.6 kB | 2.7 kB | |
 | Preview settings | Opening it | 1.9 kB | 1.0 kB | |
 
-## Proposed budgets
+## Budgets
 
-Not agreed yet. The admin adds static files and nothing to starting or idle memory. Serving its files raises
-memory for a while: after a browser loads every file once, RSS stayed 20 to 45 MB above idle 3 seconds later on the
-WSL2 computer above. That memory is reused for later requests rather than growing with them.
+Measured on the CI runners per operating system, with room to spare. `node scripts/smoke.ts` packs the three
+packages, installs the tarballs with npm in an empty folder as a user would, and measures three numbers. The `install`
+job in CI runs it on Ubuntu and Windows and fails when a number is over that system's budget in
+`scripts/budgets.json`. Each run's numbers are kept for 7 days, as the `smoke-Linux` and `smoke-Windows` artifacts.
 
-- Ready in under 1 second
-- Under 128 MB of memory when idle
+- Install size: every file in `node_modules` right after `npm install` of the three tarballs, in bytes. React, which
+  is only added to type-check a small website afterwards, isn't counted.
+- Ready: from starting `npx powcket start` with a new SQLite file to the first 200 from `/api/health`. It includes npm
+  starting through npx, so it can't be compared with the sections above, which started the server from source.
+- Idle memory: the server process's RSS 3 seconds after ready, before anything is requested. It is read from outside
+  the process, from `/proc` on Linux and with `Get-CimInstance Win32_Process` on Windows, where it is the working set.
+  Both are what `process.memoryUsage().rss` reports on that system.
 
-Install size has no budget yet, because nothing is packaged until milestone 8.
+The first numbers come from five runs on 2026-12-14 on the WSL2 computer above (Intel i7-1255U, Linux under WSL2,
+Node 24.22.2). MB here is 1,000,000 bytes.
+
+| What | Measured | Budget on Linux | Budget on Windows |
+|---|---|---|---|
+| Install size | 16.2 MB (16,157,571 bytes) every run | 20.2 MB | 40.4 MB |
+| Ready | 460 to 506 ms | 1,020 ms | 2,040 ms |
+| Idle memory | 105.5 to 106.1 MB | 133 MB | 266 MB |
+
+The Linux budgets are the highest of these runs plus 25% for install size and memory, and plus 100% for ready time,
+which varies more. Windows hasn't been measured yet, so its budgets are twice the Linux ones, to keep a guess from
+failing its first run. After the first CI run on each operating system, that system's budgets become its own numbers
+plus the same room. They replace the earlier proposal of ready in under 1 second and under 128 MB when idle, which
+was never a hard target.
