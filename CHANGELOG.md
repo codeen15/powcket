@@ -1,0 +1,25 @@
+# Changelog
+
+All three packages (`powcket`, `@powcket/sdk` and `@powcket/schema`) are released together and share a version.
+
+## 0.1.0 (not released yet)
+
+The first version.
+
+- **Schema file and lifecycle:** content types live in `powcket.schema.ts`. `powcket dev` and `powcket start` apply
+  it to a SQLite or PostgreSQL database and keep the content. Renames are recognised, destructive changes need
+  confirmation, and `check`, `apply` and `pull` cover CI and production edits.
+- **SDK and types:** `@powcket/sdk` is a typed client for reading and writing content, with filters, `include` for
+  relations and files, and types inferred from the schema. It also renders rich text and reads blocks in React.
+- **Admin:** an editor for entries with lists, search, filters, drafts, publishing, and a warning when two people edit
+  the same entry. It runs inside the server at `/admin`.
+- **Builder:** owners change collections, singletons, blocks and fields in the admin. In production, content types are
+  locked unless an owner unlocks them.
+- **Media:** images, videos and documents, kept on disk or in S3-compatible storage, with an optional domain for files.
+- **Preview:** drafts show on your own website inside the editor, and follow what you type.
+- **Webhooks:** powcket calls an address when live content changes. Requests follow Standard Webhooks, and
+  `@powcket/sdk/webhooks` reads them.
+- **Accounts and tokens:** owners and editors log in with a password. API tokens have a scope, and `powcket invite`
+  and `powcket token` manage both from the command line.
+- **Example:** `examples/next-site` is a Next.js website that reads from powcket, draws blocks, refreshes on webhooks
+  and shows drafts in preview.

@@ -1,0 +1,60 @@
+name: Release
+
+# Publishes the three packages when a version tag such as v0.1.0 is pushed. See docs/releasing.md.
+on:
+  push:
+    tags: ["v*"]
+
+# What the jobs of ci.yml get. The publish job asks for more, for itself only.
+permissions:
+  contents: read
+
+jobs:
+  # The tag has to be v plus the version of all three packages.
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: node scripts/check-version.ts "$TAG"
+        env:
+          TAG: ${{ github.ref_name }}
+
+  # Every job of the CI workflow has to pass.
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: [version, ci]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Lets npm sign the provenance statement, which links each package to this run.
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          registry-url: https://registry.npmjs.org
+      - run: pnpm install --frozen-lockfile
+      # Builds the admin and each package, as for any install of the tarballs.
+      - run: node scripts/pack.ts "$RUNNER_TEMP/tarballs"
+      # Without NPM_TOKEN, and without trusted publishing set up at npm, the first of these fails and nothing is
+      # published. The packages go in this order, so that each one's dependencies are already there.
+      - name: Publish @powcket/schema
+        run: npm publish "$RUNNER_TEMP"/tarballs/powcket-schema-*.tgz --provenance --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - name: Publish @powcket/sdk
+        run: npm publish "$RUNNER_TEMP"/tarballs/powcket-sdk-*.tgz --provenance --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - name: Publish powcket
+        run: npm publish "$RUNNER_TEMP"/tarballs/powcket-[0-9]*.tgz --provenance --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
