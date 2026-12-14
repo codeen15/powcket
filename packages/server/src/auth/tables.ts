@@ -8,10 +8,13 @@ export const SESSIONS = "_sessions"
 export const INVITES = "_invites"
 export const TOKENS = "_tokens"
 export const FILES = "_files"
+export const WEBHOOKS = "_webhooks"
+export const WEBHOOK_EVENTS = "_webhook_events"
 
 /**
- * Creates the tables for accounts, tokens, settings and files where they don't exist yet. Passwords, session ids, codes and
- * tokens are only ever stored as hashes, in columns that end in "hash".
+ * Creates the tables for accounts, tokens, settings, files and webhooks where they don't exist yet. Passwords, session
+ * ids, codes and tokens are only ever stored as hashes, in columns that end in "hash". The secret of a webhook is stored
+ * as it is, because it signs what is sent.
  */
 export async function createAuthTables(db: Db): Promise<void> {
   await db.kysely.transaction().execute(async (trx) => {
@@ -75,6 +78,33 @@ export async function createAuthTables(db: Db): Promise<void> {
       .addColumn("thumbnail", "text")
       .addColumn("createdAt", "text", (column) => column.notNull())
       .addColumn("createdBy", "text") // as "updatedBy" in content
+      .execute()
+    await trx.schema
+      .createTable(WEBHOOKS)
+      .ifNotExists()
+      .addColumn("id", "text", (column) => column.primaryKey())
+      .addColumn("name", "text", (column) => column.notNull())
+      .addColumn("url", "text", (column) => column.notNull())
+      .addColumn("secret", "text", (column) => column.notNull())
+      .addColumn("enabled", "integer", (column) => column.notNull())
+      .addColumn("createdAt", "text", (column) => column.notNull())
+      .addColumn("lastSentAt", "text")
+      .addColumn("failingSince", "text")
+      .addColumn("problem", "text") // why the last try failed
+      .addColumn("attempts", "integer", (column) => column.notNull()) // failed ones in a row
+      .addColumn("nextAttemptAt", "text")
+      .addColumn("claimedUntil", "text") // while a server is sending
+      .addColumn("droppedAt", "text") // when events were last given up on
+      .execute()
+    // What still has to be sent.
+    await trx.schema
+      .createTable(WEBHOOK_EVENTS)
+      .ifNotExists()
+      .addColumn("id", "text", (column) => column.notNull())
+      .addColumn("webhookId", "text", (column) => column.notNull())
+      .addColumn("data", "text", (column) => column.notNull()) // JSON
+      .addColumn("createdAt", "text", (column) => column.notNull())
+      .addPrimaryKeyConstraint("_webhook_events_pkey", ["webhookId", "id"])
       .execute()
   })
 }

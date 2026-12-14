@@ -26,6 +26,8 @@ export type FileRouteOptions = {
 export function addFileRoutes(app: Hono<Env>, route: AddRoute, { files, baseOf, usageOf }: FileRouteOptions): void {
   const answer = async (c: Context<Env>, file: FileRecord, status: 200 | 201 = 200) => c.json({ data: fileJson(file, await baseOf(c)) }, status)
 
+  const isLive = async (id: string) => (await usageOf(id)).some(({ published }) => published)
+
   route("GET", "/api/files", "drafts", async (c) => {
     const { files: found, total } = await files.find(readFileQuery(c.req.query()))
     const base = await baseOf(c)
@@ -46,16 +48,16 @@ export function addFileRoutes(app: Hono<Env>, route: AddRoute, { files, baseOf, 
     const id = idOf(c, "file")
     if (typeof change !== "object" || change === null || Object.keys(change).join() !== "alt")
       throw new ApiError("invalid", 'Send an object with only "alt"', [{ path: "alt", message: "is the only thing that can be changed" }])
-    return answer(c, await files.setAlt(id, change.alt))
+    return answer(c, await files.setAlt(id, change.alt, { isLive: await isLive(id) }))
   })
   route("PUT", "/api/files/:id/thumbnail", "write", async (c) =>
     answer(c, await files.setThumbnail(idOf(c, "file"), new Uint8Array(await c.req.arrayBuffer()))),
   )
   route("DELETE", "/api/files/:id", "write", async (c) => {
     const { id } = await files.get(idOf(c, "file"))
-    const usage = c.req.query("force") === "true" ? [] : await usageOf(id)
-    if (usage.length > 0) throw new ApiError("in_use", "This file is used in content. Add ?force=true to delete it anyway.", [], { usage })
-    await files.remove(id)
+    const usage = await usageOf(id)
+    if (usage.length > 0 && c.req.query("force") !== "true") throw new ApiError("in_use", "This file is used in content. Add ?force=true to delete it anyway.", [], { usage })
+    await files.remove(id, { isLive: usage.some(({ published }) => published) })
     return c.json({ data: null })
   })
 

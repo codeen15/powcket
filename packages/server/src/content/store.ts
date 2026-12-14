@@ -1,4 +1,4 @@
-import type { Stage } from "@powcket/schema"
+import type { EntryEvent, Stage } from "@powcket/schema"
 import {
   missingRequired,
   slugify,
@@ -11,6 +11,7 @@ import { sql, type Kysely, type SelectQueryBuilder } from "kysely"
 import type { Db } from "../db/open.ts"
 import { isManyRelation, joinTable, uniqueIndex } from "../db/tables.ts"
 import { ApiError } from "../errors.ts"
+import type { Recorder } from "../webhooks/events.ts"
 import { actorValue, namesOf, type Actor } from "./actors.ts"
 import { fromRow, toColumns, toData, type EntryJson } from "./codec.ts"
 import { applyIncludes } from "./include.ts"
@@ -51,7 +52,8 @@ export interface Store {
   updateSingleton(name: string, input: unknown, options?: WriteOptions): Promise<EntryJson>
 }
 
-export function createStore(db: Db, schema: ParsedSchema): Store {
+/** `record` hears of everything that changes on the live site, in the same transaction. */
+export function createStore(db: Db, schema: ParsedSchema, { record }: { record?: Recorder } = {}): Store {
   const { kysely } = db
 
   function entityNamed(name: string, kind?: ParsedEntity["kind"]): ParsedEntity {
@@ -192,6 +194,19 @@ export function createStore(db: Db, schema: ParsedSchema): Store {
     return filled
   }
 
+  /** The slug that is live, or undefined if the entry isn't. */
+  async function liveSlug(trx: Kysely<any>, entity: ParsedEntity, id: string): Promise<string | null | undefined> {
+    const row = await trx.selectFrom(entity.name).selectAll().where("id", "=", id).where("stage", "=", "published").executeTakeFirst()
+    return row && slugOf(entity, row)
+  }
+
+  const recordEntry = async (
+    trx: Kysely<any>,
+    entity: ParsedEntity,
+    event: EntryEvent["event"],
+    entry: EntryEvent["entry"],
+  ) => record?.(trx, { event, kind: entity.kind as EntryEvent["kind"], type: entity.name, entry })
+
   async function removePublished(trx: Kysely<any>, entity: ParsedEntity, id: string) {
     await trx.deleteFrom(entity.name).where("id", "=", id).where("stage", "=", "published").execute()
     for (const field of [...entity.fields.values()].filter(isManyRelation))
@@ -275,9 +290,11 @@ export function createStore(db: Db, schema: ParsedSchema): Store {
       const entity = entityNamed(name, "collection")
       await write(entity, async (trx) => {
         await load(trx, entity, id, "draft", true)
+        const slug = await liveSlug(trx, entity, id)
         for (const field of [...entity.fields.values()].filter(isManyRelation))
           await trx.deleteFrom(joinTable(entity, field)).where("source_id", "=", id).execute()
         await trx.deleteFrom(entity.name).where("id", "=", id).execute()
+        if (slug !== undefined) await recordEntry(trx, entity, "entry.deleted", { id, slug })
       })
     },
 
@@ -288,11 +305,18 @@ export function createStore(db: Db, schema: ParsedSchema): Store {
         await checkVersion(trx, row, options.version)
         failIfAny(missingRequired(schema, entity, toData(entity, row, links)))
         const publishedAt = row.publishedAt ?? new Date().toISOString()
+        const previousSlug = await liveSlug(trx, entity, id)
         await removePublished(trx, entity, id)
         const updatedBy = actorValue(options.by)
         await trx.insertInto(entity.name).values({ ...row, stage: "published", publishedAt, updatedBy }).execute()
         await saveLinks(trx, entity, "published", id, links)
         await setPublishedAt(trx, entity, id, publishedAt, updatedBy)
+        const slug = slugOf(entity, row)
+        await recordEntry(trx, entity, previousSlug === undefined ? "entry.published" : "entry.updated", {
+          id,
+          slug,
+          ...(previousSlug && previousSlug !== slug && { previousSlug }),
+        })
         return read(trx, entity, id, "published")
       })
     },
@@ -301,8 +325,10 @@ export function createStore(db: Db, schema: ParsedSchema): Store {
       const entity = entityNamed(name)
       return write(entity, async (trx) => {
         await load(trx, entity, id, "draft", true)
+        const slug = await liveSlug(trx, entity, id)
         await removePublished(trx, entity, id)
         await setPublishedAt(trx, entity, id, null, actorValue(options.by))
+        if (slug !== undefined) await recordEntry(trx, entity, "entry.unpublished", { id, slug })
         return read(trx, entity, id, "draft")
       })
     },
@@ -320,6 +346,12 @@ export function createStore(db: Db, schema: ParsedSchema): Store {
       })
     },
   }
+}
+
+/** The value of the first slug field. */
+function slugOf(entity: ParsedEntity, row: Record<string, any>): string | null {
+  const field = [...entity.fields.values()].find(({ type }) => type === "slug")
+  return (field && row[field.name]) ?? null
 }
 
 function failIfAny(issues: Issue[]): void {

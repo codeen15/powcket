@@ -7,6 +7,7 @@ import { inBatches } from "../content/links.ts"
 import { escapeLike } from "../content/where.ts"
 import type { Db } from "../db/open.ts"
 import { ApiError } from "../errors.ts"
+import type { Recorder } from "../webhooks/events.ts"
 import { cleanName, detectType, HEAD_BYTES, imageSize, kindOf, KINDS, type Kind } from "./inspect.ts"
 import type { Storage } from "./storage.ts"
 
@@ -47,15 +48,17 @@ export interface Files {
   get(id: string): Promise<FileRecord>
   /** Files that don't exist are left out. */
   getMany(ids: readonly string[]): Promise<Map<string, FileRecord>>
-  setAlt(id: string, alt: unknown): Promise<FileRecord>
+  /** `isLive` says that published content uses the file. */
+  setAlt(id: string, alt: unknown, options?: { isLive?: boolean }): Promise<FileRecord>
   setThumbnail(id: string, bytes: Uint8Array): Promise<FileRecord>
-  remove(id: string): Promise<void>
+  remove(id: string, options?: { isLive?: boolean }): Promise<void>
 }
 
 /** Where a file is kept, which is also its address. */
 export const keyOf = (file: Pick<FileRecord, "id">, name: string): string => `files/${file.id}/${name}`
 
-export function createFiles(db: Db, storage: Storage, maxUpload: number): Files {
+/** `record` hears of changes to files that published content uses. */
+export function createFiles(db: Db, storage: Storage, maxUpload: number, { record }: { record?: Recorder } = {}): Files {
   const { kysely } = db
 
   async function withNames(rows: any[]): Promise<FileRecord[]> {
@@ -141,9 +144,13 @@ export function createFiles(db: Db, storage: Storage, maxUpload: number): Files 
       return found
     },
 
-    async setAlt(id, alt) {
+    async setAlt(id, alt, { isLive = false } = {}) {
       if (!isStorableText(alt) || alt.length > MAX_ALT) throw invalid("alt", `must be text of at most ${MAX_ALT} characters`)
-      await kysely.updateTable(FILES).set({ alt }).where("id", "=", id).execute()
+      await kysely.transaction().execute(async (trx) => {
+        // Says whether there was a change, also when two people save the same text.
+        const { numUpdatedRows } = await trx.updateTable(FILES).set({ alt }).where("id", "=", id).where("alt", "!=", alt).executeTakeFirst()
+        if (isLive && numUpdatedRows > 0n) await record?.(trx, { event: "file.updated", file: { id } })
+      })
       return files.get(id)
     },
 
@@ -158,9 +165,12 @@ export function createFiles(db: Db, storage: Storage, maxUpload: number): Files 
       return files.get(id)
     },
 
-    async remove(id) {
+    async remove(id, { isLive = false } = {}) {
       const file = await files.get(id)
-      await kysely.deleteFrom(FILES).where("id", "=", id).execute()
+      await kysely.transaction().execute(async (trx) => {
+        const { numDeletedRows } = await trx.deleteFrom(FILES).where("id", "=", id).executeTakeFirst()
+        if (isLive && numDeletedRows > 0n) await record?.(trx, { event: "file.deleted", file: { id } })
+      })
       // Nothing points to the bytes any more, so failing to remove them only wastes space.
       for (const name of [file.name, file.thumbnail])
         if (name) await storage.delete(keyOf(file, name)).catch((error) => console.error(`Couldn't remove ${keyOf(file, name)}:`, error.message))
