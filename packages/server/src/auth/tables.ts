@@ -1,6 +1,7 @@
 import type { Db } from "../db/open.ts"
 import { SETTINGS } from "../migrate/lock.ts"
 import { lockSchema } from "../migrate/revisions.ts"
+import { createReleaseTables } from "../releases/tables.ts"
 
 // Names in a schema start with a letter, so these can't clash with one.
 export const USERS = "_users"
@@ -12,9 +13,9 @@ export const WEBHOOKS = "_webhooks"
 export const WEBHOOK_EVENTS = "_webhook_events"
 
 /**
- * Creates the tables for accounts, tokens, settings, files and webhooks where they don't exist yet. Passwords, session
- * ids, codes and tokens are only ever stored as hashes, in columns that end in "hash". The secret of a webhook is stored
- * as it is, because it signs what is sent.
+ * Creates the tables for accounts, tokens, settings, files, webhooks and releases where they don't exist yet.
+ * Passwords, session ids, codes and tokens are only ever stored as hashes, in columns that end in "hash". The secret of
+ * a webhook is stored as it is, because it signs what is sent.
  */
 export async function createAuthTables(db: Db): Promise<void> {
   await db.kysely.transaction().execute(async (trx) => {
@@ -106,5 +107,6 @@ export async function createAuthTables(db: Db): Promise<void> {
       .addColumn("createdAt", "text", (column) => column.notNull())
       .addPrimaryKeyConstraint("_webhook_events_pkey", ["webhookId", "id"])
       .execute()
+    await createReleaseTables(trx)
   })
 }
