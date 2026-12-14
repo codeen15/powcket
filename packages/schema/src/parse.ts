@@ -1,5 +1,6 @@
 import { z } from "zod"
-import type { BlockDef, BlocksField, EntityDef, Field, RelationField, SchemaDef, SimpleField } from "./define.ts"
+import type { BlockDef, BlocksField, EntityDef, Field, MenuGroup, RelationField, SchemaDef, SimpleField } from "./define.ts"
+import { menuById } from "./menu.ts"
 import { previewProblem } from "./preview.ts"
 
 export type Issue = { path: string; message: string }
@@ -22,6 +23,8 @@ export type ParsedSchema = {
   entities: Map<string, ParsedEntity>
   blocks: Map<string, ParsedBlock>
   blocksById: Map<string, ParsedBlock>
+  /** The menu groups, with items as ids. */
+  menu: MenuGroup[]
 }
 
 export class SchemaError extends Error {
@@ -65,6 +68,7 @@ const schemaShape = z.strictObject({
   collections: z.record(z.string(), entityShape),
   singletons: z.record(z.string(), entityShape).optional(),
   blocks: z.record(z.string(), blockShape).optional(),
+  menu: z.array(z.strictObject({ label: z.string().max(60), icon: z.string().optional(), items: z.array(z.string()) })).optional(),
 })
 
 // Short enough that "<entity>__<field>" fits Postgres's 63-byte limit on names.
@@ -151,8 +155,25 @@ export function parseSchema(input: unknown): ParsedSchema {
     blocks.set(name, { id, name, label: def.label, icon: def.icon, fields: parseFields(path, def, new Set([...RESERVED_FIELDS, "type"])) })
   }
 
+  const groupLabels = new Set<string>()
+  const groupOf = new Map<string, number>()
+  for (const [at, { label, items }] of (schema.menu ?? []).entries()) {
+    const path = `menu.${at}`
+    if (label.trim() === "") report(`${path}.label`, "needs a name")
+    else if (groupLabels.has(label)) report(`${path}.label`, "is the name of another group")
+    groupLabels.add(label)
+    for (const name of items) {
+      const other = groupOf.get(name)
+      if (!entities.has(name)) report(`${path}.items`, `there is no collection or singleton named "${name}"`)
+      else if (other === at) report(`${path}.items`, `has "${name}" twice`)
+      else if (other !== undefined) report(`${path}.items`, `"${name}" is already in "${schema.menu![other]!.label}"`)
+      else groupOf.set(name, at)
+    }
+  }
+
   if (issues.length > 0) throw new SchemaError(issues)
-  return { entities, blocks, blocksById: new Map([...blocks.values()].map((block) => [block.id, block])) }
+  const blocksById = new Map([...blocks.values()].map((block) => [block.id, block]))
+  return { entities, blocks, blocksById, menu: menuById(schema) }
 }
 
 function shapeIssues(error: z.ZodError): Issue[] {

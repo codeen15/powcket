@@ -49,6 +49,7 @@ function pairFields(from: Map<string, ParsedField>, to: Map<string, ParsedField>
 export function withChangedFields(pairs: EntityPair[], from: ParsedSchema, to: ParsedSchema): EntityPair[] {
   const changed = new Set<string>()
   for (const change of diffSchemas(from, to)) {
+    if (change.kind === "changeMenu") continue
     const { owner, kind } = change
     if (kind === "renameOwner" || kind === "renameField" || kind === "addOwner" || DISPLAY_CHANGES.has(kind)) continue
     if (owner.kind === "block") changed.add(owner.id)

@@ -1,3 +1,4 @@
+import { keepItems, sameMenu } from "./menu.ts"
 import type { ParsedField, ParsedSchema } from "./parse.ts"
 import { renamePreviewFields } from "./preview.ts"
 
@@ -15,6 +16,8 @@ export type Change =
   | { kind: "relabel"; owner: Owner; field?: ParsedField; from: string | undefined; to: string | undefined }
   | { kind: "changeIcon"; owner: Owner; from: string | undefined; to: string | undefined }
   | { kind: "changePreview"; owner: Owner; from: string | undefined; to: string | undefined }
+  /** The groups in the left menu: their names, icons, order or types. They belong to no owner. */
+  | { kind: "changeMenu" }
 
 type FullOwner = Owner & {
   label?: string | undefined
@@ -24,7 +27,7 @@ type FullOwner = Owner & {
 }
 
 /** Changes that only affect how the admin shows things, never the stored content. */
-export const DISPLAY_CHANGES: ReadonlySet<Change["kind"]> = new Set(["reorder", "relabel", "changeIcon", "changePreview"])
+export const DISPLAY_CHANGES: ReadonlySet<Change["kind"]> = new Set(["reorder", "relabel", "changeIcon", "changePreview", "changeMenu"])
 
 /** Lists what changed. */
 export function diffSchemas(from: ParsedSchema, to: ParsedSchema): Change[] {
@@ -67,11 +70,14 @@ export function diffSchemas(from: ParsedSchema, to: ParsedSchema): Change[] {
   }
   for (const { kind, id, name } of before.values())
     if (!after.has(id)) changes.push({ kind: "dropOwner", owner: { kind, id, name } })
+  // A deleted type leaves its group with it, which is no change of its own
+  if (!sameMenu(keepItems(from.menu, (id) => after.has(id)), to.menu)) changes.push({ kind: "changeMenu" })
   return changes
 }
 
 /** Describes a change in one line, such as `Rename field "title" to "headline" in "posts"`. */
 export function describeChange(change: Change): string {
+  if (change.kind === "changeMenu") return "Change the menu groups"
   const { owner } = change
   switch (change.kind) {
     case "addOwner":

@@ -1,4 +1,5 @@
-import type { BlockDef, EntityDef, Field, SchemaDef } from "./define.ts"
+import type { BlockDef, EntityDef, Field, MenuGroup, SchemaDef } from "./define.ts"
+import { menuById, sameMenu } from "./menu.ts"
 import { SchemaError, type Issue } from "./parse.ts"
 import { renamePreviewFields } from "./preview.ts"
 
@@ -59,8 +60,20 @@ export function mergeSchemas(input: MergeInput): { schema: SchemaDef; conflicts:
     merged.set(id, { ...item, group, fields })
   }
 
+  const menu = mergeMenu(input, (id) => merged.has(id), () => choose("menu", (schema) => schema.menu, input.live, input.local))
   const order = [local, live, base]
-  return { schema: conflicts.length > 0 ? input.local : writeSchema(merged, order, input.local), conflicts }
+  return { schema: conflicts.length > 0 ? input.local : writeSchema(merged, order, input.local, menu), conflicts }
+}
+
+/**
+ * The menu groups, with items as ids. They merge as one piece: the side that changed them since base has them, and
+ * `choose` settles two different changes. Types the merge removed leave them, whichever side that was.
+ */
+function mergeMenu({ base, live, local }: MergeInput, has: (id: string) => boolean, choose: () => SchemaDef): MenuGroup[] {
+  const [old, a, b] = [menuById(base, has), menuById(live, has), menuById(local, has)]
+  if (sameMenu(a, b) || sameMenu(old, a)) return b
+  if (sameMenu(old, b)) return a
+  return menuById(choose(), has)
 }
 
 /**
@@ -84,10 +97,10 @@ function sameOrder(a: string[], b: string[]): boolean {
 
 /**
  * True if two schemas mean the same. Ignores key order, unset options and the `pulledRevision` marker,
- * but not the order of fields.
+ * but not the order of fields or of the menu.
  */
 export function sameSchema(a: SchemaDef, b: SchemaDef): boolean {
-  const text = (schema: SchemaDef) => canonical(GROUPS.map((group) => ordered(schema[group] ?? {})))
+  const text = (schema: SchemaDef) => canonical([...GROUPS.map((group) => ordered(schema[group] ?? {})), schema.menu ?? []])
   return text(a) === text(b)
 }
 
@@ -137,7 +150,7 @@ function readSide(schema: SchemaDef): Side {
 }
 
 /** `sides` supplies names for references to things the merge removed, so the error can name them. */
-function writeSchema(merged: Side, sides: Side[], local: SchemaDef): SchemaDef {
+function writeSchema(merged: Side, sides: Side[], local: SchemaDef, menu: MenuGroup[]): SchemaDef {
   const issues: Issue[] = []
   const add = (target: Record<string, unknown>, name: string, value: unknown, path: string) => {
     if (Object.hasOwn(target, name)) issues.push({ path: `${path}.${name}`, message: "was added on both sides. Rename one" })
@@ -165,6 +178,7 @@ function writeSchema(merged: Side, sides: Side[], local: SchemaDef): SchemaDef {
     if (typeof settings.previewUrl === "string") settings.previewUrl = renamePreviewFields(settings.previewUrl, (id) => String(fieldName(id)))
     add((schema[owner.group] ??= {}), owner.name, { ...settings, fields }, owner.group)
   }
+  if (menu.length > 0) schema.menu = menu.map((group) => ({ ...group, items: group.items.map(ownerName) }))
   if (issues.length > 0) throw new SchemaError(issues)
   return schema as SchemaDef
 }

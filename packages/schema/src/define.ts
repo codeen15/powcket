@@ -33,12 +33,23 @@ export type BlockDef = {
   fields: Readonly<Record<string, SimpleField>>
 }
 
+/** A group of collections and singletons in the admin's left menu. */
+export type MenuGroup = {
+  /** What the group is called. No two groups share a name. */
+  label: string
+  icon?: string
+  /** Names of collections and singletons, in order. Each is in one group at most. */
+  items: readonly string[]
+}
+
 export type SchemaDef = {
   /** Set by `powcket pull`: the newest live edit this file includes. Never change it by hand. */
   pulledRevision?: string
   collections: Readonly<Record<string, EntityDef>>
   singletons?: Readonly<Record<string, EntityDef>>
   blocks?: Readonly<Record<string, BlockDef>>
+  /** Groups in the admin's left menu, in order. Types in no group come after them. */
+  menu?: readonly MenuGroup[]
 }
 
 /** Returns the schema unchanged, keeping its exact type for the SDK. */

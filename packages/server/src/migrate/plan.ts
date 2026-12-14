@@ -48,7 +48,7 @@ export async function planMigration(trx: Kysely<any>, from: ParsedSchema, to: Pa
   }
 
   const changes = diffSchemas(from, to)
-  const deleted = new Set(changes.flatMap((change) => (change.kind.startsWith("drop") ? [droppedId(change)] : [])))
+  const deleted = new Set(changes.flatMap((change) => droppedId(change) ?? []))
   return {
     changes,
     losses: places(from).flatMap(({ path, id }) => {
@@ -153,6 +153,7 @@ function places(schema: ParsedSchema) {
   ])
 }
 
-function droppedId(change: Change): string {
-  return change.kind === "dropField" ? `${change.owner.id}/${change.field.id}` : change.owner.id
+function droppedId(change: Change): string | undefined {
+  if (change.kind === "dropField") return `${change.owner.id}/${change.field.id}`
+  return change.kind === "dropOwner" ? change.owner.id : undefined
 }
