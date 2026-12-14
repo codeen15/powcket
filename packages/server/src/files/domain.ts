@@ -1,37 +1,18 @@
-import { SETTINGS } from "../migrate/lock.ts"
 import type { Db } from "../db/open.ts"
 import { ApiError } from "../errors.ts"
+import { readSetting, saveSetting, settingOnce } from "../settings.ts"
 
 const FILES_URL = "filesUrl"
 const INSTANCE_ID = "instanceId"
 const CHECK_MS = 5000
 
 /** A random id of this powcket, the same for every copy of its server. A files domain shows it to prove where it leads. */
-export async function instanceId(db: Db): Promise<string> {
-  const known = await readSetting(db, INSTANCE_ID)
-  if (known !== null) return known
-  const value = JSON.stringify(crypto.randomUUID())
-  await db.kysely.insertInto(SETTINGS).values({ key: INSTANCE_ID, value }).onConflict((conflict) => conflict.column("key").doNothing()).execute()
-  return (await readSetting(db, INSTANCE_ID))!
-}
+export const instanceId = (db: Db): Promise<string> => settingOnce(db.kysely, INSTANCE_ID, () => crypto.randomUUID())
 
 /** The address files are served from, or null for the server's own. */
-export const readFilesUrl = (db: Db): Promise<string | null> => readSetting(db, FILES_URL)
+export const readFilesUrl = (db: Db): Promise<string | null> => readSetting(db.kysely, FILES_URL)
 
-export async function saveFilesUrl(db: Db, url: string | null): Promise<void> {
-  if (url === null) return void (await db.kysely.deleteFrom(SETTINGS).where("key", "=", FILES_URL).execute())
-  const value = JSON.stringify(url)
-  await db.kysely
-    .insertInto(SETTINGS)
-    .values({ key: FILES_URL, value })
-    .onConflict((conflict) => conflict.column("key").doUpdateSet({ value }))
-    .execute()
-}
-
-async function readSetting(db: Db, key: string): Promise<string | null> {
-  const row = await db.kysely.selectFrom(SETTINGS).select("value").where("key", "=", key).executeTakeFirst()
-  return row ? JSON.parse(row.value) : null
-}
+export const saveFilesUrl = (db: Db, url: string | null): Promise<void> => saveSetting(db.kysely, FILES_URL, url)
 
 /** Returns the origin of a files domain. It needs HTTPS, because sites that use HTTPS can't show other files. */
 export function parseFilesUrl(input: unknown): string {

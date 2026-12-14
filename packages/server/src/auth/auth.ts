@@ -3,6 +3,7 @@ import type { Kysely } from "kysely"
 import type { Db } from "../db/open.ts"
 import { ApiError } from "../errors.ts"
 import { lockSchema } from "../migrate/revisions.ts"
+import { isPreviewKey, makePreviewKey, readPreviewKey } from "./preview.ts"
 import type { Access, Role, Scope } from "./permissions.ts"
 import { hashPassword, hashSecret, newCode, newSessionId, newToken, normalizeCode, verifyPassword } from "./secrets.ts"
 import { INVITES, SESSIONS, TOKENS, USERS } from "./tables.ts"
@@ -58,7 +59,10 @@ export interface Auth {
   createToken(input: { name: string; scope: Scope }): Promise<{ token: Token; secret: string }>
   listTokens(): Promise<Token[]>
   removeToken(id: string): Promise<void>
+  /** For an API token or a preview key. */
   accessForToken(secret: string): Promise<Access | null>
+  /** A key that reads content, also drafts, for an hour. */
+  createPreviewKey(userId: string): Promise<string>
 }
 
 export function createAuth(db: Db, options: { now?: () => Date } = {}): Auth {
@@ -304,7 +308,14 @@ export function createAuth(db: Db, options: { now?: () => Date } = {}): Auth {
 
     removeToken: (id) => removeOne(TOKENS, id, "token"),
 
+    createPreviewKey: (userId) => makePreviewKey(kysely, userId, now()),
+
     async accessForToken(secret) {
+      if (isPreviewKey(secret)) {
+        const id = await readPreviewKey(kysely, secret, now())
+        const user = id === null ? undefined : await kysely.selectFrom(USERS).select("id").where("id", "=", id).executeTakeFirst()
+        return user ? { kind: "preview", id: user.id } : null
+      }
       const row = await kysely.selectFrom(TOKENS).selectAll().where("tokenHash", "=", hashSecret(secret)).executeTakeFirst()
       if (!row) return null
       if (row.lastUsedAt === null || row.lastUsedAt <= inFuture(-HOUR))

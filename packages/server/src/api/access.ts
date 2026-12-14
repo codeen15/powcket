@@ -3,6 +3,7 @@ import { isStorableText } from "@powcket/schema/validate"
 import type { Context, Hono, MiddlewareHandler } from "hono"
 import { getCookie } from "hono/cookie"
 import type { Auth } from "../auth/auth.ts"
+import type { Actor } from "../content/actors.ts"
 import { can, type Access, type Permission } from "../auth/permissions.ts"
 import { ApiError } from "../errors.ts"
 
@@ -45,8 +46,16 @@ export async function identify(c: Context<Env>, auth: Auth): Promise<Access> {
 export function requirePermission(c: Context<Env>, permission: Permission): void {
   const access = c.get("access")
   if (can(access, permission)) return
-  const who = access.kind === "user" ? `an account with the role "${access.role}"` : `a token with the scope "${access.scope}"`
+  const who =
+    access.kind === "user" ? `an account with the role "${access.role}"` : access.kind === "token" ? `a token with the scope "${access.scope}"` : "a preview key"
   throw new ApiError("forbidden", `This isn't possible with ${who}`)
+}
+
+/** Who makes a change. */
+export function actorOf(c: Context<Env>): Actor {
+  const { kind, id } = c.get("access")
+  if (kind === "preview") throw new ApiError("forbidden", "This isn't possible with a preview key")
+  return { kind, id }
 }
 
 async function findAccess(c: Context<Env>, auth: Auth): Promise<Access | null> {

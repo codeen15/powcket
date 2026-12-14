@@ -25,7 +25,11 @@ export type ContentApp = {
   tokens: Record<Scope, string>
   options: AppOptions
 }
-export type TestApp = ContentApp & { cookies: Record<Role, string> }
+export type TestApp = ContentApp & {
+  cookies: Record<Role, string>
+  /** A preview key made by the editor. */
+  preview: string
+}
 
 /** The API on an empty database, with a token for every scope. `options` can be changed to make another app. */
 export async function openContentApp(db: Db, def: SchemaDef): Promise<ContentApp> {
@@ -75,7 +79,8 @@ export async function openApp(db: Db, def: SchemaDef): Promise<TestApp> {
   }
   const owner = await join((await auth.createSetupCode())!, "owner")
   const editor = await join((await auth.createInvite("editor")).code, "editor")
-  return { ...opened, cookies: { owner, editor } }
+  const { id } = (await auth.listUsers()).find((user) => user.role === "editor")!
+  return { ...opened, cookies: { owner, editor }, preview: await auth.createPreviewKey(id) }
 }
 
 export type Call = {

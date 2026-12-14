@@ -36,10 +36,10 @@ const routes: [method: string, path: string, needs: Permission | "open", sample:
   ["PUT", "/api/schema", "schema", "schema", {}],
   ["POST", "/api/schema/lock", "schema", "schema/lock"],
   ["POST", "/api/schema/unlock", "schema", "schema/unlock"],
-  ["GET", "/api/content/:name", "read", "content/posts"],
-  ["GET", "/api/content/:name/count", "read", "content/posts/count"],
-  ["POST", "/api/content/:name/query", "read", "content/posts/query", {}],
-  ["POST", "/api/content/:name/query/count", "read", "content/posts/query/count", {}],
+  ["GET", "/api/content/:name", "content", "content/posts"],
+  ["GET", "/api/content/:name/count", "content", "content/posts/count"],
+  ["POST", "/api/content/:name/query", "content", "content/posts/query", {}],
+  ["POST", "/api/content/:name/query/count", "content", "content/posts/query/count", {}],
   ["POST", "/api/content/:name", "write", "content/posts", {}],
   ["PATCH", "/api/content/:name/:id", "write", "content/posts/none", {}],
   ["PATCH", "/api/content/:name/:id", "write", "content/posts/none", { title: "x", version: 1 }],
@@ -55,7 +55,7 @@ const routes: [method: string, path: string, needs: Permission | "open", sample:
   ["DELETE", "/api/files/:id", "write", "files/none"],
   ["GET", "/api/settings/files", "manage", "settings/files"],
   ["PUT", "/api/settings/files", "manage", "settings/files", {}],
-  ["GET", "/api/singletons/:name", "read", "singletons/siteSettings"],
+  ["GET", "/api/singletons/:name", "content", "singletons/siteSettings"],
   ["PATCH", "/api/singletons/:name", "write", "singletons/siteSettings", {}],
   ["POST", "/api/singletons/:name/publish", "write", "singletons/siteSettings/publish"],
   ["POST", "/api/singletons/:name/unpublish", "write", "singletons/siteSettings/unpublish"],
@@ -64,18 +64,21 @@ const routes: [method: string, path: string, needs: Permission | "open", sample:
 const ALLOWED: Record<Permission, string[]> = {
   read: ["read", "drafts", "write", "editor", "owner"],
   drafts: ["drafts", "write", "editor", "owner"],
+  content: ["read", "drafts", "write", "preview", "editor", "owner"],
+  contentDrafts: ["drafts", "write", "preview", "editor", "owner"],
   write: ["write", "editor", "owner"],
   account: ["editor", "owner"],
   manage: ["owner"],
   schema: ["owner"],
 }
 
-function callers({ tokens, cookies }: TestApp): Record<string, Call> {
+function callers({ tokens, cookies, preview }: TestApp): Record<string, Call> {
   return {
     nobody: {},
     read: { token: tokens.read },
     drafts: { token: tokens.drafts },
     write: { token: tokens.write },
+    preview: { token: preview },
     editor: { cookie: cookies.editor },
     owner: { cookie: cookies.owner },
   }
@@ -114,7 +117,7 @@ test("open routes answer everyone", async () => {
 })
 
 test("a read token can't reach drafts", async () => {
-  const { app, store, tokens } = shared
+  const { app, store, tokens, preview } = shared
   await store.create("posts", { title: "Unfinished" })
   await store.updateSingleton("siteSettings", { name: "Unfinished" })
   for (const stage of ["draft", "Draft", null, ["draft"], 1]) {
@@ -132,7 +135,7 @@ test("a read token can't reach drafts", async () => {
       expect([path, status]).toEqual([path, 403])
       expect(text).not.toContain("Unfinished")
       if (stage === "draft" && !path.includes("nope"))
-        expect((await send(app, method, path, { body, token: tokens.drafts })).status).toBe(200)
+        for (const token of [tokens.drafts, preview]) expect((await send(app, method, path, { body, token })).status).toBe(200)
     }
   }
 })

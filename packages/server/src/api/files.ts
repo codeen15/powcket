@@ -6,7 +6,7 @@ import { opensInBrowser } from "../files/inspect.ts"
 import type { Usage } from "../files/usage.ts"
 import { storageProblem, type Range } from "../files/storage.ts"
 import { ApiError } from "../errors.ts"
-import { bodyOf, idOf, type AddRoute, type Env } from "./access.ts"
+import { actorOf, bodyOf, idOf, type AddRoute, type Env } from "./access.ts"
 
 /** Requests whose body is a file instead of JSON. */
 export const takesFile = (method: string, path: string): "upload" | "thumbnail" | null =>
@@ -38,8 +38,7 @@ export function addFileRoutes(app: Hono<Env>, route: AddRoute, { files, baseOf, 
   route("POST", "/api/files", "write", async (c) => {
     const length = c.req.header("content-length")
     if (length === undefined || !/^\d+$/.test(length)) throw new ApiError("length_required", "Send the size of the file as Content-Length")
-    const { kind, id } = c.get("access")
-    const file = await files.upload({ originalName: c.req.query("name") ?? "", size: Number(length), body: c.req.raw.body, by: { kind, id } })
+    const file = await files.upload({ originalName: c.req.query("name") ?? "", size: Number(length), body: c.req.raw.body, by: actorOf(c) })
     return answer(c, file, 201)
   })
   route("PATCH", "/api/files/:id", "write", async (c) => {
