@@ -18,6 +18,9 @@ You need Node 24 or newer and two terminals. powcket's schema for this site is `
 npx powcket dev
 ```
 
+(In a clone of this repository, powcket runs from source, so use `node ../../packages/server/src/bin.ts dev` instead.
+Do the same for the `npx powcket` command in step 2.)
+
 The first time, it prints a link to create the owner account. Open it, then log in at http://127.0.0.1:4400/admin.
 
 **2. Make two tokens** under Settings, then Tokens, or with `npx powcket token create <name> --scope <scope>`:
