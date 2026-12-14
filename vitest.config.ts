@@ -23,6 +23,7 @@ export default defineConfig({
           environment: "jsdom",
           include: ["apps/admin/test/**/*.test.{ts,tsx}"],
           setupFiles: ["apps/admin/test/setup.ts"],
+          testTimeout: 20_000, // longer than one wait, see setup.ts
         },
       },
     ],

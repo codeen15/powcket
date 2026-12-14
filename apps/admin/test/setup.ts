@@ -1,6 +1,10 @@
 import "@testing-library/jest-dom/vitest"
-import { cleanup } from "@testing-library/react"
+import { cleanup, configure } from "@testing-library/react"
 import { afterEach, vi } from "vitest"
+
+// The default is 1 second. Screens load some parts, such as the rich text editor, when they are first shown, and that
+// can take longer while the whole suite keeps the processor busy.
+configure({ asyncUtilTimeout: 5_000 })
 
 // jsdom has no scrolling, and the router scrolls after each navigation.
 window.scrollTo = vi.fn()

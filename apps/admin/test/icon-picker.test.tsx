@@ -186,7 +186,8 @@ describe("the icon in the type's settings", () => {
 })
 
 describe("loadIconNames", () => {
-  // Loading the full Phosphor set can take over 5 seconds while the whole suite runs, so this waits longer.
+  // The full Phosphor set is some 3,000 files. That takes about 4 seconds, and has taken over 20 while the whole suite
+  // ran and the files weren't in the disk cache yet, so this waits longer.
   it("lists each icon of the real set once, by kebab-case name", async () => {
     const real = await vi.importActual<typeof import("../src/components/icons.ts")>("../src/components/icons.ts")
     const all = await real.loadIconNames()
@@ -198,5 +199,5 @@ describe("loadIconNames", () => {
     expect(all.filter((name) => !/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(name))).toEqual([])
     expect(all).not.toContain("")
     for (const name of ["flag-banner", "text-h-two", all[0]!, all.at(-1)!]) expect(await real.loadIcon(name)).not.toBeNull()
-  }, 20_000)
+  }, 60_000)
 })
