@@ -17,7 +17,7 @@ const PAUSES = [10 * SECOND, MINUTE, 5 * MINUTE, 30 * MINUTE, 2 * HOUR, 6 * HOUR
 const GIVE_UP = 3 * DAY
 /** How long a server may take for one request. After that, another takes over, because this one must have crashed. */
 const CLAIM = MINUTE
-const LOCAL_ONLY = "powcket dev only sends to addresses on this computer"
+const LOCAL_ONLY = "powcket dev only calls this computer"
 
 export type Sender = {
   /** Something was recorded: send it after the pause. */
@@ -33,7 +33,7 @@ export type SenderOptions = {
   localOnly: boolean
   now?: () => Date
   /** How long events are collected, so that publishing much at once becomes one request. */
-  pauseMs?: number
+  pauseMs?: number | undefined
   /** How often to look for what another server left, or what is due again. */
   pollMs?: number
   timeoutMs?: number
@@ -150,7 +150,10 @@ export function createSender(db: Db, options: SenderOptions): Sender {
     if (stopping.signal.aborted) return
     try {
       // Left by a change that was saved while its webhook was deleted or switched off.
-      await kysely.deleteFrom(WEBHOOK_EVENTS).where("webhookId", "not in", kysely.selectFrom(WEBHOOKS).select("id").where("enabled", "=", 1)).execute()
+      // Looked up first, because writing waits for anyone else who writes, and there is almost never anything.
+      const isOn = kysely.selectFrom(WEBHOOKS).select("id").where("enabled", "=", 1)
+      const left = await kysely.selectFrom(WEBHOOK_EVENTS).select("id").where("webhookId", "not in", isOn).limit(1).execute()
+      if (left.length > 0) await kysely.deleteFrom(WEBHOOK_EVENTS).where("webhookId", "not in", isOn).execute()
       const due = await kysely
         .selectFrom(WEBHOOKS)
         .select(["id", "url"])

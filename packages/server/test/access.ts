@@ -12,6 +12,8 @@ import { createFiles, type Files } from "../src/files/files.ts"
 import { openStorage } from "../src/files/storage.ts"
 import { applySchema } from "../src/migrate/apply.ts"
 import { createSchemaControl } from "../src/schema-control.ts"
+import { createSender } from "../src/webhooks/sender.ts"
+import { createWebhooks } from "../src/webhooks/webhooks.ts"
 
 export const PASSWORD = "correct horse"
 
@@ -40,6 +42,8 @@ export async function openContentApp(db: Db, def: SchemaDef): Promise<ContentApp
   const auth = createAuth(db)
   // In a temporary folder that is only made when a test stores something.
   const files = createFiles(db, openStorage(undefined, ":memory:"), 50 * 1024 * 1024)
+  // Sends nothing by itself.
+  const sender = createSender(db, { localOnly: false, pauseMs: 2 ** 30, pollMs: 2 ** 30 })
   let served = def
   let current: Hono
   const options: AppOptions = {
@@ -49,6 +53,7 @@ export async function openContentApp(db: Db, def: SchemaDef): Promise<ContentApp
     schema,
     auth,
     files,
+    webhooks: createWebhooks(db, sender, { localOnly: false }),
     limiter: createLimiter(),
     schemaControl: createSchemaControl({
       db,

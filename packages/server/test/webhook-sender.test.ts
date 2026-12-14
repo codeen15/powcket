@@ -249,7 +249,7 @@ describeEachDb("webhook sender", (open) => {
     const sender = start()
     await until(() => expect(typesOf(site.received)).toEqual([["local"]]))
     await sender.sendNow("w1")
-    expect(await sender.test("w1")).toBe("powcket dev only sends to addresses on this computer")
+    expect(await sender.test("w1")).toBe("powcket dev only calls this computer")
     expect(call.mock.calls.map(([url]) => String(url))).toEqual([site.url])
     expect(await waiting(db)).toEqual(["remote"])
     expect((await webhook(db)).problem).toBeNull()

@@ -16,6 +16,9 @@ import { applySchema, startSchema } from "./migrate/apply.ts"
 import type { MigrationPlan } from "./migrate/plan.ts"
 import { latestRevision } from "./migrate/revisions.ts"
 import { createSchemaControl, type SchemaFileLink } from "./schema-control.ts"
+import { createRecorder } from "./webhooks/events.ts"
+import { createSender, type Sender } from "./webhooks/sender.ts"
+import { createWebhooks } from "./webhooks/webhooks.ts"
 
 export type ServerOptions = {
   schema: SchemaDef
@@ -42,6 +45,8 @@ export type ServerOptions = {
   idleMs?: number
   /** How long, in milliseconds, requests may take to finish when the server stops. Defaults to 5000. */
   closeMs?: number
+  /** How long, in milliseconds, changes are collected before webhooks hear of them. Defaults to 2000. */
+  webhookMs?: number | undefined
 }
 export type RunningServer = {
   url: string
@@ -71,7 +76,9 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   const databaseUrl = options.databaseUrl ?? defaultDatabaseUrl()
   const storage = openStorage(options.files, databaseUrl)
   const db = openDatabase(databaseUrl)
-  const files = createFiles(db, storage, (options.maxUpload ?? 50) * 1024 * 1024)
+  let sender: Sender | undefined
+  const record = createRecorder(() => sender?.wake())
+  const files = createFiles(db, storage, (options.maxUpload ?? 50) * 1024 * 1024, { record })
   try {
     const auth = createAuth(db)
     const limiter = createLimiter()
@@ -79,6 +86,10 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     await createAuthTables(db)
     const setupCode = await auth.createSetupCode()
     const problem = await storageProblem(storage)
+    // A database used in dev can be a copy of the live one, whose website must not hear of it.
+    const localOnly = options.schemaFile !== undefined
+    sender = createSender(db, { localOnly, pauseMs: options.webhookMs })
+    const webhooks = createWebhooks(db, sender, { localOnly })
 
     let served = started.schema
     let current!: Hono
@@ -95,8 +106,8 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     // Requests that already started finish on the app they started with.
     const serveSchema = (def: SchemaDef) => {
       const schema = parseSchema(def)
-      const store = createStore(db, schema)
-      current = createApp({ db, store, def, schema, files, schemaControl, auth, limiter, publicUrl, trustProxy })
+      const store = createStore(db, schema, { record })
+      current = createApp({ db, store, def, schema, files, webhooks, schemaControl, auth, limiter, publicUrl, trustProxy })
       served = def
       switches++
     }
@@ -171,11 +182,13 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         } finally {
           clearTimeout(cutOff)
         }
+        await sender?.stop()
         await db.close()
         await storage.close()
       },
     }
   } catch (error) {
+    await sender?.stop()
     await db.close()
     await storage.close()
     throw error

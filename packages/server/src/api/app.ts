@@ -12,6 +12,7 @@ import { MAX_THUMBNAIL, type Files } from "../files/files.ts"
 import { findUsage } from "../files/usage.ts"
 import { frameOrigins } from "../preview.ts"
 import type { SchemaControl } from "../schema-control.ts"
+import type { Webhooks } from "../webhooks/webhooks.ts"
 import { checkOrigin, identify, routesOf, type Env } from "./access.ts"
 import { addAdminRoutes } from "./admin.ts"
 import { addAuthRoutes, type AuthRouteOptions } from "./auth.ts"
@@ -19,6 +20,7 @@ import { addContentRoutes } from "./content.ts"
 import { addFileRoutes, addFileSettings, takesFile } from "./files.ts"
 import { addPreviewRoutes } from "./preview.ts"
 import { addSchemaRoutes } from "./schema.ts"
+import { addWebhookRoutes } from "./webhooks.ts"
 
 const MAX_BODY = 5 * 1024 * 1024
 
@@ -30,6 +32,7 @@ export type AppOptions = AuthRouteOptions & {
   def: SchemaDef
   schema: ParsedSchema
   files: Files
+  webhooks: Webhooks
   /** Previews and saves changes to content types. */
   schemaControl: SchemaControl
   /** The built admin. Defaults to `admin/` in this package. */
@@ -107,6 +110,7 @@ export function createApp(options: AppOptions): Hono {
   addFileSettings(app, route, { db, files, publicUrl })
   addFileRoutes(app, route, { files, baseOf, usageOf: (id) => findUsage(db, schema, id) })
   addPreviewRoutes(route, { db, store, schema, auth, publicUrl })
+  addWebhookRoutes(route, options.webhooks)
   addAdminRoutes(app, options.adminDir ?? ADMIN_DIR, () => frameOrigins(db, schema))
   return app as unknown as Hono
 }
