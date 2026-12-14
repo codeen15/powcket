@@ -2,6 +2,7 @@ import type { QueryClient } from "@tanstack/react-query"
 import { createRouter, type RouterHistory } from "@tanstack/react-router"
 import { onUnauthorized } from "./api/client.ts"
 import { authQuery } from "./api/queries.ts"
+import { collectionApiRoute, singletonApiRoute } from "./routes/api.tsx"
 import { joinRoute } from "./routes/join.tsx"
 import { loginRoute } from "./routes/login.tsx"
 import { editorRoute, entryRoute, newEntryRoute, singletonRoute } from "./routes/editor.tsx"
@@ -17,7 +18,7 @@ import { shellRoute } from "./routes/shell.tsx"
 const routeTree = rootRoute.addChildren([
   loginRoute,
   joinRoute,
-  shellRoute.addChildren([homeRoute, listRoute, editorRoute.addChildren([newEntryRoute, entryRoute, singletonRoute]), mediaRoute, contentTypesRoute, releasesRoute, releaseRoute, settingsRoutes]),
+  shellRoute.addChildren([homeRoute, listRoute, collectionApiRoute, singletonApiRoute, editorRoute.addChildren([newEntryRoute, entryRoute, singletonRoute]), mediaRoute, contentTypesRoute, releasesRoute, releaseRoute, settingsRoutes]),
 ])
 
 export function createAppRouter(queryClient: QueryClient, history?: RouterHistory) {

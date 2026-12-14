@@ -108,6 +108,38 @@ and an included relation has the type of the entry it points to. In drafts, any 
 about a field you made required after entries were published, see [The schema file](schema.md#what-happens-to-your-content).
 `Entry`, `EntryInput` and `MediaFile` are exported from `@powcket/schema`, for your own functions.
 
+### See what a type sends
+
+The admin shows the response for your own content. Open a collection and choose **API**, or open an entry or a singleton
+and choose **API response** under its details. The page has:
+
+- **The real response** for one entry, as JSON,
+- **the request,** as SDK code and as a `curl` command, ready to copy,
+- **every field,** with its type and whether it can be `null`, and the fields of each block.
+
+Switch between published content and drafts, and include files and linked entries, to see how the response changes.
+
+### Without the SDK
+
+The SDK sends plain HTTP requests, so any language can read content. Send the token in the `Authorization` header, and
+a query with the options above as JSON in `q`:
+
+```
+curl -G "http://127.0.0.1:4400/api/content/posts" \
+  -H "Authorization: Bearer $POWCKET_TOKEN" \
+  --data-urlencode 'q={"where":{"slug":"menu"},"include":{"cover":true},"limit":1}'
+```
+
+| Request | Answers with |
+|---|---|
+| `GET /api/content/<collection>` | A list of entries |
+| `GET /api/content/<collection>/count` | How many entries match |
+| `GET /api/singletons/<singleton>` | The entry, or `null` if nothing has been published |
+
+The content is in `data`. Without `q` you get up to 50 published entries. Options outside `q`, such as `?limit=1`, do
+nothing. For a query too long for an address, `POST` it as JSON to `/api/content/<collection>/query` or
+`/api/content/<collection>/query/count`.
+
 ## Writing
 
 A token with the `write` scope can change content. New entries are drafts, and websites don't see them until you

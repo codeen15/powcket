@@ -404,6 +404,11 @@ function EntryEditorScreen({ target, entity, onCreated }: { target: EditorTarget
             publish={publish}
             addToRelease={toRelease}
             canDelete={!singleton && entry !== null}
+            onShowApi={() =>
+              void (singleton
+                ? navigate({ to: "/s/$singleton/api", params: { singleton: target.name } })
+                : navigate({ to: "/c/$collection/api", params: { collection }, search: { entry: entry?.id } }))
+            }
             busy={editor.busy !== null}
             onUnpublish={() => (inRelease ? setConfirm("unpublish") : unpublishNow())}
             onDelete={() => setConfirm("delete")}

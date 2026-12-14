@@ -1,4 +1,5 @@
 import type { ReactNode } from "react"
+import { CodeIcon } from "@phosphor-icons/react/dist/csr/Code"
 import { StackIcon } from "@phosphor-icons/react/dist/csr/Stack"
 import { TrashIcon } from "@phosphor-icons/react/dist/csr/Trash"
 import { UploadSimpleIcon } from "@phosphor-icons/react/dist/csr/UploadSimple"
@@ -32,6 +33,7 @@ export function DetailsPanel({
   publish,
   addToRelease,
   canDelete,
+  onShowApi,
   onUnpublish,
   onDelete,
   busy,
@@ -43,6 +45,7 @@ export function DetailsPanel({
   /** Null when the entry is in a release. */
   addToRelease: { disabled: boolean; onClick(): void } | null
   canDelete: boolean
+  onShowApi(): void
   onUnpublish(): void
   onDelete(): void
   busy: boolean
@@ -80,6 +83,11 @@ export function DetailsPanel({
           </Row>
           <Row term="Version">{entry.version}</Row>
         </dl>
+      ) : null}
+      {entry ? (
+        <Key icon={<CodeIcon className="size-4" />} onClick={onShowApi}>
+          API response
+        </Key>
       ) : null}
       {canDelete ? (
         <Key variant="danger" className="mt-auto" disabled={busy} icon={<TrashIcon className="size-4" />} onClick={onDelete}>

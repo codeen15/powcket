@@ -3,6 +3,7 @@ import { createRoute, useNavigate } from "@tanstack/react-router"
 import type { EntityDef } from "@powcket/schema"
 import { CaretLeftIcon } from "@phosphor-icons/react/dist/csr/CaretLeft"
 import { CaretRightIcon } from "@phosphor-icons/react/dist/csr/CaretRight"
+import { CodeIcon } from "@phosphor-icons/react/dist/csr/Code"
 import { PlusIcon } from "@phosphor-icons/react/dist/csr/Plus"
 import { useEffect, useState } from "react"
 import { countEntries, findEntries } from "../api/content.ts"
@@ -103,6 +104,9 @@ function EntryList({ collection, entity }: { collection: string; entity: EntityD
           ) : null}
         </h1>
         <span className="flex-1" />
+        <Key icon={<CodeIcon className="size-4" />} title="What the API sends" onClick={() => void navigate({ to: "/c/$collection/api", params: { collection } })}>
+          API
+        </Key>
         {newEntry}
       </PageBar>
       <Filters entity={entity} params={params} onChange={(patch, options) => update(patch, options)} />

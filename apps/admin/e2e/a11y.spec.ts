@@ -62,6 +62,34 @@ for (const theme of ["light", "dark"] as const) {
         await check(page, "editor", theme)
       })
 
+      test("api", async ({ page }) => {
+        const call = async (method: string, path: string, data?: unknown) => {
+          const response = await page.request.fetch(path, { method, data, headers: { origin: BASE_URL, "content-type": "application/json" } })
+          expect(response.ok(), `${method} ${path}: ${await response.text()}`).toBe(true)
+          return ((await response.json()) as { data: { id: string } }).data
+        }
+        const { id } = await call("POST", "/api/content/pages", {
+          title: "About us",
+          body: [{ type: "hero", heading: "Since 1976" }, { type: "latestNews", count: 3 }],
+        })
+        try {
+          await page.goto(`/admin/c/pages/${id}`)
+          await page.getByRole("button", { name: "API response" }).click()
+          await expect(page.getByText("This entry isn't published, so websites get nothing.")).toBeVisible()
+          await page.getByRole("button", { name: "Show the draft" }).click()
+          await page.getByRole("switch", { name: "Include files and linked entries" }).click()
+          const body = page.getByRole("group", { name: "Response body" })
+          await expect(body).toContainText("Since 1976")
+          // Every key the server really sends is explained, and nothing else is
+          const { data } = JSON.parse((await body.textContent())!) as { data: Record<string, unknown>[] }
+          const names = await page.getByRole("table", { name: "Fields" }).getByRole("rowheader").allTextContents()
+          expect(names.sort()).toEqual(Object.keys(data[0]!).sort())
+          await check(page, "api", theme)
+        } finally {
+          await call("DELETE", `/api/content/pages/${id}`)
+        }
+      })
+
       test("preview", async ({ page }) => {
         const website = await startWebsite()
         const setAddress = (url: string | null) => page.request.put("/api/settings/preview", { data: { url }, headers: { origin: BASE_URL } })
