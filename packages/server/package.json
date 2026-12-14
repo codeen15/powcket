@@ -49,8 +49,10 @@
   "dependencies": {
     "@hono/node-server": "^2.1.11",
     "@powcket/schema": "workspace:*",
+    "@powcket/sdk": "workspace:*",
     "hono": "^5.0.1",
     "kysely": "^0.29.9",
+    "parse5": "^8.1.1",
     "pg": "^8.23.1"
   },
   "devDependencies": {
