@@ -27,6 +27,21 @@ test.each(["schema", "sdk"])("%s is MIT, so it never uses the AGPL server", (nam
   }
 })
 
+test("the example website is MIT, so it never uses the AGPL server or admin", () => {
+  const site = "../examples/next-site"
+  expect(manifest(site).license).toBe("MIT")
+  expect(read(`${site}/LICENSE`)).toContain("MIT License")
+  expect(Object.keys(manifest(site).dependencies ?? {})).not.toContain("powcket")
+  // Its own tests may use the repository's test helpers. What a copy of the site runs may not.
+  const exclude = ["**/node_modules/**", "**/.next/**", "**/test/**", "**/e2e/**"]
+  const files = globSync(`${site}/**/*.{ts,tsx}`, { cwd: packages, exclude })
+  expect(files.length).toBeGreaterThan(0)
+  for (const file of files) {
+    const imports = [...read(file).matchAll(/(?:from|import)\s*\(?\s*"([^"]+)"/g)].map((m) => m[1]!)
+    expect([file, imports.filter((from) => /^powcket($|\/)|\/server\/|\/apps\//.test(from))]).toEqual([file, []])
+  }
+})
+
 /** Reads a file, or gives undefined if it went away: the packing test may be rebuilding dist/ at the same time. */
 function readIfStillThere(path: string): string | undefined {
   try {

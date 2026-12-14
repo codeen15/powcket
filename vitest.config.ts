@@ -12,7 +12,7 @@ export default defineConfig({
         test: {
           name: "packages",
           environment: "node",
-          include: ["packages/*/test/**/*.test.ts"],
+          include: ["packages/*/test/**/*.test.ts", "examples/*/test/**/*.test.{ts,tsx}"],
           testTimeout: 20_000,
           hookTimeout: 20_000,
         },

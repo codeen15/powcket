@@ -11,5 +11,6 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["packages/*/src", "packages/*/test", "examples/*/*.ts", "scripts/*.ts", "vitest.config.ts"]
+  "include": ["packages/*/src", "packages/*/test", "examples/*/*.ts", "scripts/*.ts", "vitest.config.ts"],
+  "exclude": ["examples/next-site"]
 }
