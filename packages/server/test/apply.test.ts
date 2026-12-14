@@ -104,6 +104,23 @@ describeEachDb("apply", (open) => {
     expect(await dump(db)).toEqual(before)
   })
 
+  test("menu groups are recorded without touching tables, and an unchanged menu is no change", async () => {
+    const db = await open()
+    await file(db, base)
+    await createStore(db, parseSchema(base)).create("posts", { title: "Hi" })
+    const { _schema_revisions: _before, ...tables } = await dump(db)
+    const grouped: SchemaDef = { ...base, menu: [{ label: "News", items: ["posts"] }] }
+    const { changes, losses, warnings } = await file(db, grouped)
+    expect({ changes, losses, warnings }).toEqual({ changes: [{ kind: "changeMenu" }], losses: [], warnings: [] })
+    expect((await newest(db)).schema).toEqual(grouped)
+    const { _schema_revisions: _after, ...tablesAfter } = await dump(db)
+    expect(tablesAfter).toEqual(tables)
+
+    const count = (await sources(db)).length
+    expect((await file(db, grouped)).changes).toEqual([])
+    expect(await sources(db)).toHaveLength(count)
+  })
+
   test("a change to an icon is recorded without touching tables", async () => {
     const db = await open()
     await file(db, base)

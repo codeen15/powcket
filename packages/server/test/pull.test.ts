@@ -55,6 +55,21 @@ describeEachDb("pull", (open) => {
     expect(schema.collections.posts!.previewUrl).toBe("/posts/{title}")
   })
 
+  test("brings in menu groups made live, and asks when the file has others", async () => {
+    const db = await open()
+    const menu = (label: string): SchemaDef => ({ ...base, menu: [{ label, icon: "newspaper", items: ["posts"] }] })
+    await file(db, base)
+    await live(db, menu("News"))
+    const { schema, changes, conflicts } = (await pullSchema(db, base))!
+    expect({ changes, conflicts }).toEqual({ changes: [{ kind: "changeMenu" }], conflicts: [] })
+    expect(schema.menu).toEqual(menu("News").menu)
+
+    const both = (await pullSchema(db, menu("Stories")))!
+    expect(both.conflicts).toEqual([{ path: "menu", live: menu("News").menu, local: menu("Stories").menu }])
+    expect((await pullSchema(db, menu("Stories"), "live"))!.schema.menu).toEqual(menu("News").menu)
+    expect((await pullSchema(db, menu("Stories"), "local"))!.schema.menu).toEqual(menu("Stories").menu)
+  })
+
   test("keeps local changes that aren't deployed yet", async () => {
     const db = await open()
     await file(db, base)

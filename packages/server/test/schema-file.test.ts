@@ -159,6 +159,27 @@ test("reading formatted text gives the same schema back", () => {
   expect(read(inFile(formatSchema(schema)))).toEqual(schema)
 })
 
+test("writes menu groups in their order, short ones on one line", () => {
+  const schema: SchemaDef = {
+    collections: { news: { id: "c_news", fields: {} }, people: { id: "c_people", fields: {} } },
+    singletons: { aPageWithQuiteALongNameHere: { id: "s_page", fields: {} } },
+    menu: [
+      { label: "Pages", icon: "newspaper", items: ["news"] },
+      { label: "A group with quite a long name, too", items: ["people", "aPageWithQuiteALongNameHere"] },
+    ],
+  }
+  const text = formatSchema(schema)
+  expect(text.slice(text.indexOf("  menu:"))).toBe(`  menu: [
+    { label: "Pages", icon: "newspaper", items: ["news"] },
+    {
+      label: "A group with quite a long name, too",
+      items: ["people", "aPageWithQuiteALongNameHere"],
+    },
+  ],
+}`)
+  expect(read(inFile(text))).toEqual(schema)
+})
+
 test("rewriting keeps everything outside the schema", () => {
   const before = "// My schema\r\nimport x from 'y'\r\nexport const s = defineSchema("
   const after = ") // the end\r\nexport const extra = { a: defineThing() }\r\n"
