@@ -2,7 +2,7 @@
 
 This builds on the v1 design (`2026-12-12-powcket-v1-design.md`) and the designs of milestones 4 to 6, which still hold except where this one says otherwise. Today the schema accepts a `previewUrl` that nothing uses, and websites have no way to hear about changes.
 
-**Status:** waiting for approval.
+**Status:** approved on 2026-12-14.
 
 ## Intent
 
