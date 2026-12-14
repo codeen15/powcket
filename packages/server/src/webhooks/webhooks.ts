@@ -44,8 +44,11 @@ export interface Webhooks {
   remove(id: string): Promise<void>
 }
 
-/** A webhook that starts again, without the failures so far. */
-const FRESH = { problem: null, failingSince: null, attempts: 0, nextAttemptAt: null, droppedAt: null }
+/**
+ * A webhook that starts again, without the failures so far. Without the claim, a try that is still running can't
+ * write its result over this.
+ */
+const FRESH = { problem: null, failingSince: null, attempts: 0, nextAttemptAt: null, droppedAt: null, claimedUntil: null }
 
 export function createWebhooks(db: Db, sender: Sender, { localOnly }: { localOnly: boolean }): Webhooks {
   const { kysely } = db

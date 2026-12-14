@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import type { TestEvent, WebhookEvent } from "@powcket/schema"
 import { isThisComputer } from "@powcket/schema/validate"
 import { WEBHOOK_EVENTS, WEBHOOKS } from "../auth/tables.ts"
@@ -53,7 +54,9 @@ export function createSender(db: Db, options: SenderOptions): Sender {
 
   /** Sends one request. Null if it was accepted, or what went wrong, without what the website answered. */
   async function post({ url, secret }: Webhook, events: WebhookEvent[]): Promise<string | null> {
-    const id = `msg_${events[0]!.id}` // the same when these events are sent again
+    // The same when exactly these events are sent again. With one more it has to change, because websites that go by
+    // the Standard Webhooks specification skip a request with an id that they have seen.
+    const id = `msg_${createHash("sha256").update(events.map((event) => event.id).join()).digest("hex").slice(0, 32)}`
     const timestamp = Math.floor(now().getTime() / SECOND)
     const body = JSON.stringify({ events })
     try {

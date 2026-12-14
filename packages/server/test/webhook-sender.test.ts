@@ -90,7 +90,7 @@ describeEachDb("webhook sender", (open) => {
     expect(typesOf(site.received)).toEqual([["a", "b", "c"]])
     const { request, events } = site.received[0]!
     expect(request.headers.get("content-type")).toBe("application/json")
-    expect(request.headers.get("webhook-id")).toBe(`msg_${events[0].id}`)
+    expect(request.headers.get("webhook-id")).toMatch(/^msg_\w+$/)
     expect(await readWebhook(request, SECRET)).toEqual(events)
     await until(async () => expect(await webhook(db)).toMatchObject({ lastSentAt: expect.any(String), problem: null, claimedUntil: null }))
   })
@@ -159,6 +159,20 @@ describeEachDb("webhook sender", (open) => {
     await record(db, "a")
     start()
     await until(async () => expect((await webhook(db)).problem).toBe("it couldn't be reached"))
+  })
+
+  // Websites that use a library for Standard Webhooks skip a request with an id that they have seen.
+  test("a request with more events than the failed one has another id", async () => {
+    const site = await website((response, count) => response.writeHead(count === 1 ? 500 : 204).end())
+    const { db, start } = await setUp(open, site.url)
+    await record(db, "a")
+    const sender = start()
+    await until(async () => expect(await webhook(db)).toMatchObject({ attempts: 1, claimedUntil: null }))
+    await record(db, "b")
+    await sender.sendNow("w1")
+    expect(typesOf(site.received)).toEqual([["a"], ["a", "b"]])
+    const [first, second] = site.received.map(({ request }) => request.headers.get("webhook-id"))
+    expect(first).not.toBe(second)
   })
 
   test("what happens during a request is sent after it", async () => {

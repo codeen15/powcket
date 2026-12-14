@@ -1,10 +1,12 @@
-import type { Field } from "./define.ts"
+import type { Field, SchemaDef } from "./define.ts"
 
 /** Fields whose value fits in an address. */
 export const PREVIEW_FIELD_TYPES: readonly Field["type"][] = ["text", "slug", "select", "number", "date"]
 
 // Ids of fields have an underscore. Names never do.
 const PLACE = /\{(\w+)\}/g
+/** Browsers also accept others, such as "a;b" and "*", which mean something else in a security policy. */
+const PLAIN_HOST = /^([a-z0-9._-]+|\[[0-9a-f:.]+\])$/
 const START = "must start with / or be a complete address with https://"
 
 /** The names between braces in an address such as "/news/{slug}", each once. */
@@ -37,6 +39,21 @@ export function previewProblem(previewUrl: string, fields: Readonly<Record<strin
   return null
 }
 
+/**
+ * A schema that was stored by an older version, which accepted any text as the address of a type's pages, without the
+ * ones that can't be used. Otherwise it would be refused, and nobody could correct it.
+ */
+export function withoutWrongPreviews(schema: SchemaDef): SchemaDef {
+  const usable = (group: SchemaDef["collections"]) =>
+    Object.fromEntries(
+      Object.entries(group).map(([name, entity]) => {
+        const { previewUrl, ...others } = entity
+        return [name, previewUrl !== undefined && previewProblem(previewUrl, entity.fields) !== null ? others : entity]
+      }),
+    )
+  return { ...schema, collections: usable(schema.collections), ...(schema.singletons && { singletons: usable(schema.singletons) }) }
+}
+
 /** The address with the values filled in, or the fields that have none. */
 export function fillPreviewUrl(previewUrl: string, entry: Record<string, unknown>): { address: string } | { missing: string[] } {
   const missing = previewFields(previewUrl).filter((name) => textOf(entry[name]) === null)
@@ -46,6 +63,7 @@ export function fillPreviewUrl(previewUrl: string, entry: Record<string, unknown
 
 /** An address that a browser may trust: https, or http on this computer. */
 export function isWebAddress(url: URL): boolean {
+  if (!PLAIN_HOST.test(url.hostname)) return false
   return url.protocol === "https:" || (url.protocol === "http:" && isThisComputer(url.hostname))
 }
 

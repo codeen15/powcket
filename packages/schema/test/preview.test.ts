@@ -42,6 +42,16 @@ test("names the fields it uses, each once", () => {
   expect(previewFields("/")).toEqual([])
 })
 
+// Addresses go into the admin's security policy, where these would mean something else.
+test("a web address has a plain host name", () => {
+  for (const host of ["a;sandbox", "a,default-src", "*", "*.example.com", "a'b", "a$b"]) {
+    const address = `https://${host}`
+    expect(URL.canParse(address) && isWebAddress(new URL(address)), address).toBe(false)
+    expect(previewProblem(`${address}/x`, {}), address).not.toBeNull()
+  }
+  for (const host of ["my_site.example-1.com:8443", "[2001:db8::1]", "bücher.example", "192.168.1.5"]) expect(isWebAddress(new URL(`https://${host}`)), host).toBe(true)
+})
+
 test("only https, or http on this computer, is a web address", () => {
   const ok = (url: string) => isWebAddress(new URL(url))
   expect(["https://a.example", "http://localhost:3000", "http://127.0.0.1", "http://[::1]"].map(ok)).toEqual([true, true, true, true])

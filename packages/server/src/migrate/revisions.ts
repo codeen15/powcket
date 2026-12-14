@@ -1,5 +1,5 @@
 import type { SchemaDef } from "@powcket/schema"
-import { randomCharacters, type ParsedSchema } from "@powcket/schema/validate"
+import { randomCharacters, withoutWrongPreviews, type ParsedSchema } from "@powcket/schema/validate"
 import { sql, type Kysely } from "kysely"
 import type { Db } from "../db/open.ts"
 import { tableExists } from "../db/tables.ts"
@@ -12,11 +12,13 @@ const STORAGE_VERSION = 1
 /** A schema that was applied, from the file or from a live edit in production. */
 export type Revision = { id: string; seq: number; source: "file" | "live"; schema: SchemaDef; createdAt: string }
 
+const read = (stored: string): SchemaDef => withoutWrongPreviews(JSON.parse(stored))
+
 /** Every applied schema, oldest first. Empty for a new database. */
 export async function listRevisions(db: Kysely<any>, kind: Db["kind"]): Promise<Revision[]> {
   if (!(await tableExists(db, kind, TABLE))) return []
   const rows = await db.selectFrom(TABLE).selectAll().orderBy("seq").execute()
-  return rows.map(({ id, seq, source, schema, createdAt }) => ({ id, seq, source, schema: JSON.parse(schema), createdAt }))
+  return rows.map(({ id, seq, source, schema, createdAt }) => ({ id, seq, source, schema: read(schema), createdAt }))
 }
 
 /** The newest applied schema, reading only its row. Null for a new database. */
@@ -26,7 +28,7 @@ export async function latestRevision(
 ): Promise<{ id: string; schema: SchemaDef } | null> {
   if (!(await tableExists(db, kind, TABLE))) return null
   const row = await db.selectFrom(TABLE).select(["id", "schema"]).orderBy("seq", "desc").limit(1).executeTakeFirst()
-  return row ? { id: row.id, schema: JSON.parse(row.schema) } : null
+  return row ? { id: row.id, schema: read(row.schema) } : null
 }
 
 export async function addRevision(

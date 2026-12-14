@@ -351,7 +351,8 @@ doesn't have the content: read that from powcket, so you always get the newest.
 - **Events are collected for about 2 seconds,** so publishing 25 entries at once is one request, and one rebuild.
 - **If your website doesn't answer** with a 2xx status within 10 seconds, powcket tries again, with longer and longer
   pauses. After 3 days it drops what it couldn't send, and Settings says so. Rebuild the website then to catch up.
-- **An event can arrive twice,** for example if an answer got lost. Its `id` stays the same.
+- **An event can arrive twice,** for example if an answer got lost, also together with newer ones. Its `id` stays the
+  same, so skip by that if twice is a problem.
 - **`powcket dev` only calls addresses on the same computer,** so a copy of the live database can't reach the live
   website.
 

@@ -39,6 +39,31 @@ async function setUp(open: OpenDb) {
 }
 
 describeEachDb("webhook api", (open) => {
+  for (const how of ["another address", "off and on"])
+    test(`a webhook that starts again during a try (${how}) doesn't get that try's failure`, async () => {
+      const { db, call, add, record } = await setUp(open)
+      let fail = () => {}
+      let asked = 0
+      const site = createServer((_, response: ServerResponse) => {
+        asked++
+        fail = () => response.writeHead(500).end()
+      })
+      await new Promise<void>((resolve) => site.listen(0, "127.0.0.1", resolve))
+      cleanUps.push(() => (site.closeAllConnections(), site.close()))
+      const { webhook } = await add({ url: `http://127.0.0.1:${(site.address() as AddressInfo).port}/old` })
+      const before = { attempts: 5, problem: "it answered 500", failingSince: new Date().toISOString() }
+      await db.kysely.updateTable(WEBHOOKS).set(before).where("id", "=", webhook.id).execute()
+      await record(webhook.id)
+      const trying = call("POST", `/${webhook.id}/retry`)
+      await vi.waitFor(() => expect(asked).toBe(1))
+      for (const change of how === "off and on" ? [{ enabled: false }, { enabled: true }] : [{ url: "https://www.example.com/new" }])
+        expect((await call("PATCH", `/${webhook.id}`, change)).status).toBe(200)
+      fail()
+      await trying
+      const [now] = (await call("GET", "")).body.data
+      expect(now).toMatchObject({ problem: null, failingSince: null, nextAttemptAt: null })
+    })
+
   test("adds, lists, changes and deletes a webhook", async () => {
     const { call, add, record } = await setUp(open)
     expect((await call("GET", "")).body.data).toEqual([])

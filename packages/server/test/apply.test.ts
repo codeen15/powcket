@@ -48,6 +48,29 @@ async function refusal(db: Db, run: () => Promise<unknown>): Promise<MigrationEr
 }
 
 describeEachDb("apply", (open) => {
+  // Before previews existed, any text was accepted there.
+  for (const old of ["http://www.example.com/posts/{title}", "posts/{title}", "/posts/{renamed}"])
+    test(`starts on a database with the preview page "${old}" from an older version`, async () => {
+      const withPage = (previewUrl: string, from = base) => edited((posts) => (posts.previewUrl = previewUrl), from)
+      const store = (db: Db, source: string, schema: SchemaDef) =>
+        db.kysely.updateTable("_schema_revisions").set({ schema: JSON.stringify(schema) }).where("source", "=", source).execute()
+      const db = await open()
+      await file(db, base)
+      await store(db, "file", withPage(old))
+      const corrected = withPage("/posts/{title}")
+      expect((await checkSchema(db, corrected)).losses).toEqual([])
+      expect(await startSchema(db, corrected, {})).toMatchObject({ schema: corrected, behindLive: false })
+      expect((await newest(db)).schema).toEqual(corrected)
+
+      // The same in a live edit, which the server then runs on.
+      await live(db, addField("more", corrected))
+      await store(db, "live", withPage(old, addField("more")))
+      const started = await startSchema(db, corrected, {})
+      expect(started).toMatchObject({ schema: addField("more"), behindLive: true })
+      expect((await latestRevision(db.kysely, db.kind))!.schema).toEqual(addField("more"))
+      parseSchema(started.schema)
+    })
+
   test("the first run creates tables and one file revision", async () => {
     const db = await open()
     expect(await listRevisions(db.kysely, db.kind)).toEqual([])
