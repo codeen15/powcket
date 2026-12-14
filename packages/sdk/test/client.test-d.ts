@@ -143,3 +143,10 @@ export async function types() {
   // @ts-expect-error the version is a number
   await cms.siteSettings.publish({ version: "1" })
 }
+
+// A preview shows drafts, but the types stay those of published content.
+const previewing = createClient<typeof schema>({ url: "http://localhost:4400", preview: undefined as string | undefined })
+export async function previews() {
+  expectTypeOf((await previewing.posts.find())[0]!.title).toEqualTypeOf<string>()
+  expectTypeOf((await previewing.posts.find({ stage: "draft" }))[0]!.title).toEqualTypeOf<string | null>()
+}

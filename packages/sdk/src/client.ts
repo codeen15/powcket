@@ -6,6 +6,11 @@ export type ClientOptions = {
   /** Where powcket runs, such as "http://localhost:4400". */
   url: string
   token?: string
+  /**
+   * The key from a preview's address (see `previewKey`). It is used instead of the token, and reads drafts unless a
+   * query has a `stage`. Drafts may lack required fields, although the types say those are always there.
+   */
+  preview?: string | undefined
   /** Replaces the global `fetch`, for example to set caching options. */
   fetch?: typeof fetch
 }
@@ -20,24 +25,26 @@ const MAX_QUERY = 2000
 /** Creates a client. All names and types come from `S`, the type of your schema. */
 export function createClient<S extends SchemaDef>(options: ClientOptions): Client<S> {
   const send = sender(options)
+  const stage = options.preview ? "draft" : undefined
   const entities = new Map<string, object>()
   return new Proxy({} as Client<S>, {
     get(_target, name) {
       // Without this, `await cms` would treat the client as a promise that never finishes.
       if (typeof name === "symbol" || name === "then") return undefined
-      if (!entities.has(name)) entities.set(name, entityMethods(send, name))
+      if (!entities.has(name)) entities.set(name, entityMethods(send, name, stage))
       return entities.get(name)
     },
   })
 }
 
 /** The types only show the methods that fit. At runtime nothing says if a name is a collection or a singleton. */
-function entityMethods(send: Send, name: string) {
+function entityMethods(send: Send, name: string, stage: "draft" | undefined) {
   const collection = `content/${encodeURIComponent(name)}`
   const singleton = `singletons/${encodeURIComponent(name)}`
 
-  const read = (path: string, query: Query = {}) => {
-    checkValues(query.where, "where", false)
+  const read = (path: string, asked: Query = {}) => {
+    checkValues(asked.where, "where", false)
+    const query = stage && asked.stage === undefined ? { ...asked, stage } : asked
     const text = encodeURIComponent(JSON.stringify(query))
     if (text.length > MAX_QUERY) return send("POST", path.replace(collection, `${collection}/query`), query)
     return send("GET", Object.keys(query).length > 0 ? `${path}?q=${text}` : path)
@@ -84,7 +91,8 @@ function sender(options: ClientOptions): Send {
   const request = options.fetch ?? ((input, init) => fetch(input, init))
   return async (method, path, body) => {
     const headers: Record<string, string> = { accept: "application/json" }
-    if (options.token) headers.authorization = `Bearer ${options.token}`
+    const token = options.preview || options.token
+    if (token) headers.authorization = `Bearer ${token}`
     if (method !== "GET") headers["content-type"] = "application/json"
     const init: RequestInit = { method, headers }
     if (body !== undefined) init.body = JSON.stringify(body)

@@ -52,6 +52,27 @@ test("runs a collection entry's whole life", async () => {
   expect(await cms.posts.count({ stage: "draft" })).toBe(0)
 })
 
+test("with a preview key it reads drafts, unless a query says otherwise", async () => {
+  await cms.posts.create({ title: "Draft" })
+  await cms.siteSettings.update({ name: "Draft" })
+  requests.length = 0
+  const preview = createClient<Schema>({ url: "http://cms.test", token: "ignored", preview: token, fetch: send })
+  expect(await preview.posts.find()).toMatchObject([{ title: "Draft" }])
+  expect((await preview.posts.findOne({ where: { title: "Draft" } }))?.title).toBe("Draft")
+  expect(await preview.posts.count()).toBe(1)
+  expect((await preview.siteSettings.get())?.name).toBe("Draft")
+  expect(await preview.posts.find({ where: { title: "x".repeat(3000) } })).toEqual([]) // sent in the body
+  expect(await preview.posts.find({ stage: "published" })).toEqual([])
+  expect(requests.map((request) => request.headers.get("authorization"))).toEqual(Array(6).fill(`Bearer ${token}`))
+
+  requests.length = 0
+  for (const key of [undefined, ""]) {
+    const plain = createClient<Schema>({ url: "http://cms.test", token, preview: key, fetch: send })
+    expect(await plain.posts.find()).toEqual([])
+  }
+  expect(requests.map((request) => request.url)).toEqual(Array(2).fill("http://cms.test/api/content/posts"))
+})
+
 test("runs a singleton's whole life", async () => {
   expect(await cms.siteSettings.get()).toBeNull()
   expect((await cms.siteSettings.update({ name: "Bakery" })).name).toBe("Bakery")
