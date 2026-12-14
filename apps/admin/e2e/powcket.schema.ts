@@ -11,6 +11,7 @@ export const schema = defineSchema({
         slug: { id: "f_newsslug", type: "slug", from: "title" },
         category: { id: "f_newscategory", type: "select", options: ["Announcements", "Releases", "Events"] },
         body: { id: "f_newsbody", type: "richtext" },
+        cover: { id: "f_newscover", type: "media" },
       },
     },
     pages: {
@@ -40,6 +41,7 @@ export const schema = defineSchema({
       id: "b_hero",
       fields: {
         heading: { id: "f_heroheading", type: "text", required: true },
+        image: { id: "f_heroimage", type: "media" },
       },
     },
     richText: {

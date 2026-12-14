@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright"
 import { expect, test, type Page } from "@playwright/test"
 import { dirname, join } from "node:path"
-import { BASE_URL, joinAs, OWNER, ownerState, powcket, startProduction, type Production } from "./support.ts"
+import { BASE_URL, clearLibrary, filesIn, joinAs, OWNER, ownerState, picture, powcket, startProduction, uploadFile, type Production } from "./support.ts"
 
 // Reference images of some screens in each theme. They are kept for people to look at, never compared.
 const SCREENSHOTS = join(import.meta.dirname, "screenshots")
@@ -82,17 +82,54 @@ for (const theme of ["light", "dark"] as const) {
         await check(page, "save-dialog", theme, { screenshot: false })
       })
 
+      test("media library and media field", async ({ page }) => {
+        const token = powcket("token", "create", `a11y media ${theme}`, "--scope", "write")
+        await clearLibrary(token)
+        await page.goto("/admin/media")
+        await expect(page.getByText("No files yet")).toBeVisible()
+        await check(page, "media-empty", theme, { screenshot: false })
+
+        for (const [n, name] of ["storefront.png", "team photo.png", "spring flowers.png", "opening hours.png", "a very long name that does not fit under its picture.png"].entries())
+          await uploadFile(name, picture(300 + n * 40, 260, n * 50), token)
+        await uploadFile("menu.pdf", Buffer.from("%PDF-1.7 not a real one"), token)
+        const photo = await uploadFile("IMG_2041.heic", Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from("ftypheic\0\0\0\0mif1heic")]), token)
+        await page.goto("/admin/media")
+        await expect(filesIn(page)).toHaveCount(7)
+        await page.getByRole("option", { name: "team photo.png" }).click()
+        await expect(page.getByRole("textbox", { name: "Alt text" })).toBeVisible()
+        await check(page, "media", theme)
+        await page.goto(`/admin/media?file=${photo.id}`)
+        await expect(page.getByText("Most browsers can't show this image.")).toBeVisible()
+        await check(page, "media-heic", theme, { screenshot: false })
+
+        // The entry is never made: only the first change would.
+        await page.goto("/admin/c/news/new")
+        await page.getByRole("button", { name: "Choose a file" }).click()
+        await expect(filesIn(page.getByRole("dialog", { name: "Choose a file" }))).toHaveCount(7)
+        await check(page, "media-picker", theme)
+        await page.getByRole("option", { name: "storefront.png" }).click()
+        await expect(page.getByRole("group", { name: "Cover" }).getByText("storefront.png")).toBeVisible()
+        await page.getByRole("group", { name: "Cover" }).scrollIntoViewIfNeeded()
+        await check(page, "media-field", theme)
+        await page.getByRole("button", { name: "Delete entry" }).click()
+        await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click()
+        await expect(page).toHaveURL(/\/c\/news$/)
+        await clearLibrary(token)
+      })
+
       for (const [screen, heading] of [
         ["account", "Your account"],
         ["team", "Team"],
         ["invites", "Invites"],
         ["tokens", "Tokens"],
+        ["files", "Files"],
       ] as const) {
         test(`${screen} settings`, async ({ page }) => {
           await page.goto(`/admin/settings/${screen}`)
           await expect(page.getByRole("heading", { name: heading, level: 2 })).toBeVisible()
           if (screen === "team") await expect(page.getByRole("combobox", { name: `Role for ${TEAMMATE.name}` })).toBeVisible()
           if (screen === "invites") await expect(page.getByRole("button", { name: /^Revoke/ }).first()).toBeVisible()
+          if (screen === "files") await expect(page.getByRole("textbox", { name: "Files domain" })).toBeVisible()
           if (screen === "tokens") await expect(page.getByRole("cell", { name: "a11y website", exact: true }).first()).toBeVisible()
           await check(page, `settings-${screen}`, theme, { screenshot: screen === "team" })
         })

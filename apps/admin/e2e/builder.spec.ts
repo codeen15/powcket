@@ -76,20 +76,20 @@ test("renames the field to Abstract and keeps the value typed before", async ({ 
 
 test("moves a field with the keyboard, and the schema file's order follows", async ({ page }) => {
   await page.goto("/admin/content-types?type=collections.news")
-  await expect.poll(() => fieldNames(page)).toEqual(["title", "slug", "category", "body", "abstract"])
+  await expect.poll(() => fieldNames(page)).toEqual(["title", "slug", "category", "body", "cover", "abstract"])
 
   // Pick up Abstract by its handle, carry it one place up, and drop it
   await tabTo(page, page.getByRole("button", { name: "Move Abstract" }))
   await page.keyboard.press("Space")
-  await expect(page.getByTestId("move-hint")).toContainText("position 5 of 5")
+  await expect(page.getByTestId("move-hint")).toContainText("position 6 of 6")
   await page.keyboard.press("ArrowUp")
-  await expect(page.getByTestId("move-hint")).toContainText("position 4 of 5")
+  await expect(page.getByTestId("move-hint")).toContainText("position 5 of 6")
   await page.keyboard.press("Space")
-  await expect.poll(() => fieldNames(page)).toEqual(["title", "slug", "category", "abstract", "body"])
+  await expect.poll(() => fieldNames(page)).toEqual(["title", "slug", "category", "body", "abstract", "cover"])
 
   expect(await save(page)).toContain('Reorder the fields of "news"')
   const news = newsText()
-  const order = ["title:", "slug:", "category:", "abstract:", "body:"].map((name) => news.indexOf(name))
+  const order = ["title:", "slug:", "category:", "body:", "abstract:", "cover:"].map((name) => news.indexOf(name))
   expect(order.every((at) => at >= 0)).toBe(true)
   expect(order).toEqual(order.toSorted((a, b) => a - b))
 })

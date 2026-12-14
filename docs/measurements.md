@@ -132,6 +132,48 @@ other copies of the server (a check every 3 seconds in production) and the lock 
 Both are a few MB above milestone 4's own section, measured on another day; the side by side runs show that this
 comes from the computer, not the code.
 
+## 2026-12-14, milestone 6
+
+### Files going through the server
+
+`startServer` with the quickstart schema and a new SQLite file, run from source in a process of its own, on an Intel
+i5-9300H with 12 GB of memory, Windows 11, Node 26.13.1. MB here is 1024 × 1024 bytes of RSS, read every 2
+milliseconds. "S3" is the small stand-in from the tests, in another process on the same computer. Three runs each, with
+one file of 50 MB.
+
+| Storage | From process start to ready | After 3 idle seconds | Highest during the upload | Highest during the download | 3 seconds later |
+|---|---|---|---|---|---|
+| Disk | 510 to 521 ms | 106 to 107 MB | 49 to 50 MB more | 26 MB more | 104 to 112 MB |
+| S3 | 519 to 523 ms | 107 MB | 47 to 50 MB more | 27 to 46 MB more | 104 to 105 MB |
+
+The plan asked for less than 25 MB more, so this misses it. It isn't the file being kept in memory, which one run each
+with other sizes shows:
+
+| File | Highest during the upload, disk and S3 | Highest during the download, disk and S3 |
+|---|---|---|
+| 10 MB | 22 and 22 MB more | 41 and 51 MB more |
+| 50 MB | 50 and 50 MB more | 23 and 37 MB more |
+| 200 MB | 68 and 68 MB more | 63 and 67 MB more |
+| 400 MB | 67 and 68 MB more | 65 and 69 MB more |
+
+The rise stops at just under 70 MB however large the file is. It is the pieces that were already passed on, which Node
+only cleans up after some 64 MB of them, and it is given back within seconds.
+
+Idle memory can't be compared with milestone 5's, which was measured on another computer. Milestone 3's, on this one,
+was 96 to 97 MB.
+
+### The built admin
+
+36 files, 6.4 MB in all, gzipped as before.
+
+| What | When it's loaded | Size | Gzipped | Milestone 5, gzipped |
+|---|---|---|---|---|
+| Main JavaScript, now with the media field | Every visit | 529 kB | 160 kB | 154 kB |
+| CSS | Every visit | 33 kB | 7.5 kB | 7.2 kB |
+| Media library | Opening Media | 10 kB | 4.2 kB | |
+| File picker | Choosing a file in an entry | 4.7 kB | 2.2 kB | |
+| Files settings | Opening it | 2.9 kB | 1.4 kB | |
+
 ## Proposed budgets
 
 Not agreed yet. The admin adds static files and nothing to starting or idle memory. Serving its files raises

@@ -1,6 +1,7 @@
 import { execFileSync, spawn } from "node:child_process"
 import { copyFileSync, mkdtempSync } from "node:fs"
 import { join, resolve } from "node:path"
+import { crc32, deflateSync } from "node:zlib"
 import { expect, type Locator, type Page } from "@playwright/test"
 
 /** What the tests share: where the server runs, and how to reach its command line. */
@@ -142,4 +143,48 @@ export async function readDrafts(collection: string, token: string): Promise<Arr
   const response = await fetch(`${BASE_URL}/api/content/${collection}?q=${query}`, { headers: { authorization: `Bearer ${token}` } })
   if (!response.ok) throw new Error(`Reading ${collection} failed with ${response.status}: ${await response.text()}`)
   return ((await response.json()) as { data: Array<Record<string, unknown>> }).data
+}
+
+/** A PNG with a colour gradient. `hue` (0 to 255) tells pictures apart. */
+export function picture(width: number, height: number, hue: number): Buffer {
+  const rows = Buffer.alloc((width * 3 + 1) * height)
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) rows.set([hue, (x * 255) / width, (y * 255) / height], y * (width * 3 + 1) + 1 + x * 3)
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type), data])
+    const out = Buffer.alloc(body.length + 8)
+    out.writeUInt32BE(data.length)
+    body.copy(out, 4)
+    out.writeUInt32BE(crc32(body), body.length + 4)
+    return out
+  }
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(width)
+  header.writeUInt32BE(height, 4)
+  header.set([8, 2], 8) // 8 bits, red green blue
+  return Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), chunk("IHDR", header), chunk("IDAT", deflateSync(rows)), chunk("IEND", Buffer.alloc(0))])
+}
+
+/** Uploads a file through the API, and returns it. */
+export async function uploadFile(name: string, content: Buffer, token: string): Promise<{ id: string; url: string }> {
+  const response = await fetch(`${BASE_URL}/api/files?name=${encodeURIComponent(name)}`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}` },
+    body: new Uint8Array(content),
+  })
+  if (!response.ok) throw new Error(`Uploading failed with ${response.status}: ${await response.text()}`)
+  return ((await response.json()) as { data: { id: string; url: string } }).data
+}
+
+/** The files on screen, in the library or the picker. */
+export const filesIn = (within: Page | Locator): Locator => within.getByRole("listbox", { name: "Files" }).getByRole("option")
+
+/** Deletes every file, also those that are used. */
+export async function clearLibrary(token: string): Promise<void> {
+  const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" }
+  const { data } = (await (await fetch(`${BASE_URL}/api/files?limit=100`, { headers })).json()) as { data: { files: { id: string }[] } }
+  for (const { id } of data.files) {
+    const response = await fetch(`${BASE_URL}/api/files/${id}?force=true`, { method: "DELETE", headers })
+    if (!response.ok) throw new Error(`Deleting a file failed with ${response.status}: ${await response.text()}`)
+  }
 }

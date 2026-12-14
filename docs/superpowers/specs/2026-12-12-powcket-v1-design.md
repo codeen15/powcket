@@ -146,6 +146,7 @@ const posts = await cms.posts.find({
 - Methods: `find`, `findOne`, `count`, `create`, `update`, `delete`, `publish`, `unpublish`. Singletons have `get`, `update`, `publish`.
 - Draft reads type every field as nullable. Published reads type required fields as always present.
 - An included relation can always be `null`, even if required, because its target may be deleted or unpublished. Without `include`, a relation or media field is `{ id }`.
+- `include: { cover: true }` gives a file as `{ id, url, name, type, size, width, height, alt }`, or `null` if it was deleted. The `url` is put together when reading, from the files domain in Settings, `--public-url`, or the address of the request.
 - A filter containing `undefined` throws in the SDK instead of matching everything.
 - Types are inferred from `Schema` with no code generation. If the website is in another repo, `powcket types --url` fetches the schema file.
 - The API is plain REST with JSON. Reads use GET so they can be cached, and includes are capped at 3 levels and 20,000 added entries per answer.
@@ -179,7 +180,7 @@ Screens: login, entry list, entry editor with side-by-side preview, media librar
 - Passwords use scrypt. Sessions are HttpOnly cookies with origin checks, and login is rate limited.
 - **Owner:** everything. **Editor:** content and media only.
 - API tokens are stored hashed, with three scopes: read published, read drafts, write. Each includes the ones before it.
-- **Published content needs a token too.** Only `/api/health` and the login routes are open.
+- **Published content needs a token too.** Only `/api/health`, the login routes and files (`/files/`) are open. Anyone with a file's link can open it.
 - **Setup codes and invites are the same thing:** a code that creates one account. A setup code makes an owner and only works while there is no owner. Invites last 7 days, and end when the owner who made them is removed or becomes an editor.
 - `powcket token` and `powcket invite` work on the database directly. `powcket invite --role owner` is the way back in after losing the only owner's password, since powcket sends no email. Anyone who can write to the database can therefore become an owner.
 - Tokens outlive the user who created them, so removing a colleague doesn't take the website down. They never manage users or other tokens.
@@ -189,10 +190,10 @@ Screens: login, entry list, entry editor with side-by-side preview, media librar
 | Permission | Routes | `read` | `drafts` | `write` | Editor | Owner |
 |---|---|---|---|---|---|---|
 | `read` | Published reads, the current schema | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `drafts` | Draft reads, the schema's history | | ✓ | ✓ | ✓ | ✓ |
-| `write` | Create, update, delete, publish, unpublish | | | ✓ | ✓ | ✓ |
+| `drafts` | Draft reads, the list and details of files, the schema's history | | ✓ | ✓ | ✓ | ✓ |
+| `write` | Create, update, delete, publish, unpublish; upload, change and delete files | | | ✓ | ✓ | ✓ |
 | `account` | Your own name and password | | | | ✓ | ✓ |
-| `manage` | Users, invites, tokens | | | | | ✓ |
+| `manage` | Users, invites, tokens, the files domain | | | | | ✓ |
 
 - Uploads have a size limit. SVG and HTML files are served as downloads.
 - Team invites are copyable links, so no email setup is needed.

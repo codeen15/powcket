@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs"
+
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { Transform } from "node:stream"
@@ -33,7 +33,7 @@ export function openStorage(files: string | undefined, databaseUrl: string, env:
   if (files && scheme === "s3") return openS3(files, env)
   if (scheme) throw new Error(`Files can't be kept at "${scheme}://". Use a folder, or s3://bucket.`)
   if (files) return diskStorage(files)
-  if (databaseUrl === ":memory:") return diskStorage(mkdtempSync(join(tmpdir(), "powcket-files-")), { temporary: true })
+  if (databaseUrl === ":memory:") return diskStorage(join(tmpdir(), `powcket-files-${crypto.randomUUID()}`), { temporary: true })
   return diskStorage(isPostgres(databaseUrl) ? "./powcket-data" : dirname(databaseUrl))
 }
 
