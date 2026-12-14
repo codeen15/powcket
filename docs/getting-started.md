@@ -3,6 +3,9 @@
 This takes you from an empty folder to a script that reads content from powcket with types. You need Node 24 or newer.
 Nothing else: powcket keeps its content in a SQLite file in the folder.
 
+powcket 0.1.0 isn't published yet, so the `npx` and `npm install` commands below don't work until it is. Until then, run
+it from a clone: see [CONTRIBUTING.md](../CONTRIBUTING.md#run-it-from-a-clone).
+
 ## 1. Start powcket
 
 ```
@@ -41,6 +44,9 @@ export type Schema = typeof schema
 
 Save the file. powcket applies it to the database straight away and adds an `id` next to everything you added. Keep those
 ids: they are how it recognises a rename. More in [The schema file](schema.md).
+
+Your editor may underline the `@powcket/schema` import until you install it in step 5. powcket doesn't need it, because
+it reads the file without running it.
 
 ## 3. Write something
 

@@ -35,10 +35,10 @@ function withoutCode(text: string): string {
 export function slugOf(heading: string): string {
   return heading
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/[`*_~]/g, "")
+    .replace(/[`*~]/g, "")
     .trim()
     .toLowerCase()
-    .replace(/[^\p{L}\p{N}\p{M}\- _]/gu, "")
+    .replace(/[^\p{L}\p{N}\p{M}\-_ ]/gu, "")
     .replaceAll(" ", "-")
 }
 
@@ -160,6 +160,7 @@ describe("links in the docs", () => {
       expect(slugOf("Saving…")).toBe("saving")
       expect(slugOf("[Tokens](tokens.md) and `scopes`")).toBe("tokens-and-scopes")
       expect(slugOf("A domain for files")).toBe("a-domain-for-files")
+      expect(slugOf("Set POWCKET_PUBLIC_URL")).toBe("set-powcket_public_url")
     })
   })
 })

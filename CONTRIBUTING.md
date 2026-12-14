@@ -35,11 +35,26 @@ job in `.github/workflows/ci.yml` does with MinIO.
 
 `pnpm check` is what CI runs on Linux and Windows, so run it before you push.
 
-## Try it
+## Run it from a clone
+
+powcket isn't published to npm yet, so this is how to run it. Replace `npx powcket` in the docs with
+`node <your clone>/packages/server/src/bin.ts`. In a folder of your own, that is:
 
 ```
-node examples/quickstart/main.ts    # create, publish and query content through the SDK
+node ../powcket/packages/server/src/bin.ts dev                    # a clone next to this folder
+node ../powcket/packages/server/src/bin.ts token create website
+```
+
+Or use the example, whose schema file and SDK are already set up:
+
+```
 pnpm --filter quickstart dev        # run the server on the example's schema file
+node examples/quickstart/main.ts    # create, publish and query content through the SDK
+```
+
+## Work on the admin
+
+```
 pnpm --filter admin dev             # work on the admin at http://localhost:5173/admin/, using the server on port 4400
 ```
 

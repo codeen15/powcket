@@ -8,6 +8,8 @@
 A small, self-hosted headless CMS with a fully typed SDK. You describe your content in a TypeScript file, editors write
 it in an admin that runs inside the server, and your website reads it with types that match.
 
+powcket 0.1.0 isn't published yet. Until it is, run it from a clone: see [CONTRIBUTING.md](CONTRIBUTING.md#run-it-from-a-clone).
+
 It needs Node 24 or newer and nothing else: no Docker, no Redis, no database server (SQLite is built in, and
 PostgreSQL works too).
 

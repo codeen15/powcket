@@ -18,6 +18,9 @@ Until the first two steps below are done, the workflow can't publish: the publis
      `release.yml`. Then remove the `NODE_AUTH_TOKEN` lines from the workflow, because no token is needed.
 3. **Create the `@powcket` organization at npm,** and make the token's account (or the trusted publisher) a member who
    can publish, so that `--access public` can create the scoped packages.
+4. **Delete the "isn't published yet" notes** in `README.md` and `docs/getting-started.md`, in the commit that goes
+   with the first release. They are the lines that link to `CONTRIBUTING.md#run-it-from-a-clone`. Leave the package
+   READMEs alone, and leave "Run it from a clone" in `CONTRIBUTING.md`: it is still how to work on powcket.
 
 ## Each release
 
