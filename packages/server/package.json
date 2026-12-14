@@ -1,15 +1,30 @@
 {
   "name": "powcket",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "A small, self-hosted headless CMS",
+  "keywords": [
+    "powcket",
+    "cms",
+    "headless-cms",
+    "self-hosted",
+    "cli"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/codeen15/powcket.git",
+    "directory": "packages/server"
+  },
+  "homepage": "https://github.com/codeen15/powcket#readme",
+  "bugs": "https://github.com/codeen15/powcket/issues",
   "type": "module",
   "license": "AGPL-3.0-only",
   "engines": {
     "node": ">=24"
   },
   "files": [
-    "src",
+    "dist",
     "admin",
+    "README.md",
     "LICENSE"
   ],
   "bin": {
@@ -18,8 +33,18 @@
   "exports": {
     ".": "./src/index.ts"
   },
+  "publishConfig": {
+    "bin": {
+      "powcket": "./dist/bin.js"
+    },
+    "exports": {
+      ".": "./dist/index.js"
+    },
+    "types": "./dist/index.d.ts"
+  },
   "scripts": {
-    "prepack": "pnpm --filter admin build"
+    "build": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json",
+    "prepack": "pnpm --filter admin build && pnpm run build"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",

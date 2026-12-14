@@ -1,0 +1,15 @@
+// Compiles a package to dist/ for packing. Each package's tsconfig.build.json extends this, and `${configDir}` is
+// that package's folder. The workspace itself runs from src/ and never needs this build.
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "allowImportingTsExtensions": false,
+    "rewriteRelativeImportExtensions": true,
+    "declaration": true,
+    "declarationMap": true,
+    "rootDir": "${configDir}/src",
+    "outDir": "${configDir}/dist"
+  },
+  "include": ["${configDir}/src"]
+}

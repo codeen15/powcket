@@ -16,13 +16,26 @@ test("package licenses are as specified", () => {
 test.each(["schema", "sdk"])("%s is MIT, so it never uses the AGPL server", (name) => {
   const { dependencies = {}, peerDependencies = {} } = manifest(name)
   expect(Object.keys({ ...dependencies, ...peerDependencies })).not.toContain("powcket")
-  const files = globSync(`${name}/src/**/*.ts`, { cwd: packages })
-  expect(files.length).toBeGreaterThan(0)
+  expect(globSync(`${name}/src/**/*.ts`, { cwd: packages }).length).toBeGreaterThan(0)
+  // dist/ is what installs run. It exists once the package is built, as the packing test does.
+  const files = globSync([`${name}/src/**/*.ts`, `${name}/dist/**/*.js`, `${name}/dist/**/*.d.ts`], { cwd: packages })
   for (const file of files) {
-    const imports = [...read(file.replaceAll("\\", "/")).matchAll(/(?:from|import)\s*\(?\s*"([^"]+)"/g)].map((m) => m[1]!)
+    const text = readIfStillThere(file.replaceAll("\\", "/"))
+    if (text === undefined) continue
+    const imports = [...text.matchAll(/(?:from|import)\s*\(?\s*"([^"]+)"/g)].map((m) => m[1]!)
     expect([file, imports.filter((from) => /^powcket($|\/)|\/server\//.test(from))]).toEqual([file, []])
   }
 })
+
+/** Reads a file, or gives undefined if it went away: the packing test may be rebuilding dist/ at the same time. */
+function readIfStillThere(path: string): string | undefined {
+  try {
+    return read(path)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined
+    throw error
+  }
+}
 
 test("@powcket/schema/slug imports nothing, so the admin can use it without the parser and zod", async () => {
   expect(manifest("schema").exports["./slug"]).toBe("./src/slug.ts")

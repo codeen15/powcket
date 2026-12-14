@@ -576,7 +576,7 @@ test("an answer that isn't a valid schema is never written", async () => {
 test("help, version and mistakes", async () => {
   for (const args of [[], ["--help"], ["check", "--help"], ["help"]])
     expect(await raw(...args)).toMatchObject({ code: 0, output: expect.stringContaining("powcket check") })
-  expect(await raw("--version")).toMatchObject({ code: 0, output: "0.0.0\n" })
+  expect(await raw("--version")).toMatchObject({ code: 0, output: "0.1.0\n" })
   for (const args of [
     ["deploy"],
     ["check", "--force"],

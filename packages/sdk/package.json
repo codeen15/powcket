@@ -1,13 +1,47 @@
 {
   "name": "@powcket/sdk",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Typed client for powcket",
+  "keywords": [
+    "powcket",
+    "cms",
+    "headless-cms",
+    "sdk",
+    "client"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/codeen15/powcket.git",
+    "directory": "packages/sdk"
+  },
+  "homepage": "https://github.com/codeen15/powcket#readme",
+  "bugs": "https://github.com/codeen15/powcket/issues",
   "type": "module",
   "license": "MIT",
+  "engines": {
+    "node": ">=24"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
   "exports": {
     ".": "./src/index.ts",
     "./preview": "./src/preview.ts",
     "./webhooks": "./src/webhooks.ts"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": "./dist/index.js",
+      "./preview": "./dist/preview.js",
+      "./webhooks": "./dist/webhooks.js"
+    },
+    "types": "./dist/index.d.ts"
+  },
+  "scripts": {
+    "build": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json",
+    "prepack": "pnpm run build"
   },
   "dependencies": {
     "@powcket/schema": "workspace:*"

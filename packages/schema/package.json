@@ -1,16 +1,47 @@
 {
   "name": "@powcket/schema",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Schema format, types and validation for powcket",
+  "keywords": [
+    "powcket",
+    "cms",
+    "headless-cms",
+    "schema",
+    "validation"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/codeen15/powcket.git",
+    "directory": "packages/schema"
+  },
+  "homepage": "https://github.com/codeen15/powcket#readme",
+  "bugs": "https://github.com/codeen15/powcket/issues",
   "type": "module",
   "license": "MIT",
   "engines": {
     "node": ">=24"
   },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
   "exports": {
     ".": "./src/index.ts",
     "./validate": "./src/validate.ts",
     "./slug": "./src/slug.ts"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": "./dist/index.js",
+      "./validate": "./dist/validate.js",
+      "./slug": "./dist/slug.js"
+    },
+    "types": "./dist/index.d.ts"
+  },
+  "scripts": {
+    "build": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json",
+    "prepack": "pnpm run build"
   },
   "dependencies": {
     "zod": "^4.6.7"
