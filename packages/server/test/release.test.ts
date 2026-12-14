@@ -9,6 +9,9 @@ import { checkVersion, readManifests } from "../../../scripts/check-version.ts"
 
 const ROOT = new URL("../../../", import.meta.url)
 const read = (path: string) => readFileSync(new URL(path, ROOT), "utf8")
+// The release's version is whatever the server package says. Bumping it is a release's work, not this file's.
+const VERSION = JSON.parse(read("packages/server/package.json")).version as string
+const NEXT = VERSION.replace(/\d+$/, (patch) => String(Number(patch) + 1))
 
 let folder: string
 beforeEach(() => {
@@ -28,23 +31,24 @@ function setVersion(name: string, version: string) {
 }
 
 it("accepts the tag that is v plus the shared version", () => {
-  expect(copy().map((manifest) => manifest.version)).toEqual(["0.1.0", "0.1.0", "0.1.0"])
-  expect(checkVersion("v0.1.0", copy())).toEqual([])
+  // All three packages share one version.
+  expect(copy().map((manifest) => manifest.version)).toEqual([VERSION, VERSION, VERSION])
+  expect(checkVersion(`v${VERSION}`, copy())).toEqual([])
 })
 
 it("rejects another version and a tag without the v", () => {
-  const [other] = checkVersion("v0.1.1", copy())
+  const [other] = checkVersion(`v${NEXT}`, copy())
   expect(other).toContain("@powcket/schema")
-  expect(checkVersion("v0.1.1", copy())).toHaveLength(3)
-  expect(checkVersion("0.1.0", copy())).toEqual([expect.stringContaining("must be")])
+  expect(checkVersion(`v${NEXT}`, copy())).toHaveLength(3)
+  expect(checkVersion(VERSION, copy())).toEqual([expect.stringContaining("must be")])
 })
 
 it("names the package whose version differs", () => {
-  setVersion("sdk", "0.1.1")
-  const problems = checkVersion("v0.1.0", copy())
+  setVersion("sdk", NEXT)
+  const problems = checkVersion(`v${VERSION}`, copy())
   expect(problems).toHaveLength(1)
   expect(problems[0]).toContain("@powcket/sdk")
-  expect(problems[0]).toContain("0.1.1")
+  expect(problems[0]).toContain(NEXT)
 })
 
 it("fails on the command line for a wrong tag, and passes for the repository's own version", async () => {

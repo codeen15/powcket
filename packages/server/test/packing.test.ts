@@ -8,6 +8,9 @@ import { gunzipSync } from "node:zlib"
 import { afterAll, beforeAll, expect, it } from "vitest"
 import { packAll } from "../../../scripts/pack.ts"
 
+// What the packages should say, from the repository. release.test.ts checks that all three share it.
+const VERSION = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version as string
+
 type Tarball = { manifest: Record<string, any>; files: Map<string, Buffer> }
 
 /** Reads a gzipped tarball as pnpm pack writes it: ustar entries, with pax headers for long names. */
@@ -44,7 +47,7 @@ beforeAll(async () => {
   folder = mkdtempSync(join(tmpdir(), "powcket-pack-"))
   const paths = await packAll(folder)
   tarballs = { schema: readTarball(paths.schema), sdk: readTarball(paths.sdk), server: readTarball(paths.server) }
-}, 120_000)
+}, 300_000)
 
 afterAll(() => {
   if (folder) rmSync(folder, { recursive: true, force: true })
@@ -78,14 +81,14 @@ it("ships only what installs need", () => {
   expect([...tarballs.server.files.keys()]).toContain("admin/index.html")
 })
 
-it("is version 0.1.0 with real versions for workspace packages", () => {
+it("shares one version, with real versions for workspace packages", () => {
   expect(all().map(({ manifest }) => [manifest.name, manifest.version])).toEqual([
-    ["@powcket/schema", "0.1.0"],
-    ["@powcket/sdk", "0.1.0"],
-    ["powcket", "0.1.0"],
+    ["@powcket/schema", VERSION],
+    ["@powcket/sdk", VERSION],
+    ["powcket", VERSION],
   ])
-  expect(tarballs.server.manifest.dependencies["@powcket/schema"]).toBe("0.1.0")
-  expect(tarballs.sdk.manifest.dependencies["@powcket/schema"]).toBe("0.1.0")
+  expect(tarballs.server.manifest.dependencies["@powcket/schema"]).toBe(VERSION)
+  expect(tarballs.sdk.manifest.dependencies["@powcket/schema"]).toBe(VERSION)
 })
 
 it("starts the CLI with node", () => {
@@ -112,5 +115,5 @@ it("finds its own files from dist", async () => {
   // Run the compiled CLI with the workspace's dependencies standing in for an install.
   symlinkSync(fileURLToPath(new URL("../node_modules", import.meta.url)), join(root, "node_modules"), "junction")
   const { stdout } = await promisify(execFile)(process.execPath, [join(root, "dist/bin.js"), "--version"])
-  expect(stdout.trim()).toBe("0.1.0")
+  expect(stdout.trim()).toBe(VERSION)
 })

@@ -17,7 +17,7 @@ export async function POST(request: Request): Promise<Response> {
       if ("entry" in event) refresh(event.type, event.entry.slug, event.entry.previousSlug)
     }
   } catch {
-    return new Response(null, { status: 400 }) // powcket tries again later
+    return new Response(null, { status: 401 }) // powcket tries again later
   }
   return new Response(null, { status: 204 })
 }

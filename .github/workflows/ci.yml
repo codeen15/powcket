@@ -43,7 +43,8 @@ jobs:
       # Builds the admin, runs `powcket dev` with the test schema, and checks it in a browser.
       - run: pnpm --filter admin e2e
       # Runs powcket and the example website, built with `next build`, and tells the whole story in a browser.
-      - run: pnpm --filter next-site e2e
+      - if: ${{ !cancelled() }}
+        run: pnpm --filter next-site e2e
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:

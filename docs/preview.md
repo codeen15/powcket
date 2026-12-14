@@ -62,6 +62,7 @@ async function draw(preview: string | undefined) {
   if (!preview) return // only for the preview
   const cms = createClient<Schema>({ url, preview })
   const slug = new URLSearchParams(location.search).get("slug")
+  if (!slug) return
   const entry = await cms.news.findOne({ where: { slug } })
   document.querySelector("main")!.innerHTML = entry ? render(entry) : "Not found"
 }

@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process"
-import { existsSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { createServer, type RequestListener } from "node:http"
 import type { AddressInfo } from "node:net"
@@ -16,6 +16,8 @@ import { loadSchemaFile } from "../src/schema-file/file.ts"
 import { replaceSchema, STARTER_FILE } from "../src/schema-file/write.ts"
 import { PASSWORD, tokenFor } from "./access.ts"
 import { dump } from "./databases.ts"
+
+const VERSION = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version as string
 
 const base: SchemaDef = {
   collections: {
@@ -576,7 +578,7 @@ test("an answer that isn't a valid schema is never written", async () => {
 test("help, version and mistakes", async () => {
   for (const args of [[], ["--help"], ["check", "--help"], ["help"]])
     expect(await raw(...args)).toMatchObject({ code: 0, output: expect.stringContaining("powcket check") })
-  expect(await raw("--version")).toMatchObject({ code: 0, output: "0.1.0\n" })
+  expect(await raw("--version")).toMatchObject({ code: 0, output: `${VERSION}\n` })
   for (const args of [
     ["deploy"],
     ["check", "--force"],

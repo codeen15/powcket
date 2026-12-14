@@ -100,7 +100,8 @@ test("edits a draft, sees it in the preview, and sees it live once published", a
   await eventually(article, "/news/new-berth-at-the-east-quay", () => expect(article.getByRole("article")).toContainText(summary, { timeout: 1_000 }))
 })
 
-test("reorders the home page's blocks with the keyboard, and the site follows", async ({ page }) => {
+test("adds a block to the home page and reorders them with the keyboard, and the site follows", async ({ page }) => {
+  const heading = "Open day on the east quay"
   const home = await page.context().newPage()
   const blocks = () => home.locator("main > *").evaluateAll((elements) => elements.map((element) => element.className))
   await home.goto(SITE)
@@ -111,18 +112,27 @@ test("reorders the home page's blocks with the keyboard, and the site follows", 
   const cards = page.locator("[data-block-card] h2")
   await expect(cards).toHaveText(["Hero", "Rich text", "Latest news", "Call to action"])
 
-  // Pick up the last block by its handle, carry it one place up, and drop it.
+  // A second hero goes at the end, where new blocks are added.
+  await page.getByRole("button", { name: "Add block", exact: true }).click()
+  await page.getByRole("combobox", { name: "Find a block" }).fill("hero")
+  await page.keyboard.press("Enter")
+  await page.locator("[data-block-card]").last().getByLabel("Heading").fill(heading)
+  await expect(cards).toHaveText(["Hero", "Rich text", "Latest news", "Call to action", "Hero"])
+  await saved(page)
+
+  // Pick up the call to action by its handle, carry it one place up, and drop it.
   await tabTo(page, page.getByRole("button", { name: "Move Call to action" }))
   await page.keyboard.press("Space")
-  await expect(page.getByTestId("move-hint")).toContainText("position 4 of 4")
+  await expect(page.getByTestId("move-hint")).toContainText("position 4 of 5")
   await page.keyboard.press("ArrowUp")
-  await expect(page.getByTestId("move-hint")).toContainText("position 3 of 4")
+  await expect(page.getByTestId("move-hint")).toContainText("position 3 of 5")
   await page.keyboard.press("Space")
-  await expect(cards).toHaveText(["Hero", "Rich text", "Call to action", "Latest news"])
+  await expect(cards).toHaveText(["Hero", "Rich text", "Call to action", "Latest news", "Hero"])
   await saved(page)
   await publish(page)
 
-  await eventually(home, "/", async () => expect(await blocks()).toEqual(["hero", "prose", "call-to-action", "latest-news"]))
+  await eventually(home, "/", async () => expect(await blocks()).toEqual(["hero", "prose", "call-to-action", "latest-news", "hero"]))
+  await expect(home.locator("main > .hero").last().getByRole("heading", { level: 1 })).toHaveText(heading)
 })
 
 test("a newly published entry appears on the kept news list and home page, refreshed by the webhook", async ({ page }) => {

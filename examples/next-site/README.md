@@ -89,6 +89,12 @@ reads that would have to be built for every request, so `proxy.ts` sends such a 
 page reads drafts with the key (`lib/content.ts`), and `PreviewListener` loads it again after each save. If powcket
 doesn't accept the key, for example because it expired after an hour, the page shows what is published.
 
+## Using it outside this repository
+
+In `package.json`, `@powcket/schema` and `@powcket/sdk` are `workspace:*`, which only works inside this repository's
+pnpm workspace. If you copy the example elsewhere, replace both with a real version range, such as `^0.1.0` once that
+version is published.
+
 ## Files
 
 | | |

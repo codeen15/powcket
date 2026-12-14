@@ -57,7 +57,7 @@ export type Schema = typeof schema
 
 const SITE = `import { createClient } from "@powcket/sdk"
 import { Blocks } from "@powcket/sdk/react"
-import type { Schema } from "./powcket.schema.ts"
+import type { Schema } from "./powcket.schema.js"
 
 const cms = createClient<Schema>({ url: "${SERVER}" })
 
@@ -70,7 +70,7 @@ export default async function Home() {
 // These only compile because they are errors, so the schema's types reach the website.
 export async function Wrong() {
   // @ts-expect-error there is no collection called posts
-  await cms.posts.findMany()
+  await cms.posts.find()
   const page = await cms.pages.findOne()
   // @ts-expect-error every block type the field allows needs a component
   return <Blocks value={page?.body} components={{}} />
@@ -88,7 +88,6 @@ const TSCONFIG = {
     // Checks the packages' own .d.ts files too, which import each other with .ts extensions.
     skipLibCheck: false,
     noEmit: true,
-    allowImportingTsExtensions: true,
     types: [],
   },
   include: ["site.tsx", "powcket.schema.ts"],
@@ -183,8 +182,12 @@ async function stop(child: ChildProcess): Promise<void> {
     else child.once("exit", () => resolve(true))
   })
   child.kill()
-  if (await Promise.race([exited, sleep(10_000).then(() => false)])) return
-  child.kill("SIGKILL")
+  const timer = setTimeout(() => child.kill("SIGKILL"), 10_000)
+  try {
+    await exited
+  } finally {
+    clearTimeout(timer)
+  }
   await exited
 }
 
@@ -258,7 +261,8 @@ async function smoke(budgetsPath: string | undefined, recordPath: string | undef
     for (const { size } of files(join(project, "node_modules"))) installBytes += size
 
     const version = (await run("npx", ["--no-install", "powcket", "--version"], project)).trim()
-    if (version !== "0.1.0") throw new Error(`npx powcket --version printed "${version}", not 0.1.0`)
+    const expected = JSON.parse(readFileSync(new URL("packages/server/package.json", ROOT), "utf8")).version
+    if (version !== expected) throw new Error(`npx powcket --version printed "${version}", not ${expected}`)
 
     writeFileSync(join(project, "powcket.schema.ts"), SCHEMA)
     const { readyMs, idleRssBytes } = await checkServer(project)

@@ -43,7 +43,7 @@ Every setting can be given as an option or as an environment variable. An option
 5. If owners change content types in production, run `powcket pull` before the next deploy. See
    [Changing content types](content-types.md#in-production).
 
-`/api/health` answers `ok` without a token, which is what a health check needs. Several copies of the server can
+`/api/health` answers `{"data":"ok"}` without a token, which is what a health check needs. Several copies of the server can
 share one PostgreSQL database, but they need [S3 or a folder they share](files.md#where-files-are-kept) for files.
 
 To move to a newer version of powcket, see [Upgrading](upgrading.md).
