@@ -2,6 +2,7 @@ import AxeBuilder from "@axe-core/playwright"
 import { expect, test, type Page } from "@playwright/test"
 import { dirname, join } from "node:path"
 import { BASE_URL, clearLibrary, filesIn, joinAs, OWNER, ownerState, picture, powcket, startProduction, uploadFile, type Production } from "./support.ts"
+import { startWebsite, WEBSITE } from "./website.ts"
 
 // Reference images of some screens in each theme. They are kept for people to look at, never compared.
 const SCREENSHOTS = join(import.meta.dirname, "screenshots")
@@ -59,6 +60,27 @@ for (const theme of ["light", "dark"] as const) {
         await expect(page.getByLabel("Title")).toHaveValue("Spring opening hours")
         await expect(page.locator("[contenteditable='true']")).toBeVisible()
         await check(page, "editor", theme)
+      })
+
+      test("preview", async ({ page }) => {
+        const website = await startWebsite()
+        const setAddress = (url: string | null) => page.request.put("/api/settings/preview", { data: { url }, headers: { origin: BASE_URL } })
+        try {
+          await setAddress(WEBSITE)
+          await page.setViewportSize({ width: 1400, height: 800 })
+          await page.goto("/admin/c/news")
+          await page.getByRole("link", { name: "Spring opening hours" }).click()
+          await page.getByRole("button", { name: "Preview", exact: true }).click()
+          await expect(page.frameLocator("iframe").getByRole("heading", { name: "Spring opening hours" })).toBeVisible()
+          await check(page, "preview", theme)
+          await setAddress(null)
+          await page.getByRole("button", { name: "Reload preview" }).click()
+          await expect(page.getByRole("link", { name: "Set the website address" })).toBeVisible()
+          await check(page, "preview-problem", theme, { screenshot: false })
+        } finally {
+          await setAddress(null)
+          await website.stop()
+        }
       })
 
       test("builder", async ({ page }) => {
@@ -123,6 +145,8 @@ for (const theme of ["light", "dark"] as const) {
         ["invites", "Invites"],
         ["tokens", "Tokens"],
         ["files", "Files"],
+        ["preview", "Preview"],
+        ["webhooks", "Webhooks"],
       ] as const) {
         test(`${screen} settings`, async ({ page }) => {
           await page.goto(`/admin/settings/${screen}`)
@@ -130,8 +154,27 @@ for (const theme of ["light", "dark"] as const) {
           if (screen === "team") await expect(page.getByRole("combobox", { name: `Role for ${TEAMMATE.name}` })).toBeVisible()
           if (screen === "invites") await expect(page.getByRole("button", { name: /^Revoke/ }).first()).toBeVisible()
           if (screen === "files") await expect(page.getByRole("textbox", { name: "Files domain" })).toBeVisible()
+          if (screen === "preview") await expect(page.getByRole("textbox", { name: "Website address" })).toBeVisible()
+          if (screen === "webhooks") {
+            await expect(page.getByText(/^No webhooks yet/)).toBeVisible()
+            await page.getByRole("button", { name: "Add webhook" }).click()
+            await page.getByRole("textbox", { name: "Name" }).fill("Website rebuild")
+            await page.getByRole("textbox", { name: "Address" }).fill("http://127.0.0.1:4460/nothing-here")
+            await check(page, "settings-webhooks-new", theme, { screenshot: false })
+            await page.getByRole("button", { name: "Add", exact: true }).click()
+            await expect(page.getByRole("textbox", { name: "Secret" })).toBeVisible()
+            await check(page, "settings-webhooks-secret", theme, { screenshot: false })
+            await page.getByRole("button", { name: "Done" }).click()
+            await page.getByRole("button", { name: "Send test to Website rebuild" }).click()
+            await expect(page.getByText("The test failed: it couldn't be reached.")).toBeVisible()
+          }
           if (screen === "tokens") await expect(page.getByRole("cell", { name: "a11y website", exact: true }).first()).toBeVisible()
-          await check(page, `settings-${screen}`, theme, { screenshot: screen === "team" })
+          await check(page, `settings-${screen}`, theme, { screenshot: screen === "team" || screen === "webhooks" })
+          if (screen === "webhooks") {
+            await page.getByRole("button", { name: "Delete Website rebuild" }).click()
+            await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click()
+            await expect(page.getByText(/^No webhooks yet/)).toBeVisible()
+          }
         })
       }
     })

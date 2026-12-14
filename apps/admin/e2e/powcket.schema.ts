@@ -6,6 +6,7 @@ export const schema = defineSchema({
     news: {
       id: "c_news",
       icon: "newspaper",
+      previewUrl: "/plain/{slug}",
       fields: {
         title: { id: "f_newstitle", type: "text", required: true },
         slug: { id: "f_newsslug", type: "slug", from: "title" },

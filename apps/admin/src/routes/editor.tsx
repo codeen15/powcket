@@ -312,27 +312,31 @@ function EntryEditorScreen({ target, entity, onCreated }: { target: EditorTarget
           </div>
         </div>
         {showsPreview ? (
-          <aside aria-label="Preview" className="sticky top-2 flex h-[calc(100dvh-5rem)] min-w-0 flex-[1.4] flex-col self-start border-l border-solid border-line">
-            {!singleton && entry === null ? (
-              <div className="p-pad">
-                <PreviewProblem problem={{ needs: "entry" }} onRetry={() => {}} />
-              </div>
-            ) : (
-              <LoadBoundary fallback={<PreviewFailed />}>
-                <Suspense fallback={null}>
-                  <PreviewPane
-                    type={singleton ? target.name : collection}
-                    id={singleton ? undefined : entry?.id}
-                    version={entry?.version ?? 0}
-                    title={titleText}
-                    onClose={() => {
-                      togglePreview(false)
-                      previewKey.current?.focus()
-                    }}
-                  />
-                </Suspense>
-              </LoadBoundary>
-            )}
+          // The pixel on the right and below leaves the panel's border visible.
+          <aside aria-label="Preview" className="min-w-0 flex-[1.4] border-l border-solid border-line pr-px">
+            {/* As high as what is left below the bar above it, and it stays in view while the fields scroll. */}
+            <div className="sticky top-2 flex h-[calc(100dvh-70px)] flex-col overflow-hidden rounded-br-md">
+              {!singleton && entry === null ? (
+                <div className="p-pad">
+                  <PreviewProblem problem={{ needs: "entry" }} onRetry={() => {}} />
+                </div>
+              ) : (
+                <LoadBoundary fallback={<PreviewFailed />}>
+                  <Suspense fallback={null}>
+                    <PreviewPane
+                      type={singleton ? target.name : collection}
+                      id={singleton ? undefined : entry?.id}
+                      version={entry?.version ?? 0}
+                      title={titleText}
+                      onClose={() => {
+                        togglePreview(false)
+                        previewKey.current?.focus()
+                      }}
+                    />
+                  </Suspense>
+                </LoadBoundary>
+              )}
+            </div>
           </aside>
         ) : (
           <DetailsPanel
