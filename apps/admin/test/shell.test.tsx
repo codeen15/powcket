@@ -46,6 +46,17 @@ it("lists collections and singletons in schema order, with the current page mark
   expect(nav.getByText("Singletons")).toBeInTheDocument()
 })
 
+it("keeps a long name on one line, with the whole name on hover", async () => {
+  const long = { collections: { internationalResearchPartnerships: { fields: {} } } }
+  mockFetch({ ...signedIn(), "GET /api/schema": { data: long } })
+  await open("/admin/media")
+  const nav = await sidebar()
+  const name = "International research partnerships"
+  expect(nav.getByRole("link", { name })).toBeInTheDocument()
+  expect(nav.getByText(name)).toHaveClass("truncate")
+  expect(nav.getByTitle(name)).toBeInTheDocument()
+})
+
 it("marks a singleton and the content types page as current", async () => {
   mockFetch(signedIn())
   const { router } = await open("/admin/s/siteSettings")

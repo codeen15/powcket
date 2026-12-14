@@ -12,6 +12,10 @@ All three packages (`powcket`, `@powcket/sdk` and `@powcket/schema`) are release
 - **API page:** every collection and singleton shows what the API sends for it: the real response, the request as SDK
   code and as a `curl` command, and what each field is. See [The SDK](docs/sdk.md#see-what-a-type-sends).
 
+### Fixed
+
+- **Left menu:** a long collection or singleton name stays on one line, and shows in full when you point at it.
+
 ## 0.1.0 (2026-12-14)
 
 The first version.

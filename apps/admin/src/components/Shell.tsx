@@ -40,7 +40,10 @@ export function Shell({ user, children }: { user: User; children: ReactNode }) {
       {({ isActive }) => (
         <>
           <EntityIcon kind={kind} name={def.icon} filled={isActive} />
-          {labelOf(name)}
+          {/* A long name stays on one line. The whole of it shows on hover. */}
+          <span className="truncate" title={labelOf(name)}>
+            {labelOf(name)}
+          </span>
         </>
       )}
     </Link>
