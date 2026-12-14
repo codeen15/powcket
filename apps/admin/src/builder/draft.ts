@@ -1,6 +1,7 @@
 import type { BlockDef, EntityDef, Field, SchemaDef } from "@powcket/schema"
-import { newId, parseSchema, renamePreviewFields, SchemaError, type Issue } from "@powcket/schema/validate"
+import { menuById, newId, parseSchema, renamePreviewFields, sameMenu, SchemaError, type Issue } from "@powcket/schema/validate"
 import { labelOf as wordsOf } from "../schema/label.ts"
+import { placeTypes } from "./menu.ts"
 import { nameFromLabel } from "./names.ts"
 
 /**
@@ -30,13 +31,16 @@ export function addType(schema: SchemaDef, group: Group, label: string): { schem
 }
 
 /**
- * Gives a type a new name, in the same place. Relations to a collection and the allow lists of a blocks field follow it.
+ * Gives a type a new name, in the same place. Relations to a collection, the allow lists of a blocks field and the menu
+ * groups follow it.
  * Does nothing when the name is the same, or another type in the group already has it.
  */
 export function renameType(schema: SchemaDef, ref: TypeRef, name: string): SchemaDef {
   typeOf(schema, ref)
   if (name === ref.name || Object.hasOwn(sharedNames(schema, ref.group), name)) return schema
   const renamed = { ...schema, [ref.group]: swapKey(typesOf(schema, ref.group), ref.name, name) }
+  if (schema.menu && ref.group !== "blocks")
+    renamed.menu = schema.menu.map((group) => ({ ...group, items: group.items.map((item) => (item === ref.name ? name : item)) }))
   return mapFields(renamed, (field) => {
     if (ref.group === "collections" && field.type === "relation" && field.to === ref.name) return { ...field, to: name }
     if (ref.group === "blocks" && field.type === "blocks" && field.allow.includes(ref.name))
@@ -57,7 +61,7 @@ export function setTypeSettings(schema: SchemaDef, ref: TypeRef, settings: { lab
 }
 
 /**
- * Removes a type. A block also leaves every allow list. A collection that relations point to is refused, and the
+ * Removes a type. A block also leaves every allow list, and any other type its menu group. A collection that relations point to is refused, and the
  * fields that point to it are named, such as "Author on News".
  */
 export function deleteType(schema: SchemaDef, ref: TypeRef): { schema: SchemaDef } | { refusedBy: string[] } {
@@ -81,7 +85,7 @@ export function deleteType(schema: SchemaDef, ref: TypeRef): { schema: SchemaDef
     if (ref.group !== "blocks" || field.type !== "blocks" || !field.allow.includes(ref.name)) return field
     return { ...field, allow: field.allow.filter((block) => block !== ref.name) }
   })
-  return { schema: result }
+  return { schema: ref.group === "blocks" ? result : placeTypes(result, [ref.name], null) }
 }
 
 // --- Fields
@@ -178,7 +182,7 @@ export function issuesOf(schema: SchemaDef): Issue[] {
 
 /**
  * How many things differ from the saved schema: types and fields (found by id, so a rename is one change) that were
- * added, removed or changed, plus one for each type whose fields are in another order.
+ * added, removed or changed, plus one for each type whose fields are in another order, and one for the menu groups.
  */
 export function countChanges(base: SchemaDef, current: SchemaDef): number {
   const before = indexTypes(base)
@@ -204,6 +208,9 @@ export function countChanges(base: SchemaDef, current: SchemaDef): number {
     if (kept.join("\n") !== [...newFields.keys()].filter((fieldKey) => oldFields.has(fieldKey)).join("\n")) count++
   }
   for (const key of before.keys()) if (!after.has(key)) count++
+  // A deleted type also leaves its menu group, which is no change of its own
+  const kept = new Set(Object.entries(sharedNames(current, "collections")).map(([name, type]) => type.id ?? name))
+  if (!sameMenu(menuById(base, (id) => kept.has(id)), menuById(current))) count++
   return count
 }
 

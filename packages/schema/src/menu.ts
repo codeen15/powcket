@@ -3,7 +3,7 @@ import type { MenuGroup, SchemaDef } from "./define.ts"
 /** A schema's menu groups with items as ids, so that renaming a type doesn't count as a change. Leaves out types that `has` refuses. */
 export function menuById(schema: SchemaDef, has: (id: string) => boolean = () => true): MenuGroup[] {
   const idOf = (name: string) =>
-    [schema.collections, schema.singletons ?? {}].flatMap((types) => (Object.hasOwn(types, name) ? [types[name]!.id ?? ""] : []))
+    [schema.collections, schema.singletons ?? {}].flatMap((types) => (Object.hasOwn(types, name) ? [types[name]!.id ?? name] : []))
   return keepItems((schema.menu ?? []).map((group) => ({ ...group, items: group.items.flatMap(idOf) })), has)
 }
 
