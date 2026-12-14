@@ -1,4 +1,5 @@
 import type { ReactNode } from "react"
+import { StackIcon } from "@phosphor-icons/react/dist/csr/Stack"
 import { TrashIcon } from "@phosphor-icons/react/dist/csr/Trash"
 import { UploadSimpleIcon } from "@phosphor-icons/react/dist/csr/UploadSimple"
 import type { Entry } from "../api/content.ts"
@@ -29,6 +30,7 @@ export function DetailsPanel({
   status,
   me,
   publish,
+  addToRelease,
   canDelete,
   onUnpublish,
   onDelete,
@@ -38,6 +40,8 @@ export function DetailsPanel({
   status: Status
   me: string | undefined
   publish: { label: string; disabled: boolean; onClick(): void }
+  /** Null when the entry is in a release. */
+  addToRelease: { disabled: boolean; onClick(): void } | null
   canDelete: boolean
   onUnpublish(): void
   onDelete(): void
@@ -52,9 +56,14 @@ export function DetailsPanel({
           <StatusLabel status={status} />
         </h2>
         <p className="text-muted">{sentence(status, entry)}</p>
-        <Key variant="primary" icon={<UploadSimpleIcon className="size-4" />} disabled={publish.disabled} onClick={publish.onClick}>
-          {publish.label}
+        <Key variant="primary" icon={<UploadSimpleIcon className="size-4" />} disabled={publish.disabled} title={publish.label} onClick={publish.onClick}>
+          <span className="min-w-0 truncate">{publish.label}</span>
         </Key>
+        {addToRelease ? (
+          <Key icon={<StackIcon className="size-4" />} {...addToRelease}>
+            Add to release…
+          </Key>
+        ) : null}
         {entry?.publishedVersion != null ? (
           <Key disabled={busy} onClick={onUnpublish}>
             Unpublish

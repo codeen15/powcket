@@ -1,14 +1,16 @@
-import { useQuery } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, createRoute, useBlocker, useMatch, useNavigate, useParams } from "@tanstack/react-router"
 import type { EntityDef } from "@powcket/schema"
 import { ArrowSquareOutIcon } from "@phosphor-icons/react/dist/csr/ArrowSquareOut"
 import { BrowserIcon } from "@phosphor-icons/react/dist/csr/Browser"
 import { CaretRightIcon } from "@phosphor-icons/react/dist/csr/CaretRight"
+import { StackIcon } from "@phosphor-icons/react/dist/csr/Stack"
 import { UploadSimpleIcon } from "@phosphor-icons/react/dist/csr/UploadSimple"
 import { lazy, Suspense, useEffect, useId, useRef, useState, type FormEvent } from "react"
 import { ApiFailure } from "../api/client.ts"
 import { login } from "../api/content.ts"
 import { authQuery } from "../api/queries.ts"
+import { RELEASES_KEY, addToRelease, releaseRefsQuery, removeFromRelease, type ReleaseAction } from "../api/releases.ts"
 import { Confirm } from "../components/Confirm.tsx"
 import { EntityIcon } from "../components/EntityIcon.tsx"
 import { EntryTitle } from "../components/EntryTitle.tsx"
@@ -31,6 +33,8 @@ import { pendingUploads } from "../media/uploads.ts"
 import { readPreviewOpen, savePreviewOpen } from "../preview/open.ts"
 import { openPreview } from "../preview/openPreview.ts"
 import { PreviewProblem, type Problem } from "../preview/PreviewProblem.tsx"
+import { ReleaseBanner } from "../releases/ReleaseBanner.tsx"
+import { ReleasePicker, releaseIdOf, type PickedRelease } from "../releases/ReleasePicker.tsx"
 import { labelOf } from "../schema/label.ts"
 import { statusOf } from "../schema/status.ts"
 import { titleOf } from "../schema/title.ts"
@@ -104,7 +108,7 @@ function EntryEditorScreen({ target, entity, onCreated }: { target: EditorTarget
   const me = useQuery(authQuery).data?.user?.name
   const navigate = useNavigate()
   const form = useRef<HTMLDivElement>(null)
-  const [confirm, setConfirm] = useState<"reload" | "delete" | null>(null)
+  const [confirm, setConfirm] = useState<"reload" | "delete" | "publish" | "unpublish" | "release" | null>(null)
   /** Set while logging out waits for the person to choose whether to log out without saving. */
   const [logoutAsk, setLogoutAsk] = useState<((go: boolean) => void) | null>(null)
   const [previewOpen, setPreviewOpen] = useState(readPreviewOpen)
@@ -135,6 +139,26 @@ function EntryEditorScreen({ target, entity, onCreated }: { target: EditorTarget
 
   const singleton = target.kind === "singleton"
   const collection = target.kind === "new" ? target.collection : target.name
+
+  const queryClient = useQueryClient()
+  // Asked again while the editor is open, because someone else may add the entry to a release, or that may go out.
+  const refs = useQuery({ ...releaseRefsQuery(collection), refetchInterval: 15_000 })
+  const entryId = singleton ? null : editor.id()
+  const inRelease = refs.data?.find((ref) => ref.entryId === entryId) ?? null
+  const refreshReleases = () => queryClient.invalidateQueries({ queryKey: RELEASES_KEY })
+  const add = useMutation({
+    mutationFn: async ({ picked, action }: { picked: PickedRelease; action: ReleaseAction }) => {
+      await editor.flush()
+      const id = editor.id()
+      await addToRelease(await releaseIdOf(picked), { type: collection, ...(singleton ? {} : { id }), action })
+    },
+    onSuccess: () => setConfirm(null),
+    onSettled: refreshReleases,
+  })
+  const leave = useMutation({
+    mutationFn: (releaseId: string) => removeFromRelease(releaseId, collection, entryId ?? undefined),
+    onSettled: refreshReleases,
+  })
 
   // Leaving for another page sends what is waiting first, and asks only if it could not be saved or a file is still being uploaded.
   const blocker = useBlocker({
@@ -177,11 +201,22 @@ function EntryEditorScreen({ target, entity, onCreated }: { target: EditorTarget
   const nothingYet = entry === null && state.kind === "saved"
   // While the entry is loaded again, the form waits: anything typed would be replaced by what arrives.
   const loading = editor.busy === "reload"
+  const publishNow = () => void editor.publish().then(refreshReleases)
+  const unpublishNow = () => void editor.unpublish().then(refreshReleases)
   const publish = {
-    label: entry?.publishedVersion != null ? "Publish changes" : "Publish",
+    label: inRelease ? `Publish now, outside ${inRelease.release.name}` : entry?.publishedVersion != null ? "Publish changes" : "Publish",
     disabled: editor.busy !== null || editor.banner !== null || nothingYet || (status === "published" && state.kind === "saved"),
-    onClick: () => void editor.publish(),
+    onClick: () => (inRelease ? setConfirm("publish") : publishNow()),
   }
+  const toRelease = inRelease
+    ? null
+    : {
+        disabled: editor.busy !== null || editor.banner !== null || nothingYet,
+        onClick: () => {
+          add.reset()
+          setConfirm("release")
+        },
+      }
   const context: FieldContext = {
     entry: values,
     published: entry?.publishedVersion != null,
@@ -224,7 +259,9 @@ function EntryEditorScreen({ target, entity, onCreated }: { target: EditorTarget
 
   async function confirmDelete() {
     setConfirm(null)
-    if (await editor.remove()) void navigate({ to: "/c/$collection", params: { collection } })
+    if (!(await editor.remove())) return
+    void refreshReleases()
+    void navigate({ to: "/c/$collection", params: { collection } })
   }
 
   return (
@@ -262,10 +299,21 @@ function EntryEditorScreen({ target, entity, onCreated }: { target: EditorTarget
             Preview
           </Key>
         )}
-        <Key variant="primary" icon={<UploadSimpleIcon className="size-4" />} disabled={publish.disabled} onClick={publish.onClick}>
-          {publish.label}
+        {toRelease ? (
+          <Key icon={<StackIcon className="size-4" />} {...toRelease}>
+            Add to release…
+          </Key>
+        ) : null}
+        <Key variant="primary" className="max-w-80" icon={<UploadSimpleIcon className="size-4" />} disabled={publish.disabled} title={publish.label} onClick={publish.onClick}>
+          <span className="min-w-0 truncate">{publish.label}</span>
         </Key>
       </PageBar>
+      {inRelease ? <ReleaseBanner of={inRelease} busy={leave.isPending} onRemove={() => leave.mutate(inRelease.release.id)} /> : null}
+      {leave.error ? (
+        <p role="alert" className="border-b border-solid border-line bg-surface-2 px-pad py-2 text-danger">
+          {leave.error.message}
+        </p>
+      ) : null}
       {editor.banner ? (
         <ConflictBanner
           by={editor.banner.by}
@@ -345,9 +393,10 @@ function EntryEditorScreen({ target, entity, onCreated }: { target: EditorTarget
             status={status}
             me={me}
             publish={publish}
+            addToRelease={toRelease}
             canDelete={!singleton && entry !== null}
             busy={editor.busy !== null}
-            onUnpublish={() => void editor.unpublish()}
+            onUnpublish={() => (inRelease ? setConfirm("unpublish") : unpublishNow())}
             onDelete={() => setConfirm("delete")}
           />
         )}
@@ -366,7 +415,47 @@ function EntryEditorScreen({ target, entity, onCreated }: { target: EditorTarget
         />
       ) : null}
       {confirm === "delete" ? (
-        <Confirm title={`Delete ${titleText}? This can't be undone.`} action="Delete" danger onCancel={() => setConfirm(null)} onConfirm={() => void confirmDelete()} />
+        <Confirm
+          title={`Delete ${titleText}? This can't be undone.`}
+          body={inRelease ? `It also leaves ${inRelease.release.name}.` : undefined}
+          action="Delete"
+          danger
+          onCancel={() => setConfirm(null)}
+          onConfirm={() => void confirmDelete()}
+        />
+      ) : null}
+      {confirm === "publish" && inRelease ? (
+        <Confirm
+          title="Publish this entry now?"
+          body={`It leaves ${inRelease.release.name}, and visitors see it at once.`}
+          action="Publish"
+          onCancel={() => setConfirm(null)}
+          onConfirm={() => {
+            setConfirm(null)
+            publishNow()
+          }}
+        />
+      ) : null}
+      {confirm === "unpublish" && inRelease ? (
+        <Confirm
+          title="Unpublish this entry now?"
+          body={`It leaves ${inRelease.release.name}.`}
+          action="Unpublish"
+          onCancel={() => setConfirm(null)}
+          onConfirm={() => {
+            setConfirm(null)
+            unpublishNow()
+          }}
+        />
+      ) : null}
+      {confirm === "release" ? (
+        <ReleasePicker
+          live={entry?.publishedVersion != null}
+          busy={add.isPending}
+          failure={add.error}
+          onPick={(picked, action) => add.mutate({ picked, action })}
+          onCancel={() => setConfirm(null)}
+        />
       ) : null}
       {blocker.status === "blocked" ? (
         <Confirm
