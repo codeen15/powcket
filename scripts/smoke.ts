@@ -56,7 +56,8 @@ export type Schema = typeof schema
 `
 
 const SITE = `import { createClient } from "@powcket/sdk"
-import { Blocks } from "@powcket/sdk/react"
+import { Blocks, RichText } from "@powcket/sdk/react"
+import { toHTML } from "@powcket/sdk/richtext"
 import type { Schema } from "./powcket.schema.js"
 
 const cms = createClient<Schema>({ url: "${SERVER}" })
@@ -66,6 +67,8 @@ export default async function Home() {
   if (!page) return <p>Nothing here yet.</p>
   return <Blocks value={page.body} components={{ hero: ({ heading }) => <h1>{heading}</h1> }} />
 }
+
+export const story = (body: Parameters<typeof toHTML>[0]) => ({ html: toHTML(body), element: <RichText value={body} /> })
 
 // These only compile because they are errors, so the schema's types reach the website.
 export async function Wrong() {

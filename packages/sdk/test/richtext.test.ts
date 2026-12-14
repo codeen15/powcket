@@ -96,3 +96,20 @@ describe("isAllowedLink", () => {
     ])
   })
 })
+
+it("exposes only toHTML and isAllowedLink, so the tree it draws from can change", async () => {
+  expect(Object.keys(await import("../src/richtext.ts")).sort()).toEqual(["isAllowedLink", "toHTML"])
+})
+
+it("writes an ordered list's start only when it is a whole number other than 1", () => {
+  const list = (start: unknown) => ({ type: "orderedList", attrs: { start }, content: [] }) as never
+  expect([2, 0, -1, Number.NaN, Infinity, 2.5, null].map((start) => toHTML(doc(list(start))))).toEqual([
+    '<ol start="2"></ol>',
+    '<ol start="0"></ol>',
+    '<ol start="-1"></ol>',
+    "<ol></ol>",
+    "<ol></ol>",
+    "<ol></ol>",
+    "<ol></ol>",
+  ])
+})

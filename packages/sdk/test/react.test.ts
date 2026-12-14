@@ -69,7 +69,9 @@ describe("RichText", () => {
     const value: RichTextValue = {
       type: "doc",
       content: [
+        { type: "heading", attrs: { level: 2 }, content: [text("Title")] },
         { type: "heading", attrs: { level: 3 }, content: [text("Part")] },
+        { type: "bulletList", content: [{ type: "listItem", content: [{ type: "paragraph", content: [text("mail", [{ type: "link", attrs: { href: "mailto:aisyah@example.com" } }])] }] }] },
         { type: "paragraph", content: [text("a <b> & \"c\" 'd' "), text("e", [{ type: "bold" }, { type: "italic" }]), { type: "hardBreak" }, text("f")] },
         { type: "orderedList", attrs: { start: 3 }, content: [{ type: "listItem", content: [{ type: "paragraph", content: [text("three")] }] }] },
         { type: "blockquote", content: [{ type: "paragraph", content: [text("go", [{ type: "link", attrs: { href: "/news?a=1&b=2" } }])] }] },

@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { useState } from "react"
 import { describe, expect, it, vi } from "vitest"
 import { fieldInput, type FieldContext } from "../src/fields/registry.tsx"
-import { isAllowedLink } from "../src/fields/RichTextEditor.tsx"
+import { isAllowedLink } from "@powcket/sdk/richtext"
 
 type Doc = { type: "doc"; content?: unknown[] } | null
 

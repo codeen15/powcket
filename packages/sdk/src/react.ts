@@ -1,6 +1,6 @@
 import { createElement, type ComponentType, type ReactNode } from "react"
 import type { RichText as RichTextValue } from "@powcket/schema"
-import { toTree, type Tree } from "./richtext.ts"
+import { toTree, type Tree } from "./tree.ts"
 
 /** One component per block type a field allows. A missing one is a type error. */
 export type BlockComponents<V extends readonly { type: string }[]> = {

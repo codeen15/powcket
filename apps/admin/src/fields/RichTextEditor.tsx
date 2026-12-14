@@ -3,6 +3,7 @@ import { EditorContent, useEditor, useEditorState } from "@tiptap/react"
 import type { Editor, JSONContent } from "@tiptap/react"
 import { Link } from "@tiptap/extension-link"
 import { StarterKit } from "@tiptap/starter-kit"
+import { isAllowedLink } from "@powcket/sdk/richtext"
 import { LinkSimpleIcon } from "@phosphor-icons/react/dist/csr/LinkSimple"
 import { ListBulletsIcon } from "@phosphor-icons/react/dist/csr/ListBullets"
 import { ListNumbersIcon } from "@phosphor-icons/react/dist/csr/ListNumbers"
@@ -15,7 +16,6 @@ import { Key } from "../components/Key.tsx"
 import { Input } from "../components/ui/input.tsx"
 import { Label } from "../components/ui/label.tsx"
 import type { ControlAttributes } from "./FieldShell.tsx"
-import { isAllowedLink } from "@powcket/sdk/richtext"
 
 /** A rich text value: the editor's document, or null for none. */
 export type RichTextValue = { type: "doc"; content?: unknown[] } | null | undefined
@@ -23,9 +23,8 @@ export type RichTextValue = { type: "doc"; content?: unknown[] } | null | undefi
 const LINK_REL = "noopener noreferrer nofollow"
 const LINK_HELP = "Use a web address, an email (mailto:) or a path starting with /"
 
-// A link goes to a web address, an email address or a path on this site, and nowhere else. The rule lives in the SDK,
-// so websites that render the content allow exactly the links the editor lets people write.
-export { isAllowedLink }
+// A link goes to a web address, an email address or a path on this site, and nowhere else. The rule (isAllowedLink)
+// lives in the SDK, so websites that render the content allow exactly the links the editor lets people write.
 
 // Only the href is kept from a link. Everything else a pasted link carries (target, class, title) is dropped, and
 // the rel is added when the link is drawn, so it is never stored.

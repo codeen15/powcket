@@ -230,7 +230,8 @@ Both follow the same rules:
 - **Text is escaped,** so it is never read as HTML. You can put the result of `toHTML` into a page as it is.
 - **Links go only to web addresses, email addresses (`mailto:`) and paths on your site** starting with `/`, the same
   addresses the editor allows. Any other link keeps only its text. Links get `rel="noopener noreferrer nofollow"`.
-  `isAllowedLink(address)` tells you whether an address passes, for your own links such as a button's.
+  `isAllowedLink(address)` tells you whether an address passes, for your own links such as a button's. It checks
+  where a link goes, not how it is written: still put the address into the page through your framework, or escape it.
 - **Empty is nothing:** `null` or `undefined` gives `""`, or nothing in React.
 - **Tags have no classes.** Style them through the element around them, as with `prose` above.
 
