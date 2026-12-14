@@ -7,7 +7,6 @@
     "allowImportingTsExtensions": false,
     "rewriteRelativeImportExtensions": true,
     "declaration": true,
-    "declarationMap": true,
     "rootDir": "${configDir}/src",
     "outDir": "${configDir}/dist"
   },

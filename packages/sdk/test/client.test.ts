@@ -237,12 +237,12 @@ test("sends the token only when there is one", async () => {
   expect(requests.map((request) => request.headers.get("authorization"))).toEqual([`Bearer ${token}`, null])
 })
 
-test("has no runtime dependencies", () => {
+test("has no runtime dependencies, besides React in the optional ./react entry", () => {
   const folder = new URL("../src/", import.meta.url)
   const imports = readdirSync(folder).flatMap((file) =>
     [...readFileSync(new URL(file, folder), "utf8").matchAll(/^(import|export) (type )?.*from "(.+)"/gm)].map((m) => ({
       typeOnly: m[2] !== undefined,
-      from: m[3]!,
+      from: file === "react.ts" && m[3] === "react" ? "./react" : m[3]!,
     })),
   )
   expect(imports.length).toBeGreaterThan(0)

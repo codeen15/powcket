@@ -29,12 +29,14 @@
   "exports": {
     ".": "./src/index.ts",
     "./preview": "./src/preview.ts",
+    "./react": "./src/react.ts",
     "./webhooks": "./src/webhooks.ts"
   },
   "publishConfig": {
     "exports": {
       ".": "./dist/index.js",
       "./preview": "./dist/preview.js",
+      "./react": "./dist/react.js",
       "./webhooks": "./dist/webhooks.js"
     },
     "types": "./dist/index.d.ts"
@@ -45,5 +47,19 @@
   },
   "dependencies": {
     "@powcket/schema": "workspace:*"
+  },
+  "peerDependencies": {
+    "react": ">=19"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   }
 }
