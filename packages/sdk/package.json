@@ -30,6 +30,7 @@
     ".": "./src/index.ts",
     "./preview": "./src/preview.ts",
     "./react": "./src/react.ts",
+    "./richtext": "./src/richtext.ts",
     "./webhooks": "./src/webhooks.ts"
   },
   "publishConfig": {
@@ -37,6 +38,7 @@
       ".": "./dist/index.js",
       "./preview": "./dist/preview.js",
       "./react": "./dist/react.js",
+      "./richtext": "./dist/richtext.js",
       "./webhooks": "./dist/webhooks.js"
     },
     "types": "./dist/index.d.ts"
