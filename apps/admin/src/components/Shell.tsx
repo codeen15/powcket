@@ -85,7 +85,7 @@ export function Shell({ user, children }: { user: User; children: ReactNode }) {
                 {failed > 0 ? (
                   <>
                     {" "}
-                    <span className="ml-auto rounded-sm border border-solid border-danger px-1 text-xs font-semibold text-danger">{failed} failed</span>
+                    <span className="ml-auto rounded-sm border border-solid border-danger bg-surface px-1 text-xs font-semibold text-danger">{failed} failed</span>
                   </>
                 ) : null}
               </>

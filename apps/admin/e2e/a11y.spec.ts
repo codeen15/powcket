@@ -139,6 +139,59 @@ for (const theme of ["light", "dark"] as const) {
         await clearLibrary(token)
       })
 
+      test("releases", async ({ page }) => {
+        const call = async (method: string, path: string, data?: unknown) => {
+          const response = await page.request.fetch(path, { method, data, headers: { origin: BASE_URL, "content-type": "application/json" } })
+          expect(response.ok(), `${method} ${path}: ${await response.text()}`).toBe(true)
+          return ((await response.json()) as { data: { id: string } }).data
+        }
+        const add = async (release: { id: string }, type: string, values: Record<string, unknown>) => {
+          const { id } = await call("POST", `/api/content/${type}`, values)
+          made.push(`/api/content/${type}/${id}`)
+          await call("PUT", `/api/releases/${release.id}/items`, { type, id, action: "publish" })
+          return id
+        }
+        const made: string[] = []
+        const start = async (name: string) => {
+          const release = await call("POST", "/api/releases", { name })
+          made.push(`/api/releases/${release.id}`)
+          return release
+        }
+        try {
+          const footer = await start("Footer rewrite")
+          await add(footer, "pages", { title: "Contact" })
+          const menu = await start("Summer menu")
+          await add(menu, "news", { category: "Events" })
+          await call("POST", `/api/releases/${menu.id}/publish`)
+          const spring = await start("Spring launch")
+          const entry = await add(spring, "news", { title: "We open in April", category: "Announcements" })
+          await call("PATCH", `/api/content/news/${entry}`, { title: "We open in March", version: 1 })
+          await add(spring, "pages", { title: "Opening hours" })
+          await add(spring, "news", { category: "Events" })
+          await call("POST", `/api/releases/${spring.id}/schedule`, { at: "2031-03-17T09:00:00+00:00" })
+
+          await page.goto("/admin/releases")
+          await expect(page.getByRole("row").filter({ hasText: "Spring launch" })).toContainText("Scheduled")
+          await expect(page.getByRole("link", { name: "Releases 1 failed" })).toBeVisible()
+          await check(page, "releases", theme)
+          await page.getByRole("link", { name: "Spring launch" }).click()
+          await expect(page.getByText("Title needs a value")).toBeVisible()
+          await check(page, "release", theme)
+          await page.getByRole("button", { name: "Change time…" }).click()
+          await expect(page.getByRole("dialog")).toBeVisible()
+          await check(page, "release-schedule", theme, { screenshot: false })
+
+          await page.goto(`/admin/releases/${menu.id}`)
+          await expect(page.getByRole("alert")).toContainText("Nothing was published.")
+          await check(page, "release-failed", theme, { screenshot: false })
+          await page.goto(`/admin/c/news/${entry}`)
+          await expect(page.getByRole("region", { name: "Release" })).toBeVisible()
+          await check(page, "editor-release", theme, { screenshot: false })
+        } finally {
+          for (const path of made.reverse()) await call("DELETE", path)
+        }
+      })
+
       for (const [screen, heading] of [
         ["account", "Your account"],
         ["team", "Team"],

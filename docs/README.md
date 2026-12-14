@@ -15,6 +15,7 @@ Start with [Getting started](getting-started.md) if you haven't used powcket yet
 ## Use
 
 - [Editing content](editing.md): the admin for the people who write.
+- [Content releases](content-releases.md): publish many entries together, now or at a set time.
 - [Files](files.md): images, videos and documents, where they are kept, and a domain for them.
 - [Accounts and tokens](accounts.md): who can log in, and what a website's token can do.
 

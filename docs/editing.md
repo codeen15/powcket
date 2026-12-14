@@ -21,6 +21,11 @@ to publish, unpublish or delete them at once. Singletons, such as site settings,
 | Published | Websites see exactly what you see in the editor. |
 | Changed | Published, and edited since. Websites still see the published version until you choose Publish changes. |
 
+## Publishing many entries together
+
+Add entries that belong together to a release, and they go live at the same moment, right away or at a time you
+choose. See [Content releases](content-releases.md).
+
 ## Saving
 
 There is no Save button. Your changes are saved as a draft shortly after you stop typing, and the top of the

@@ -2,6 +2,14 @@
 
 All three packages (`powcket`, `@powcket/sdk` and `@powcket/schema`) are released together and share a version.
 
+## Unreleased
+
+### Added
+
+- **Content releases:** publish or unpublish many entries at the same moment, right away or at a set time. If one of them
+  can't be published, nothing goes live, and the release says what to fix. See
+  [Content releases](docs/content-releases.md).
+
 ## 0.1.0 (2026-12-14)
 
 The first version.
