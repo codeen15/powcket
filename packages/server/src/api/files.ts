@@ -110,7 +110,7 @@ export function fileJson(file: FileRecord, base: string) {
 
 async function serve(c: Context<Env>, files: Files): Promise<Response> {
   const missing = () => c.text("Not found\n", 404, { ...SHARED, "Cache-Control": "no-store" })
-  const [, id, name] = /^\/files\/([^/%]+)\/([^/%]+)$/.exec(c.req.path) ?? []
+  const [, id, name] = /^\/files\/([0-9a-f-]{36})\/([^/%]+)$/.exec(c.req.path) ?? []
   const file = id === undefined ? undefined : (await files.getMany([id])).get(id)
   if (!file || (name !== file.name && name !== file.thumbnail)) return missing()
 

@@ -1,5 +1,5 @@
 import type { UpdatedBy } from "@powcket/schema"
-import { api, ApiFailure, readAnswer, unreachable } from "./client.ts"
+import { api, ApiFailure, readAnswer } from "./client.ts"
 
 // These mirror what the server's file routes send and take (packages/server/src/api/files.ts). The admin never
 // imports the server, so a change there needs the same change here.
@@ -72,7 +72,13 @@ export async function sendFile(file: File, { signal, onProgress }: { signal: Abo
         reject(error as Error)
       }
     }
-    request.onerror = () => reject(unreachable())
+    // The server closes the connection when it refuses a file early, and the browser then can't read why. Another
+    // request tells whether the session ended or the server is gone.
+    request.onerror = () =>
+      findFiles({ limit: 1, offset: 0 }).then(
+        () => reject(new ApiFailure("interrupted", 0, "The connection was lost, or the server stopped the upload. Try again.")),
+        reject,
+      )
     request.onabort = () => reject(new DOMException("The upload was cancelled", "AbortError"))
     signal.addEventListener("abort", () => request.abort(), { once: true })
     request.send(file)

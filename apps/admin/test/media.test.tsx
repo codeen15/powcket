@@ -171,6 +171,38 @@ test("alt text saves on leaving the field, says Saved, and keeps the text if sav
   expect(bodies).toEqual([{ alt: "A bike" }, { alt: "A bike" }])
 })
 
+test("alt text a colleague changed is shown, and passing through the field doesn't undo it", async () => {
+  const bodies: unknown[] = []
+  const { library, router, user } = await open("/admin/media?file=f1", [mediaItem({ alt: "Old" })], {
+    "PATCH /api/files/f1": ({ body }) => {
+      bodies.push(body)
+      return { data: mediaItem(body) }
+    },
+  })
+  expect(await within(await details()).findByRole("textbox", { name: "Alt text" })).toHaveValue("Old")
+  await act(() => router.navigate({ to: "/media", search: {} }))
+  library.files = [mediaItem({ alt: "Better" })]
+  await act(() => router.navigate({ to: "/media", search: { file: "f1" } }))
+  const alt = await within(await details()).findByRole("textbox", { name: "Alt text" })
+  await waitFor(() => expect(alt).toHaveValue("Better"))
+  await user.click(alt)
+  await user.tab()
+  expect(bodies).toEqual([])
+})
+
+test("alt text is saved when the page is left without leaving the field", async () => {
+  const bodies: unknown[] = []
+  const { router, user } = await open("/admin/media?file=f1", [mediaItem()], {
+    "PATCH /api/files/f1": ({ body }) => {
+      bodies.push(body)
+      return { data: mediaItem(body) }
+    },
+  })
+  await user.type(await within(await details()).findByRole("textbox", { name: "Alt text" }), "A bike")
+  await act(() => router.navigate({ to: "/media", search: {} })) // as Back does
+  await waitFor(() => expect(bodies).toEqual([{ alt: "A bike" }]))
+})
+
 test("Copy link copies the url, and says so", async () => {
   const url = "https://assets.example.com/files/f1/photo.jpg"
   const { user } = await open("/admin/media?file=f1", [mediaItem({ url })])

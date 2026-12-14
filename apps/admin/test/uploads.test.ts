@@ -166,15 +166,37 @@ test("sends the file itself with its name, and reads the answer like other reque
   const proxy = await start(file)
   proxy.request.answer(502, "<html>")
   await expect(proxy.promise).rejects.toMatchObject({ code: "unexpected", status: 502 })
-  const offline = await start(file)
-  offline.request.onerror!()
-  await expect(offline.promise).rejects.toMatchObject({ code: "network" })
+  const large = await start(file)
+  large.request.answer(413, "<html>")
+  await expect(large.promise).rejects.toMatchObject({ status: 413, message: expect.stringContaining("larger than the server accepts") })
 
   const stop = new AbortController()
   const cancelled = await start(file, vi.fn(), stop.signal)
   stop.abort()
   expect(cancelled.request.aborted).toBe(true)
   await expect(cancelled.promise).rejects.toMatchObject({ name: "AbortError" })
+})
+
+test("a broken connection says why, by asking the server", async () => {
+  // A server that refuses an upload early closes the connection, and then the browser can't read its answer.
+  mockFetch(listed)
+  const gone = vi.fn()
+  onUnauthorized(gone)
+  const stopped = await start(named("a.png"))
+  stopped.request.onerror!()
+  await expect(stopped.promise).rejects.toMatchObject({ code: "interrupted", message: expect.stringContaining("stopped") })
+  expect(gone).not.toHaveBeenCalled()
+
+  const ended = await start(named("a.png"))
+  mockFetch({ "GET /api/files": { status: 401, error: { code: "unauthorized", message: "Log in first" } } })
+  ended.request.onerror!()
+  await expect(ended.promise).rejects.toMatchObject({ code: "unauthorized", message: "Log in first" })
+  expect(gone).toHaveBeenCalledTimes(1)
+
+  const offline = await start(named("a.png"))
+  vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")))
+  offline.request.onerror!()
+  await expect(offline.promise).rejects.toMatchObject({ code: "network" })
 })
 
 test("a file over the limit shows the server's message, without being sent", async () => {

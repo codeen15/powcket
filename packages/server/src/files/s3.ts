@@ -21,7 +21,7 @@ const IDLE_MS = 30_000
 type Body = { stream: ReadableStream<Uint8Array>; size: number; type: string }
 
 /** Keeps files in S3 or something that works like it. Files are streamed, and never held as a whole. */
-export function s3Storage(options: S3Options): Storage {
+export function s3Storage(options: S3Options, idleMs = IDLE_MS): Storage {
   const { bucket, prefix, region } = options
 
   // `fetch` can't promise to send a stream's size, and S3 needs it.
@@ -30,10 +30,18 @@ export function s3Storage(options: S3Options): Storage {
     if (body) headers = { ...headers, "content-length": String(body.size), "content-type": body.type }
     const signed = signRequest({ method, url, headers, payloadHash: "UNSIGNED-PAYLOAD", credentials: options, region, service: "s3", now: new Date() })
     return new Promise((resolve, reject) => {
-      const request = (url.protocol === "https:" ? httpsRequest : httpRequest)(url, { method, headers: signed }, resolve)
+      let answer: IncomingMessage | undefined
+      const request = (url.protocol === "https:" ? httpsRequest : httpRequest)(url, { method, headers: signed }, (incoming) => resolve((answer = incoming)))
       let cause: Error | undefined
       request.on("error", (error) => reject(cause ?? new Error(`Couldn't reach ${url.host}: ${error.message || (error as NodeJS.ErrnoException).code}`)))
-      request.setTimeout(IDLE_MS, () => request.destroy(new Error("it took too long to answer")))
+      request.setTimeout(idleMs)
+      request.on("timeout", () => {
+        // What S3 sent is still waiting to be read, so the visitor is slow, not S3. Look again later.
+        if (answer && answer.readableLength > 0) return void request.socket?.setTimeout(idleMs)
+        const tooLong = new Error("it took too long to answer")
+        answer?.destroy(tooLong)
+        request.destroy(tooLong)
+      })
       if (!body) return void request.end()
       const source = Readable.fromWeb(body.stream as NodeStream)
       const counted = exactly(body.size)

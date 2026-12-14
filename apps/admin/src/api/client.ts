@@ -20,7 +20,7 @@ export class ApiFailure extends Error {
 
 export type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
 
-export const unreachable = () => new ApiFailure("network", 0, "Could not reach the server. Check the connection, then try again.")
+const unreachable = () => new ApiFailure("network", 0, "Could not reach the server. Check the connection, then try again.")
 
 export type RequestOptions = {
   /** Lets the request finish after the page closes, for a save sent while the tab is closing. */
@@ -101,5 +101,7 @@ export function readAnswer(status: number, text: string): unknown {
     if (status === 401 && !claims.some((claim) => claim())) unauthorized?.()
     throw failure
   }
+  // powcket explains its own limit, so this comes from something in front of it.
+  if (status === 413) throw new ApiFailure("too_large", status, "This is larger than the server accepts. Ask whoever runs it to raise the limit of its proxy.")
   throw new ApiFailure("unexpected", status, `The server sent an answer the admin does not understand (${status})`)
 }

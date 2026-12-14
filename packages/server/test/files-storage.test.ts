@@ -1,5 +1,7 @@
 import { existsSync } from "node:fs"
 import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises"
+import { createServer } from "node:http"
+import type { AddressInfo } from "node:net"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "vitest"
@@ -128,6 +130,24 @@ describe("S3", () => {
     await expect(s3Storage({ ...fake.options, bucket: "nope" }).check()).rejects.toThrow("NoSuchBucket")
     await expect(s3Storage({ ...fake.options, bucket: "nope" }).get(KEY)).rejects.toThrow("NoSuchBucket")
     await expect(s3Storage({ ...fake.options, endpoint: "http://127.0.0.1:1" }).check()).rejects.toThrow("127.0.0.1:1")
+  })
+  test("a visitor who stops reading for a while still gets the whole file", async () => {
+    const bytes = Buffer.alloc(20 * 1024 * 1024, 7)
+    fake.objects.set(KEY, { bytes, type: undefined })
+    const reader = (await s3Storage(fake.options, 200).get(KEY))!.getReader()
+    let got = (await reader.read()).value!.byteLength
+    await new Promise((resolve) => setTimeout(resolve, 900))
+    for (let part = await reader.read(); !part.done; part = await reader.read()) got += part.value.byteLength
+    expect(got).toBe(bytes.length)
+  })
+  test("a bucket that stops sending is given up", async () => {
+    const stuck = createServer((_request, response) => void response.writeHead(200, { "content-length": 10 }).write("abc"))
+    await new Promise<void>((resolve) => stuck.listen(0, "127.0.0.1", resolve))
+    const endpoint = `http://127.0.0.1:${(stuck.address() as AddressInfo).port}`
+    const stream = await s3Storage({ ...fake.options, endpoint }, 200).get(KEY)
+    await expect(new Response(stream).text()).rejects.toThrow()
+    stuck.closeAllConnections()
+    stuck.close()
   })
   test("AWS has the bucket in the host, other providers in the path", () => {
     const aws = { bucket: "mine", prefix: "a", region: "eu-west-1", accessKeyId: "", secretAccessKey: "" }

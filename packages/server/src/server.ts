@@ -1,4 +1,6 @@
-import { serve, type ServerType } from "@hono/node-server"
+import { serve } from "@hono/node-server"
+import type { IncomingMessage, Server, ServerResponse } from "node:http"
+import type { Socket } from "node:net"
 import type { SchemaDef } from "@powcket/schema"
 import { parseSchema, sameSchema } from "@powcket/schema/validate"
 import { Hono } from "hono"
@@ -36,6 +38,10 @@ export type ServerOptions = {
   schemaFile?: SchemaFileLink
   /** In production: how often, in milliseconds, to look for a schema revision written by another copy. Defaults to 3000. */
   followMs?: number
+  /** How long, in milliseconds, someone sending a request may send nothing. Defaults to a minute. */
+  idleMs?: number
+  /** How long, in milliseconds, requests may take to finish when the server stops. Defaults to 5000. */
+  closeMs?: number
 }
 export type RunningServer = {
   url: string
@@ -106,7 +112,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     const app = new Hono()
     app.all("*", (c) => current.fetch(c.req.raw, c.env))
 
-    const server = await listen(app, host, port)
+    const server = await listen(app, host, port, options.idleMs ?? 60_000)
 
     // Production copies share one database, so they follow each other's live edits.
     let following: Promise<void> = Promise.resolve()
@@ -158,7 +164,13 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         stopped = true
         clearTimeout(timer)
         await following // a check that is running finishes before the database closes
-        await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())))
+        // A visitor can hold a download open for as long as they like, such as a paused video.
+        const cutOff = setTimeout(() => server.closeAllConnections(), options.closeMs ?? 5000)
+        try {
+          await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())))
+        } finally {
+          clearTimeout(cutOff)
+        }
         await db.close()
         await storage.close()
       },
@@ -178,12 +190,27 @@ export function parsePublicUrl(text: string): string {
   return url.origin
 }
 
-function listen(app: Hono, hostname: string, port: number): Promise<ServerType> {
+function listen(app: Hono, hostname: string, port: number, idleMs: number): Promise<Server> {
   return new Promise((resolve, reject) => {
+    // Without options of its own, this is a plain HTTP server.
     const server = serve({ fetch: app.fetch, hostname, port }, () => {
       server.off("error", reject)
       resolve(server)
-    })
+    }) as Server
+    limitWaiting(server, idleMs)
     server.once("error", reject)
+  })
+}
+
+/** Lets an upload take as long as it needs, but ends a connection on which nothing arrives any more. */
+function limitWaiting(server: Server, idleMs: number): void {
+  server.requestTimeout = 0 // Node's own limit is 5 minutes for a whole request, which is short for a large file
+  const latest = new WeakMap<Socket, { request: IncomingMessage; response: ServerResponse }>()
+  server.on("request", (request, response) => latest.set(request.socket, { request, response }))
+  server.setTimeout(idleMs, (socket: Socket) => {
+    const open = latest.get(socket)
+    // Everything was sent, so it's their turn to read, and they may take their time.
+    if (open?.request.complete && !open.response.writableFinished) return
+    socket.destroy()
   })
 }

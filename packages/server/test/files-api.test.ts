@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs"
 import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises"
-import { request } from "node:http"
+import { get as httpGet, request, type IncomingMessage, type Server } from "node:http"
+import { Server as NetServer } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, expect, test, vi } from "vitest"
@@ -99,6 +100,10 @@ describeEachDb("files", (open) => {
       expect([wrong, (await change(wrong)).status]).toEqual([wrong, 422])
   })
 
+  test("an address that can't be a file's is just not found", async () => {
+    const opened = await setUp(await open())
+    for (const wrong of ["/files/%00/x", "/files/a%00b/x", "/files/none/x"]) expect([wrong, (await get(opened, wrong)).status]).toEqual([wrong, 404])
+  })
   test("a deleted file is gone, with its preview", async () => {
     const opened = await setUp(await open())
     const { id, path } = await uploaded(opened, "a.png", png(1, 1))
@@ -250,13 +255,15 @@ test("a storage that fails says so, without a record", async () => {
   expect((await files.find({})).total).toBe(0)
 })
 
-async function runServer(options: { files?: string; maxUpload?: number } = {}) {
+async function runServer(options: { files?: string; maxUpload?: number; idleMs?: number; closeMs?: number } = {}) {
   const folder = await mkdtemp(join(tmpdir(), "powcket-"))
   cleanUps.push(() => rm(folder, { recursive: true, force: true }))
   const databaseUrl = join(folder, "data.db")
   const server = await startServer({ schema: blogSchema, databaseUrl, port: 0, ...options })
-  cleanUps.push(() => server.close())
-  return { folder, server, headers: { authorization: `Bearer ${await tokenFor(databaseUrl)}` } }
+  let closing: Promise<void> | undefined
+  const close = () => (closing ??= server.close())
+  cleanUps.push(close)
+  return { folder, server, close, headers: { authorization: `Bearer ${await tokenFor(databaseUrl)}` } }
 }
 
 test("a connection that drops halfway leaves no record and no file", async () => {
@@ -277,6 +284,68 @@ test("a connection that drops halfway leaves no record and no file", async () =>
   const list = await fetch(`${server.url}/api/files`, { headers })
   expect(((await list.json()) as any).data.total).toBe(0)
   expect(log).not.toHaveBeenCalled() // nothing is wrong with the server
+})
+
+test("an upload may take as long as it needs", async () => {
+  const listen = vi.spyOn(NetServer.prototype, "listen")
+  cleanUps.push(() => listen.mockRestore())
+  await runServer()
+  const server = listen.mock.contexts[0] as Server
+  expect(server.requestTimeout).toBe(0) // Node's own limit is 5 minutes for the whole file
+  expect(server.headersTimeout).toBeGreaterThan(0)
+})
+
+test("an upload that stalls is ended, and one that is only slow isn't", async () => {
+  const { folder, server, headers } = await runServer({ idleMs: 300 })
+  const send = (name: string) => request(`${server.url}/api/files?name=${name}`, { method: "POST", headers: { ...headers, "content-length": 8 } })
+  const slow = send("slow.bin")
+  const answered = new Promise<IncomingMessage>((resolve, reject) => slow.on("response", resolve).on("error", reject))
+  for (let sent = 0; sent < 8; sent++) {
+    slow.write("x")
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+  slow.end()
+  const answer = await answered
+  expect(answer.statusCode).toBe(201)
+  answer.resume()
+
+  const stalled = send("stalled.bin")
+  const ended = new Promise((resolve) => stalled.on("error", resolve))
+  stalled.write("x")
+  expect(await ended).toMatchObject({ code: "ECONNRESET" })
+  await vi.waitFor(async () => expect(await storedFiles(join(folder, "files"))).toHaveLength(1))
+})
+
+/** Starts a download of 40 MB and stops reading it. */
+async function pausedDownload(server: { url: string }, headers: Record<string, string>) {
+  const size = 40 * 1024 * 1024
+  const sent = await fetch(`${server.url}/api/files?name=big.bin`, { method: "POST", headers, body: new Uint8Array(size) })
+  const { path } = ((await sent.json()) as any).data
+  const answer = await new Promise<IncomingMessage>((resolve, reject) => httpGet(server.url + path, { agent: false }, resolve).on("error", reject))
+  answer.on("error", () => {})
+  answer.pause()
+  return { answer, size }
+}
+
+test("a download that pauses can go on", async () => {
+  const { server, headers } = await runServer({ idleMs: 200 })
+  const { answer, size } = await pausedDownload(server, headers)
+  await new Promise((resolve) => setTimeout(resolve, 700))
+  let got = 0
+  for await (const chunk of answer) got += chunk.length
+  expect(got).toBe(size)
+})
+
+test("the server stops even while someone holds a download open", async () => {
+  const { server, close, headers } = await runServer({ closeMs: 100 })
+  const { answer } = await pausedDownload(server, headers)
+  cleanUps.push(() => answer.destroy())
+  const closed = close().then(() => "closed")
+  const late = new Promise((resolve) => setTimeout(() => resolve("still open"), 2000))
+  const outcome = await Promise.race([closed, late])
+  answer.destroy()
+  await closed
+  expect(outcome).toBe("closed")
 })
 
 test("works over the network, with HEAD and the limit", async () => {

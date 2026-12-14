@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { TrashIcon } from "@phosphor-icons/react/dist/csr/Trash"
 import { XIcon } from "@phosphor-icons/react/dist/csr/X"
-import { useId, useState } from "react"
+import { useEffect, useId, useRef, useState } from "react"
 import { ApiFailure } from "../api/client.ts"
 import { deleteFile, getFile, setAlt, type MediaItem, type Usage } from "../api/files.ts"
 import { Confirm } from "../components/Confirm.tsx"
@@ -106,21 +106,33 @@ function UsageList({ usage }: { usage: Usage[] }) {
 function AltText({ file }: { file: MediaItem }) {
   const id = useId()
   const queryClient = useQueryClient()
-  const [text, setText] = useState(file.alt)
+  // What was typed and isn't saved yet. Without it the box follows the file, which someone else may change.
+  const [typed, setTyped] = useState<string | null>(null)
   const [state, setState] = useState<"saving" | "saved" | { error: string } | null>(null)
 
+  const sending = useRef<string | null>(null)
+
   async function save() {
-    if (text === file.alt) return
+    if (typed === null || typed === sending.current) return
+    if (typed === file.alt) return setTyped(null)
+    sending.current = typed
     setState("saving")
     try {
-      const saved = await setAlt(file.id, text)
+      const saved = await setAlt(file.id, typed)
       queryClient.setQueryData(["file", file.id], (old: object | undefined) => old && { ...old, alt: saved.alt })
       void queryClient.invalidateQueries({ queryKey: ["files"] })
+      setTyped((now) => (now === typed ? null : now)) // unless they typed on
       setState("saved")
     } catch (error) {
       setState({ error: messageOf(error) })
     }
+    if (sending.current === typed) sending.current = null
   }
+
+  // Going back or to another file doesn't always leave the field first.
+  const latest = useRef(save)
+  useEffect(() => void (latest.current = save))
+  useEffect(() => () => void latest.current(), [])
 
   return (
     <div className="flex flex-col gap-1">
@@ -129,10 +141,10 @@ function AltText({ file }: { file: MediaItem }) {
         id={id}
         rows={3}
         maxLength={1000}
-        value={text}
+        value={typed ?? file.alt}
         aria-describedby={`${id}-hint`}
         onChange={(event) => {
-          setText(event.target.value)
+          setTyped(event.target.value)
           setState(null)
         }}
         onBlur={() => void save()}
