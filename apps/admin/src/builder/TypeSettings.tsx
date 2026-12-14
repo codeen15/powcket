@@ -1,3 +1,4 @@
+import { PlusIcon } from "@phosphor-icons/react/dist/csr/Plus"
 import { TrashIcon } from "@phosphor-icons/react/dist/csr/Trash"
 import type { BlockDef, EntityDef, SchemaDef } from "@powcket/schema"
 import type { Issue } from "@powcket/schema/validate"
@@ -7,8 +8,11 @@ import { EntityIcon } from "../components/EntityIcon.tsx"
 import { Key } from "../components/Key.tsx"
 import { Field } from "../components/ui/form.tsx"
 import { Input } from "../components/ui/input.tsx"
+import { Select } from "../components/ui/select.tsx"
 import { labelOf } from "../schema/label.ts"
 import { deleteType, renameType, setTypeSettings, type TypeRef } from "./draft.ts"
+import { addGroup, groupOf, placeTypes } from "./menu.ts"
+import { nameOfGroup, NewGroupDialog } from "./NewGroupDialog.tsx"
 import { BAD_NAME, followingName, RENAME_NOTE, unusableName } from "./names.ts"
 import { IconPicker } from "./IconPicker.tsx"
 import { PreviewUrlInput } from "./PreviewUrlInput.tsx"
@@ -16,7 +20,7 @@ import { GROUPS } from "./TypeList.tsx"
 
 const MAX_NAME = 30
 
-/** The selected type's label, name in code, preview page and Delete, above its fields. */
+/** The selected type's label, name in code, preview page, menu group and Delete, above its fields. */
 export function TypeSettings({
   schema,
   typeRef,
@@ -121,6 +125,7 @@ export function TypeSettings({
           onChange={(previewUrl) => onChange(setTypeSettings(schema, typeRef, { previewUrl }))}
         />
       )}
+      {group === "blocks" ? null : <MenuGroupChoice schema={schema} name={name} onChange={onChange} />}
       <div className="flex flex-col items-start gap-1">
         <Key variant="danger" icon={<TrashIcon className="size-4" />} onClick={startDelete}>
           {`Delete ${kind.one}`}
@@ -139,6 +144,43 @@ export function TypeSettings({
           danger
           onCancel={() => setConfirming(false)}
           onConfirm={confirmDelete}
+        />
+      ) : null}
+    </div>
+  )
+}
+
+/** Which group of the left menu the type is in. A new place is at the end of the group. */
+function MenuGroupChoice({ schema, name, onChange }: { schema: SchemaDef; name: string; onChange(schema: SchemaDef): void }) {
+  const [adding, setAdding] = useState(false)
+  return (
+    <div className="flex items-end gap-2">
+      <div className="w-60">
+        <Field label="Menu group">
+          <Select
+            value={groupOf(schema, name) ?? ""}
+            onChange={(event) => onChange(placeTypes(schema, [name], event.target.value === "" ? null : Number(event.target.value)))}
+          >
+            <option value="">None</option>
+            {(schema.menu ?? []).map((group, at) => (
+              <option key={at} value={at}>
+                {nameOfGroup(group)}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      </div>
+      <Key icon={<PlusIcon className="size-4" />} onClick={() => setAdding(true)}>
+        New group
+      </Key>
+      {adding ? (
+        <NewGroupDialog
+          schema={schema}
+          onCancel={() => setAdding(false)}
+          onAdd={(label) => {
+            setAdding(false)
+            onChange(addGroup(schema, label, [name]))
+          }}
         />
       ) : null}
     </div>

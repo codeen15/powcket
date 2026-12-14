@@ -23,9 +23,10 @@ import { addField, addType, countChanges, deleteField, issuesOf, moveField, type
 import { FieldList } from "./FieldList.tsx"
 import { FieldSettings } from "./FieldSettings.tsx"
 import { LockBanner } from "./LockBanner.tsx"
+import { MenuGroups } from "./MenuGroups.tsx"
 import { SaveBar } from "./SaveBar.tsx"
 import { ReloadDialog, SaveDialog } from "./SaveDialog.tsx"
-import { GROUPS, TypeList } from "./TypeList.tsx"
+import { GROUPS, MENU, TypeList } from "./TypeList.tsx"
 import { TypeSettings } from "./TypeSettings.tsx"
 
 type Type = EntityDef | BlockDef
@@ -365,7 +366,9 @@ function Builder({ state, refreshError }: { state: SchemaState; refreshError: st
           onAdd={add}
         />
         <div className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">
-          {ref && type ? (
+          {selection.key === MENU ? (
+            <MenuGroups schema={current} issues={issues} movable={editable} onChange={(schema) => dispatch({ kind: "change", schema })} />
+          ) : ref && type ? (
             <>
               <TypeSettings
                 key={handKey}
@@ -397,28 +400,30 @@ function Builder({ state, refreshError }: { state: SchemaState; refreshError: st
             <p className="text-muted">No content types yet. Add a collection to start.</p>
           )}
         </div>
-        <aside aria-label="Field settings" className="flex w-72 shrink-0 flex-col gap-3 overflow-y-auto border-l border-solid border-line p-4">
-          {ref && field && selection.field ? (
-            <FieldSettings
-              key={fieldHandKey}
-              schema={current}
-              typeRef={ref}
-              name={selection.field}
-              field={field}
-              saved={savedField}
-              following={!savedField && !namedByHand.has(fieldHandKey)}
-              issues={issues}
-              onChange={(schema, renamedTo) => {
-                if (renamedTo) renamedFields.set(`${selection.key}.${selection.field}`, renamedTo)
-                dispatch({ kind: "change", schema })
-              }}
-              onNameEdited={() => markNamedByHand(fieldHandKey)}
-              onDelete={deleteSelectedField}
-            />
-          ) : (
-            <p className="text-muted">Select a field to see its settings.</p>
-          )}
-        </aside>
+        {selection.key === MENU ? null : (
+          <aside aria-label="Field settings" className="flex w-72 shrink-0 flex-col gap-3 overflow-y-auto border-l border-solid border-line p-4">
+            {ref && field && selection.field ? (
+              <FieldSettings
+                key={fieldHandKey}
+                schema={current}
+                typeRef={ref}
+                name={selection.field}
+                field={field}
+                saved={savedField}
+                following={!savedField && !namedByHand.has(fieldHandKey)}
+                issues={issues}
+                onChange={(schema, renamedTo) => {
+                  if (renamedTo) renamedFields.set(`${selection.key}.${selection.field}`, renamedTo)
+                  dispatch({ kind: "change", schema })
+                }}
+                onNameEdited={() => markNamedByHand(fieldHandKey)}
+                onDelete={deleteSelectedField}
+              />
+            ) : (
+              <p className="text-muted">Select a field to see its settings.</p>
+            )}
+          </aside>
+        )}
       </fieldset>
       {checkMessage ? (
         <p role="alert" className="border-t border-solid border-line bg-surface-2 px-pad py-2 text-danger">
@@ -520,7 +525,7 @@ type Selection = { key?: string; ref?: TypeRef; type?: Type; field?: string }
 
 /**
  * What the address selects in the working copy. A renamed type or field is found by its old address. A missing or unknown
- * type means the first type with no field, and a field the type doesn't have means none.
+ * type means the first type with no field, and a field the type doesn't have means none. The menu groups have no type.
  */
 function select(
   schema: SchemaDef,
@@ -529,6 +534,7 @@ function select(
   renamedFields: ReadonlyMap<string, string>,
 ): Selection {
   let key = search.type
+  if (key === MENU) return { key }
   const seen = new Set<string>()
   while (key !== undefined && !findType(schema, key) && renamed.has(key) && !seen.has(key)) {
     seen.add(key)

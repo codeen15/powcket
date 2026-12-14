@@ -74,6 +74,7 @@ test.each<[string, Edit, { path: string; message?: string }]>([
   ["a name of spaces", (s) => (s.menu[0].label = "  "), { path: "menu.0.label", message: "needs a name" }],
   ["a long name", (s) => (s.menu[0].label = "x".repeat(61)), { path: "menu.0.label" }],
   ["a repeated name", (s) => (s.menu[1].label = "News"), { path: "menu.1.label", message: "is the name of another group" }],
+  ["a name that only differs by spaces", (s) => (s.menu[1].label = "News "), { path: "menu.1.label", message: "is the name of another group" }],
   ["no items", (s) => delete s.menu[0].items, { path: "menu.0.items" }],
   ["an unknown setting", (s) => (s.menu[0].groups = []), { path: "menu.0.groups", message: "is not a known setting" }],
 ])("refuses %s", (_name, edit, issue) => {

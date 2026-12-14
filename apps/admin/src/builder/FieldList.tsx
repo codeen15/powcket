@@ -4,7 +4,6 @@ import { CSS } from "@dnd-kit/utilities"
 import type { Icon } from "@phosphor-icons/react"
 import { BracketsCurlyIcon } from "@phosphor-icons/react/dist/csr/BracketsCurly"
 import { CalendarBlankIcon } from "@phosphor-icons/react/dist/csr/CalendarBlank"
-import { DotsSixVerticalIcon } from "@phosphor-icons/react/dist/csr/DotsSixVertical"
 import { HashIcon } from "@phosphor-icons/react/dist/csr/Hash"
 import { ImageIcon } from "@phosphor-icons/react/dist/csr/Image"
 import { LinkSimpleIcon } from "@phosphor-icons/react/dist/csr/LinkSimple"
@@ -16,7 +15,7 @@ import { ToggleLeftIcon } from "@phosphor-icons/react/dist/csr/ToggleLeft"
 import type { Field, SchemaDef } from "@powcket/schema"
 import { Link } from "@tanstack/react-router"
 import { EntityIcon } from "../components/EntityIcon.tsx"
-import { MoveHint, useSortableList, type MovePosition } from "../components/sortable.tsx"
+import { MoveHandle, MoveHint, useSortableList, type MovePosition } from "../components/sortable.tsx"
 import { labelOf } from "../schema/label.ts"
 import { Sep, Tag } from "./Tag.tsx"
 
@@ -146,11 +145,8 @@ function FieldRow({
 }) {
   const label = field.label ?? labelOf(name)
   const TypeIcon = field.type === "relation" ? null : typeIcons[field.type]
-  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
-    id,
-    disabled: !movable,
-    ...(reduceMotion ? { transition: null } : {}),
-  })
+  const sortable = useSortable({ id, disabled: !movable, ...(reduceMotion ? { transition: null } : {}) })
+  const { setNodeRef, transform, transition, isDragging } = sortable
   const moving = isDragging || hint !== null
   return (
     <li
@@ -162,16 +158,7 @@ function FieldRow({
         .join(" ")}
     >
       <div className="flex h-row items-center gap-1 pl-1">
-        <button
-          ref={setActivatorNodeRef}
-          type="button"
-          {...attributes}
-          {...listeners}
-          aria-label={`Move ${label}`}
-          className={`grid h-ctl-sm w-ctl-sm shrink-0 cursor-grab touch-none place-items-center rounded-sm text-muted hover:bg-surface-3 hover:text-text active:cursor-grabbing disabled:cursor-not-allowed disabled:opacity-60 ${focusRing}`}
-        >
-          <DotsSixVerticalIcon aria-hidden="true" weight="bold" className="size-4" />
-        </button>
+        <MoveHandle name={label} sortable={sortable} />
         <Link to="/content-types" search={{ type: typeKey, field: name }} className={`flex h-full min-w-0 flex-1 items-center gap-2 rounded-sm pr-2 ${focusRing}`}>
           <span aria-hidden="true" className="grid size-6 shrink-0 place-items-center rounded-sm bg-surface-3 text-accent-text">
             {TypeIcon ? (

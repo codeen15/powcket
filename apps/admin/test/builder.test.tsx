@@ -85,6 +85,7 @@ it("selects the first type and puts it in the address", async () => {
   expect(list.getByRole("link", { name: /^Authors/ })).not.toHaveAttribute("aria-current")
   for (const group of ["Collections", "Singletons", "Blocks"]) expect(list.getByRole("heading", { name: group })).toBeInTheDocument()
   expect(list.getAllByRole("link").map((link) => link.textContent)).toEqual([
+    "Menu groups, 0 groups",
     "News, 6 fields",
     "Authors, 1 field",
     "Site settings, 1 field",

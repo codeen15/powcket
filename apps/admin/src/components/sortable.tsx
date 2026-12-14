@@ -11,8 +11,9 @@ import {
   type DragStartEvent,
   type UniqueIdentifier,
 } from "@dnd-kit/core"
-import { sortableKeyboardCoordinates } from "@dnd-kit/sortable"
+import { sortableKeyboardCoordinates, type useSortable } from "@dnd-kit/sortable"
 import { ArrowsDownUpIcon } from "@phosphor-icons/react/dist/csr/ArrowsDownUp"
+import { DotsSixVerticalIcon } from "@phosphor-icons/react/dist/csr/DotsSixVertical"
 import { useRef, useState } from "react"
 import { useReducedMotion } from "./useReducedMotion.ts"
 
@@ -96,6 +97,31 @@ export function useSortableList({
     hintFor: (id) => (moving && moving.keyboard && moving.id === id ? { position: moving.position, count: ids.length } : null),
     reduceMotion,
   }
+}
+
+/** The handle that moves an item, by dragging or with the keyboard. */
+export function MoveHandle({
+  name,
+  sortable,
+}: {
+  name: string
+  sortable: Pick<ReturnType<typeof useSortable>, "attributes" | "listeners" | "setActivatorNodeRef">
+}) {
+  return (
+    <button
+      ref={sortable.setActivatorNodeRef}
+      type="button"
+      {...sortable.attributes}
+      {...sortable.listeners}
+      aria-label={`Move ${name}`}
+      className={
+        "grid h-ctl-sm w-ctl-sm shrink-0 cursor-grab touch-none place-items-center rounded-sm text-muted hover:bg-surface-3 hover:text-text active:cursor-grabbing " +
+        "disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-solid focus-visible:outline-(length:--focus-w) focus-visible:outline-focus"
+      }
+    >
+      <DotsSixVerticalIcon aria-hidden="true" weight="bold" className="size-4" />
+    </button>
+  )
 }
 
 /** The line under an item being moved with the keyboard. Screen readers hear the same from dnd-kit's live region, so this is for the eyes only. */

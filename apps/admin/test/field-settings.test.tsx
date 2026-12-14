@@ -164,7 +164,7 @@ it("blocks is not offered inside a block type", async () => {
   await user.keyboard("{Escape}")
 
   // A collection has it
-  await user.click((await screen.findByRole("navigation", { name: "Types" })).querySelector("a")!)
+  await user.click(within(await screen.findByRole("navigation", { name: "Types" })).getByRole("link", { name: /^News/ }))
   await user.click(screen.getByRole("button", { name: "Add field" }))
   expect(within(screen.getByRole("menu", { name: "Field types" })).getByRole("menuitem", { name: "Blocks" })).toHaveAccessibleDescription(
     "A page built from blocks",

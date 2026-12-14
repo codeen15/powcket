@@ -159,9 +159,10 @@ export function parseSchema(input: unknown): ParsedSchema {
   const groupOf = new Map<string, number>()
   for (const [at, { label, items }] of (schema.menu ?? []).entries()) {
     const path = `menu.${at}`
-    if (label.trim() === "") report(`${path}.label`, "needs a name")
-    else if (groupLabels.has(label)) report(`${path}.label`, "is the name of another group")
-    groupLabels.add(label)
+    const shown = label.trim()
+    if (shown === "") report(`${path}.label`, "needs a name")
+    else if (groupLabels.has(shown)) report(`${path}.label`, "is the name of another group")
+    groupLabels.add(shown)
     for (const name of items) {
       const other = groupOf.get(name)
       if (!entities.has(name)) report(`${path}.items`, `there is no collection or singleton named "${name}"`)

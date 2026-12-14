@@ -1,3 +1,4 @@
+import { ListDashesIcon } from "@phosphor-icons/react/dist/csr/ListDashes"
 import { PlusIcon } from "@phosphor-icons/react/dist/csr/Plus"
 import type { SchemaDef } from "@powcket/schema"
 import { Link } from "@tanstack/react-router"
@@ -18,13 +19,16 @@ export const GROUPS: readonly { group: Group; kind: EntityKind; title: string; o
   { group: "blocks", kind: "block", title: "Blocks", one: "block" },
 ]
 
+/** The menu groups in the address, where a type's key would be. */
+export const MENU = "menu"
+
 const row =
   "flex h-nav items-center gap-2 rounded-sm px-2 hover:bg-surface-2 " +
   "focus-visible:outline-solid focus-visible:outline-(length:--focus-w) focus-visible:outline-focus " +
   // The selected type stands out by weight as well as colour
   "aria-[current=page]:bg-accent-soft aria-[current=page]:font-semibold"
 
-/** The left column: every type by group, each with its field count, and a New key per group. The selected type is current. */
+/** The left column: the menu groups, then every type by group, each with its field count, and a New key per group. The selected type is current. */
 export function TypeList({
   schema,
   isUnsaved,
@@ -35,13 +39,27 @@ export function TypeList({
   onAdd(group: Group, label: string): void
 }) {
   const [adding, setAdding] = useState<(typeof GROUPS)[number] | null>(null)
+  const menuGroups = schema.menu?.length ?? 0
 
   return (
     <nav aria-label="Types" className="flex w-50 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-solid border-line px-2.5 py-3">
+      <Link to="/content-types" search={{ type: MENU }} className={`${row} shrink-0`}>
+        {({ isActive }) => (
+          <>
+            <ListDashesIcon aria-hidden="true" weight={isActive ? "fill" : "regular"} className={`size-4 shrink-0 ${isActive ? "text-accent-text" : ""}`} />
+            <span className="truncate">Menu groups</span>
+            <Sep />
+            <span className="ml-auto text-sm font-normal text-muted">
+              {menuGroups}
+              <span className="sr-only">{menuGroups === 1 ? " group" : " groups"}</span>
+            </span>
+          </>
+        )}
+      </Link>
       {GROUPS.map((entry) => {
         const types = Object.entries(schema[entry.group] ?? {})
         return (
-          <section key={entry.group} className="flex flex-col gap-0.5 pt-2.5 first:pt-0">
+          <section key={entry.group} className="flex flex-col gap-0.5 pt-2.5">
             <div className="flex items-center justify-between gap-2 pb-1 pl-2">
               <h2 className="text-sm font-normal text-muted">{entry.title}</h2>
               <Key size="sm" variant="ghost" icon={<PlusIcon className="size-3.5" />} aria-label={`New ${entry.one}`} onClick={() => setAdding(entry)}>

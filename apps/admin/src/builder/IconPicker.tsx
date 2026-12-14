@@ -17,20 +17,38 @@ const words = (name: string) => name.replaceAll("-", " ")
 /**
  * A key that shows a type's icon and opens a dialog to choose another. `value` is the icon's name, or undefined for
  * the kind's default, and choosing the default calls `onChange(undefined)`. The dialog is only rendered, and so the full
- * icon set only fetched, while it is open.
+ * icon set only fetched, while it is open. With `of`, what the icon is for, the key shows only the icon and says the rest.
  */
-export function IconPicker({ kind, value, onChange }: { kind: EntityKind; value: string | undefined; onChange(icon: string | undefined): void }) {
+export function IconPicker({
+  kind,
+  value,
+  of,
+  onChange,
+}: {
+  kind: EntityKind
+  value: string | undefined
+  of?: string
+  onChange(icon: string | undefined): void
+}) {
   const [open, setOpen] = useState(false)
   const labelId = useId()
   const keyId = useId()
+  const chosen = value ? words(value) : "Default"
+  const icon = <EntityIcon kind={kind} name={value} className="size-4" />
   return (
     <div className="flex flex-col gap-1">
-      <Label id={labelId} htmlFor={keyId}>
-        Icon
-      </Label>
-      <Key id={keyId} aria-labelledby={`${labelId} ${keyId}`} icon={<EntityIcon kind={kind} name={value} className="size-4" />} onClick={() => setOpen(true)}>
-        {value ? words(value) : "Default"}
-      </Key>
+      {of === undefined ? (
+        <>
+          <Label id={labelId} htmlFor={keyId}>
+            Icon
+          </Label>
+          <Key id={keyId} aria-labelledby={`${labelId} ${keyId}`} icon={icon} onClick={() => setOpen(true)}>
+            {chosen}
+          </Key>
+        </>
+      ) : (
+        <Key aria-label={`Icon of ${of}: ${chosen}`} title="Choose an icon" icon={icon} onClick={() => setOpen(true)} />
+      )}
       {open ? (
         <IconDialog
           kind={kind}
