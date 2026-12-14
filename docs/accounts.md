@@ -52,8 +52,8 @@ Give the token to the SDK with `createClient<Schema>({ url, token })`.
 | Scope | Can |
 |---|---|
 | `read` (default) | Read published content and the schema |
-| `drafts` | Also read drafts, the list of files and the schema's history |
-| `write` | Also create, change, delete and publish content, and upload and delete files |
+| `drafts` | Also read drafts, releases, the list of files and the schema's history |
+| `write` | Also create, change, delete and publish content, work with releases, and upload and delete files |
 
 A token is shown once, and works until it is removed (under Settings, then Tokens, or with
 `powcket token remove <id>`), even if whoever made it leaves.

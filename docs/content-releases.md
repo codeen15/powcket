@@ -17,8 +17,8 @@ entries, select them in their list and choose Add to release… there. Singleton
 A release publishes **the latest draft** of each entry, so keep editing after you add it. An entry that is live can also
 be taken down by a release: choose Unpublish it when you add it.
 
-An entry can be in one release at a time that hasn't gone out. Adding it to another moves it. While it is in one, the
-editor says which, and when that goes live.
+An entry can be in one upcoming release at a time. Adding it to another moves it. While it is in one, the editor says
+which, and when that goes live.
 
 ## Publish or schedule it
 

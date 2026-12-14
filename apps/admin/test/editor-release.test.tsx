@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router"
-import { render, screen, waitFor, within } from "@testing-library/react"
+import { act, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, expect, it, vi } from "vitest"
 import type { ReleaseRef, ReleaseSummary } from "../src/api/releases.ts"
@@ -67,6 +67,10 @@ async function open(url: string, { live = false, ref = null as ReleaseRef | null
         [`DELETE /api/releases/${id}/items/pages/p1`, () => ((now.ref = null), { data: spring })],
       ]),
     ),
+    "PATCH /api/content/pages/p1": ({ body }) => {
+      now.entry = { ...now.entry, title: body.title, version: now.entry.version + 1 }
+      return { data: now.entry }
+    },
     "POST /api/content/pages/p1/publish": () => {
       now.ref = null
       now.entry = { ...now.entry, publishedVersion: 3, publishedAt: "2026-12-13T10:00:00.000Z" }
@@ -90,7 +94,7 @@ async function open(url: string, { live = false, ref = null as ReleaseRef | null
   await router.load()
   const sent = (key: string) =>
     mock.mock.calls.filter(([to, init]) => `${init?.method ?? "GET"} ${String(to)}` === key).map(([, init]) => JSON.parse(String(init?.body)))
-  return { router, sent, user: userEvent.setup() }
+  return { router, sent, now, user: userEvent.setup() }
 }
 
 const details = async () => within(await screen.findByRole("complementary", { name: "Details" }))
@@ -222,4 +226,24 @@ it("a singleton in a release shows the banner too", async () => {
 it("a new entry can't be added before it is saved", async () => {
   await open("/admin/c/pages/new")
   expect((await details()).getByRole("button", { name: "Add to release…" })).toBeDisabled()
+})
+
+it("shows the entry as published once its release has gone out, and keeps what is typed", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  try {
+    const { now } = await open("/admin/c/pages/p1", { ref: refTo(spring) })
+    await banner()
+    expect((await details()).getByRole("heading", { name: "Draft" })).toBeInTheDocument()
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    await user.type(screen.getByRole("textbox", { name: "Title" }), "!")
+    await waitFor(() => expect(screen.getByTestId("save-state")).toHaveTextContent("Saved"))
+    // The scheduler publishes it, and nobody touches this page.
+    now.ref = null
+    now.entry = { ...now.entry, publishedVersion: 3, publishedAt: "2026-12-13T10:00:00.000Z" }
+    await act(() => vi.advanceTimersByTimeAsync(16_000))
+    await waitFor(async () => expect((await details()).getByRole("heading", { name: "Changed" })).toBeInTheDocument())
+    expect(screen.getByRole("textbox", { name: "Title" })).toHaveValue("Home!")
+  } finally {
+    vi.useRealTimers()
+  }
 })

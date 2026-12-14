@@ -64,6 +64,8 @@ export type EntryEditor = {
   remove(): Promise<boolean>
   /** Loads the entry again, dropping every change not saved. */
   reload(): Promise<void>
+  /** Asks the server which version is live, after a release may have changed that. Keeps every value as it is. */
+  refreshPublished(): Promise<void>
   /** After a stale save: saves this person's changes over the newer version, then shows the result. */
   overwrite(): Promise<void>
   retry(): void
@@ -595,6 +597,12 @@ export function useEntryEditor(target: EditorTarget, options: { onCreated?(id: s
     }
   }
 
+  async function refreshPublished() {
+    if (r.leaving || (kind === "collection" && r.id === undefined)) return
+    const loaded = await fetchEntry().catch(() => null) // the next save or reload says it too
+    if (loaded) setEntry((current) => (current ? { ...current, publishedVersion: loaded.publishedVersion, publishedAt: loaded.publishedAt } : current))
+  }
+
   /** After a save found a newer version. A publish that found one offers only Reload, so nothing is published unseen. */
   async function overwrite() {
     const autosave = r.autosave
@@ -631,6 +639,7 @@ export function useEntryEditor(target: EditorTarget, options: { onCreated?(id: s
     unpublish,
     remove,
     reload,
+    refreshPublished,
     overwrite,
     retry: () => r.autosave?.retry(),
     loggedIn,

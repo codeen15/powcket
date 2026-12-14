@@ -145,6 +145,15 @@ function EntryEditorScreen({ target, entity, onCreated }: { target: EditorTarget
   const refs = useQuery({ ...releaseRefsQuery(collection), refetchInterval: 15_000 })
   const entryId = singleton ? null : editor.id()
   const inRelease = refs.data?.find((ref) => ref.entryId === entryId) ?? null
+  const releaseId = inRelease?.release.id
+  const lastReleaseId = useRef(releaseId)
+  useEffect(() => {
+    // It left that release, maybe because the release went out. Then the entry is live, and this page has to say so.
+    if (lastReleaseId.current !== undefined && lastReleaseId.current !== releaseId) void editor.refreshPublished()
+    lastReleaseId.current = releaseId
+    // Only when the release changes: `editor` is new on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [releaseId])
   const refreshReleases = () => queryClient.invalidateQueries({ queryKey: RELEASES_KEY })
   const add = useMutation({
     mutationFn: async ({ picked, action }: { picked: PickedRelease; action: ReleaseAction }) => {
