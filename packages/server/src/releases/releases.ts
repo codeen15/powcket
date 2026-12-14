@@ -1,8 +1,8 @@
 import type { UpdatedBy } from "@powcket/schema"
-import { isStorableText, type Issue, type ParsedEntity, type ParsedSchema } from "@powcket/schema/validate"
+import { isStorableText, normalizeDate, type Issue, type ParsedEntity, type ParsedSchema } from "@powcket/schema/validate"
 import type { Kysely } from "kysely"
 import { actorValue, namesOf, type Actor } from "../content/actors.ts"
-import { SINGLETON_ID, type Batch, type Store } from "../content/store.ts"
+import { SINGLETON_ID, type Batch, type BatchItem, type Store } from "../content/store.ts"
 import type { Db } from "../db/open.ts"
 import { ApiError } from "../errors.ts"
 import { RELEASE_ITEMS, RELEASES } from "./tables.ts"
@@ -74,6 +74,24 @@ export interface Releases {
   entries(type: string): Promise<ReleaseRef[]>
   /** Takes an entry out of its release. For `leaveRelease` of `createStore`. */
   leave(trx: Kysely<any>, entity: ParsedEntity, id: string): Promise<void>
+  /**
+   * Publishes the latest draft of every entry, or nothing. The answer is the release as it ends up, `published` or
+   * `failed`. The scheduler gives its `claimId`, and nothing happens if another server has taken over. Without one, a
+   * release that is published or being published is a `conflict`.
+   */
+  publish(id: string, by: Actor | null, options?: { claimId?: string; now?: Date }): Promise<Release>
+  /** `input` is `{ at }`, a time in the future with its offset. */
+  schedule(id: string, input: unknown, by: Actor, now?: Date): Promise<Release>
+  unschedule(id: string): Promise<Release>
+}
+
+/** Ends the transaction of a release that can't go out. */
+class Refused extends Error {
+  readonly problems: ReleaseProblem[]
+  constructor(problems: ReleaseProblem[]) {
+    super("The release can't be published")
+    this.problems = problems
+  }
 }
 
 /** `store` publishes the entries, so it has to serve the same schema. */
@@ -93,8 +111,8 @@ export function createReleases(db: Db, schema: ParsedSchema, store: Store): Rele
 
   async function lockToChange(trx: Kysely<any>, id: string): Promise<any> {
     const row = await lock(trx, id)
-    if (row.status === "published") throw new ApiError("conflict", "This release is already published")
-    if (row.status === "publishing") throw new ApiError("conflict", "This release is being published right now")
+    if (row.status === "published") throw isPublished()
+    if (row.status === "publishing") throw isPublishing()
     return row
   }
 
@@ -124,7 +142,7 @@ export function createReleases(db: Db, schema: ParsedSchema, store: Store): Rele
     problems: row.problems === null ? [] : JSON.parse(row.problems),
   })
 
-  async function itemOf(batch: Batch, row: any, names: Map<string, UpdatedBy>, isPublished: boolean): Promise<ReleaseItem> {
+  async function itemOf(batch: Batch, row: any, names: Map<string, UpdatedBy>, isDone: boolean): Promise<ReleaseItem> {
     const entity = entitiesById.get(row.entityId)
     const item: ReleaseItem = {
       type: entity?.name ?? null,
@@ -137,7 +155,7 @@ export function createReleases(db: Db, schema: ParsedSchema, store: Store): Rele
       issues: [],
       publishedVersion: row.publishedVersion === null ? null : Number(row.publishedVersion),
     }
-    if (isPublished) return { ...item, notes: item.publishedVersion === null ? ["gone"] : [] }
+    if (isDone) return { ...item, notes: item.publishedVersion === null ? ["gone"] : [] }
     const check = entity ? await batch.check({ entity, id: row.entryId, action: row.action }) : { gone: true as const }
     if (check.gone) return { ...item, notes: ["gone"] }
     if (check.version !== Number(row.addedVersion)) item.notes.push("changed")
@@ -285,7 +303,113 @@ export function createReleases(db: Db, schema: ParsedSchema, store: Store): Rele
     },
 
     leave,
+
+    async publish(id, by, { claimId, now = new Date() } = {}) {
+      const time = now.toISOString()
+      /** False if another server took over from the one with this claim. */
+      const isOurs = (row: any): boolean => {
+        if (claimId !== undefined) return row.status === "publishing" && row.claimId === claimId
+        if (row.status === "published") throw isPublished()
+        if (row.status === "publishing" && row.claimedUntil > time) throw isPublishing()
+        return true
+      }
+      // Publishing by hand replaces the schedule, so only a release that went out on schedule still has its time.
+      const ended = { claimId: null, claimedUntil: null, ...(claimId === undefined && { publishAt: null, scheduledBy: null }) }
+      const titles = new Map<string, string | null>()
+      const keyOf = (type: string, entryId: string) => `${type}/${entryId}`
+      const problemOf = (type: string, entryId: string, { path, message }: Issue): ReleaseProblem => ({
+        type,
+        entryId: schema.entities.get(type)!.kind === "singleton" ? null : entryId,
+        title: titles.get(keyOf(type, entryId)) ?? null,
+        message,
+        path,
+      })
+
+      let problems: ReleaseProblem[]
+      try {
+        await store.batch(async (batch, trx) => {
+          const row = await lock(trx, id)
+          if (!isOurs(row)) return
+          // Locked before the entries, as `leaveRelease` does, so an entry published on its own waits or has left already.
+          const items = await (db.kind === "postgres" ? itemsOf(trx, id).forUpdate() : itemsOf(trx, id)).execute()
+          if (items.length === 0) {
+            if (claimId === undefined) throw noEntries()
+            throw new Refused([{ type: null, entryId: null, title: null, message: "The release has no entries" }])
+          }
+
+          const ready: (BatchItem & { version: number })[] = []
+          const found: ReleaseProblem[] = []
+          for (const { entityId, entryId, action } of items) {
+            const entity = entitiesById.get(entityId)
+            if (!entity) continue
+            const check = await batch.check({ entity, id: entryId, action }, { lock: true })
+            if (check.gone) continue
+            titles.set(keyOf(entity.name, entryId), check.title)
+            found.push(...check.issues.map((issue) => problemOf(entity.name, entryId, issue)))
+            ready.push({ entity, id: entryId, action, version: check.version })
+          }
+          if (found.length > 0) throw new Refused(found)
+
+          await batch.apply(ready, by ?? actorOf(row.scheduledBy))
+          await trx.updateTable(RELEASE_ITEMS).set({ active: null }).where("releaseId", "=", id).execute()
+          for (const { entity, id: entryId, version } of ready)
+            await trx
+              .updateTable(RELEASE_ITEMS)
+              .set({ publishedVersion: version, title: titles.get(keyOf(entity.name, entryId)) })
+              .where("releaseId", "=", id)
+              .where("entityId", "=", entity.id)
+              .where("entryId", "=", entryId)
+              .execute()
+          await trx
+            .updateTable(RELEASES)
+            .set({ ...ended, status: "published", active: null, problems: null, publishedAt: time, publishedBy: actorValue(by) })
+            .where("id", "=", id)
+            .execute()
+        })
+        return get(id)
+      } catch (error) {
+        const { type, id: entryId } = error instanceof ApiError && error.code === "conflict" ? (error.extra as { type?: string; id?: string }) : {}
+        if (error instanceof Refused) problems = error.problems
+        else if (type !== undefined && entryId !== undefined) problems = (error as ApiError).issues.map((issue) => problemOf(type, entryId, issue))
+        else throw error
+      }
+      await kysely.transaction().execute(async (trx) => {
+        if (!isOurs(await lock(trx, id))) return
+        await trx.updateTable(RELEASES).set({ ...ended, status: "failed", problems: JSON.stringify(problems) }).where("id", "=", id).execute()
+      })
+      return get(id)
+    },
+
+    async schedule(id, input, by, now = new Date()) {
+      const { at } = objectOf(input, ["at"])
+      // Without an offset it isn't clear which moment is meant.
+      const publishAt = typeof at === "string" && at.includes("T") ? normalizeDate(at) : undefined
+      if (publishAt === undefined) throw invalid("at", 'must be a time with its offset, such as "2030-01-31T09:00:00+08:00"')
+      if (publishAt <= now.toISOString()) throw invalid("at", "must be in the future")
+      await kysely.transaction().execute(async (trx) => {
+        await lockToChange(trx, id)
+        if (!(await itemsOf(trx, id).limit(1).executeTakeFirst())) throw noEntries()
+        const values = { status: "scheduled", publishAt, scheduledBy: actorValue(by), problems: null }
+        await trx.updateTable(RELEASES).set(values).where("id", "=", id).execute()
+      })
+      return get(id)
+    },
+
+    async unschedule(id) {
+      await kysely.transaction().execute(async (trx) => {
+        const { status } = await lockToChange(trx, id)
+        if (status !== "scheduled") throw new ApiError("conflict", "This release isn't scheduled")
+        await trx.updateTable(RELEASES).set({ status: "open", publishAt: null, scheduledBy: null }).where("id", "=", id).execute()
+      })
+      return get(id)
+    },
   }
+}
+
+/** The reverse of `actorValue`. */
+function actorOf(value: string | null): Actor | null {
+  const [kind, id] = value?.split(":") ?? []
+  return (kind === "user" || kind === "token") && id ? { kind, id } : null
 }
 
 async function leave(trx: Kysely<any>, entity: ParsedEntity, id: string): Promise<void> {
@@ -293,6 +417,9 @@ async function leave(trx: Kysely<any>, entity: ParsedEntity, id: string): Promis
 }
 
 const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
+const isPublished = () => new ApiError("conflict", "This release is already published")
+const isPublishing = () => new ApiError("conflict", "This release is being published right now")
+const noEntries = () => new ApiError("invalid", "Add an entry to this release first")
 const noRelease = () => new ApiError("not_found", "There is no release with this id")
 const invalid = (path: string, message: string) => new ApiError("invalid", `"${path}" ${message}`, [{ path, message }])
 const nameTaken = () => invalid("name", "is already used by another release")

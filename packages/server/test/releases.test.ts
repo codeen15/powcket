@@ -203,4 +203,144 @@ describeEachDb("releases", (open) => {
     await set("scheduled")
     expect((await releases.addItem(id, item, by)).items).toBe(2)
   })
+
+  test("publishes every item at once, as the latest draft", async () => {
+    const { store, releases, events, release, post, livePost, by } = await setUp(open)
+    const [a, old] = [await post("A"), await livePost("Old")]
+    const id = await release("R", a)
+    await releases.addItem(id, { type: "posts", id: old, action: "unpublish" }, by)
+    await store.update("posts", a, { title: "A, edited" })
+    events.length = 0
+    const published = await releases.publish(id, by)
+    expect(published).toMatchObject({ status: "published", publishedBy: { name: "Aina" }, publishAt: null, late: false, problems: [] })
+    expect(published.publishedAt).toMatch(/Z$/)
+    expect(published.list.map(({ entryId, publishedVersion, notes }) => [entryId, publishedVersion, notes]).sort()).toEqual([[a, 2, []], [old, 1, []]].sort())
+    expect((await store.find("posts", {})).map((entry) => entry.title)).toEqual(["A, edited"])
+    expect(events.map(({ event }) => event).sort()).toEqual(["entry.published", "entry.unpublished"])
+    expect(await releases.entries("posts")).toEqual([])
+    // The name and the entry are free again, and the record keeps the entry's name when it is deleted.
+    const next = await release("R", a)
+    expect((await releases.get(next)).items).toBe(1)
+    await store.delete("posts", a)
+    expect((await releases.get(id)).list.find(({ entryId }) => entryId === a)).toMatchObject({ title: "A, edited", notes: [] })
+    expect(await failure(releases.publish(id, by))).toEqual({ code: "conflict", paths: [] })
+  })
+
+  test("one item that can't be published fails the whole release", async () => {
+    const { store, releases, events, release, post, by } = await setUp(open)
+    const [a, b] = [await post("A"), await post(null, { slug: "b" })]
+    const id = await release("R", a, b)
+    const failed = await releases.publish(id, by)
+    expect(failed).toMatchObject({ status: "failed", publishedAt: null, publishedBy: null, items: 2 })
+    expect(failed.problems).toEqual([{ type: "posts", entryId: b, title: null, message: expect.any(String), path: "title" }])
+    expect(await store.count("posts", {})).toBe(0)
+    expect(events).toEqual([])
+    expect((await releases.list())[0]).toMatchObject({ status: "failed", problems: [{ entryId: b }] })
+  })
+
+  test("a field that became required since an entry was added fails the release", async () => {
+    const { db, release, post, by } = await setUp(open)
+    const id = await release("R", await post("A"))
+    const { companies, authors, tags, posts } = blogSchema.collections
+    const rating = { ...posts.fields.rating, required: true }
+    const stricter = withCollections({ companies, authors, tags, posts: { ...posts, fields: { ...posts.fields, rating } } })
+    const { store, releases } = serve(db, stricter)
+    expect(await releases.publish(id, by)).toMatchObject({ status: "failed", problems: [{ type: "posts", title: "A", path: "rating" }] })
+    expect(await store.count("posts", {})).toBe(0)
+  })
+
+  test("a unique clash with an entry outside fails the release, which can go out once that is fixed", async () => {
+    const { store, releases, release, post, livePost, by } = await setUp(open)
+    const taken = await livePost("Taken")
+    await store.update("posts", taken, { slug: "moved" })
+    const [a, b] = [await post("A"), await post("B", { slug: "taken" })]
+    const id = await release("R", a, b)
+    expect(await releases.publish(id, by)).toMatchObject({
+      status: "failed",
+      problems: [{ type: "posts", entryId: b, title: "B", path: "slug", message: "is already used by another entry" }],
+    })
+    expect(await store.count("posts", {})).toBe(1)
+    await store.update("posts", b, { slug: "b" })
+    expect(await releases.publish(id, by)).toMatchObject({ status: "published", problems: [] })
+    expect(await store.count("posts", {})).toBe(3)
+  })
+
+  test("items whose type is gone are left out and listed", async () => {
+    const { db, store, releases, release, by } = await setUp(open)
+    const [page, tag] = [await store.create("pages", { title: "About" }), await store.create("tags", { name: "red" })]
+    const id = await release("R")
+    await releases.addItem(id, { type: "pages", id: page.id, action: "publish" }, by)
+    await releases.addItem(id, { type: "tags", id: tag.id, action: "publish" }, by)
+    const after = serve(db, withCollections({ tags: blogSchema.collections.tags }))
+    const published = await after.releases.publish(id, by)
+    expect(published.status).toBe("published")
+    expect(published.list.map(({ type, title, notes, publishedVersion }) => ({ type, title, notes, publishedVersion }))).toEqual(
+      expect.arrayContaining([
+        { type: null, title: "About", notes: ["gone"], publishedVersion: null },
+        { type: "tags", title: "red", notes: [], publishedVersion: 1 },
+      ]),
+    )
+    expect(await after.store.count("tags", {})).toBe(1)
+  })
+
+  test("an empty release can't be published or scheduled", async () => {
+    const { releases, release, by } = await setUp(open)
+    const id = await release("R")
+    expect(await failure(releases.publish(id, by))).toMatchObject({ code: "invalid" })
+    expect(await failure(releases.schedule(id, { at: "2030-01-01T00:00:00Z" }, by))).toMatchObject({ code: "invalid" })
+    expect((await releases.get(id)).status).toBe("open")
+  })
+
+  test("publishing doesn't make the editor's next save stale", async () => {
+    const { store, releases, release, post, by } = await setUp(open)
+    const a = await post("A")
+    const [{ version }] = (await store.find("posts", { stage: "draft" })) as any
+    await releases.publish(await release("R", a), by)
+    expect(await store.update("posts", a, { title: "B" }, { version })).toMatchObject({ version: version + 1, publishedVersion: version })
+  })
+
+  const claim = (db: Db, id: string, claimId: string, claimedUntil: string, more: object = {}) =>
+    db.kysely.updateTable(RELEASES).set({ status: "publishing", claimId, claimedUntil, ...more }).where("id", "=", id).execute()
+
+  test("a claim that isn't ours publishes nothing", async () => {
+    const { db, store, releases, release, post, by } = await setUp(open)
+    const id = await release("R", await post("A"))
+    await claim(db, id, "other", "2999-01-01T00:00:00.000Z")
+    expect(await releases.publish(id, null, { claimId: "mine" })).toMatchObject({ status: "publishing" })
+    expect(await failure(releases.publish(id, by))).toEqual({ code: "conflict", paths: [] })
+    expect(await store.count("posts", {})).toBe(0)
+    await claim(db, id, "other", "2020-01-01T00:00:00.000Z") // that server crashed
+    expect(await releases.publish(id, by)).toMatchObject({ status: "published" })
+  })
+
+  test("with a claim it publishes as whoever scheduled it, and an empty release fails", async () => {
+    const { db, store, releases, release, post, by } = await setUp(open)
+    const a = await post("A")
+    const [full, empty] = [await release("Full", a), await release("Empty")]
+    const now = new Date("2030-01-01T00:00:10.000Z")
+    for (const id of [full, empty])
+      await claim(db, id, "mine", "2999-01-01T00:00:00.000Z", { publishAt: "2030-01-01T00:00:00.000Z", scheduledBy: `user:${by.id}` })
+    expect(await releases.publish(full, null, { claimId: "mine", now })).toMatchObject({
+      status: "published", publishAt: "2030-01-01T00:00:00.000Z", publishedAt: now.toISOString(), scheduledBy: { name: "Aina" }, publishedBy: null, late: false,
+    })
+    expect((await store.find("posts", { stage: "draft" }))[0]).toMatchObject({ updatedBy: { name: "Aina" }, publishedVersion: 1 })
+    expect(await releases.publish(empty, null, { claimId: "mine", now })).toMatchObject({
+      status: "failed", problems: [{ type: null, entryId: null, title: null, message: "The release has no entries" }],
+    })
+  })
+
+  test("schedule needs a time in the future, with an offset", async () => {
+    const { db, releases, release, post, by } = await setUp(open)
+    const id = await release("R", await post("A"))
+    for (const at of ["2020-01-01T00:00:00Z", "2030-01-01T09:00", "2030-01-01", "2030-02-30T09:00:00Z", "soon", 5, undefined])
+      expect([at, await failure(releases.schedule(id, { at }, by))]).toEqual([at, { code: "invalid", paths: ["at"] }])
+    expect(await releases.schedule(id, { at: "2030-01-01T09:00:00+08:00" }, by)).toMatchObject({
+      status: "scheduled", publishAt: "2030-01-01T01:00:00.000Z", scheduledBy: { name: "Aina" },
+    })
+    expect((await releases.schedule(id, { at: "2031-01-01T09:00Z" }, by)).publishAt).toBe("2031-01-01T09:00:00.000Z")
+    expect(await releases.unschedule(id)).toMatchObject({ status: "open", publishAt: null, scheduledBy: null })
+    expect(await failure(releases.unschedule(id))).toEqual({ code: "conflict", paths: [] })
+    await db.kysely.updateTable(RELEASES).set({ status: "failed", problems: "[]" }).where("id", "=", id).execute()
+    expect(await releases.schedule(id, { at: "2031-01-01T09:00Z" }, by)).toMatchObject({ status: "scheduled", problems: [] })
+  })
 })
