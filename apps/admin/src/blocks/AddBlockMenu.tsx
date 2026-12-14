@@ -29,7 +29,7 @@ export function AddBlockMenu({ allow, defs, onPick, onClose }: AddBlockMenuProps
   const wanted = text.trim().toLowerCase()
   const options = allow
     .filter((type) => defs[type] !== undefined)
-    .map((type) => ({ type, label: labelOf(type), def: defs[type]! }))
+    .map((type) => ({ type, label: labelOf(type, defs[type]), def: defs[type]! }))
     .filter((option) => wanted === "" || option.label.toLowerCase().includes(wanted) || option.type.toLowerCase().includes(wanted))
   const current = Math.min(active, Math.max(options.length - 1, 0))
 
@@ -93,7 +93,7 @@ export function AddBlockMenu({ allow, defs, onPick, onClose }: AddBlockMenuProps
             </span>
             <span className="flex min-w-0 flex-col">
               <span data-label>{option.label}</span>
-              <small className="truncate text-sm font-normal text-muted">{Object.keys(option.def.fields).map(labelOf).join(", ")}</small>
+              <small className="truncate text-sm font-normal text-muted">{Object.entries(option.def.fields).map(([name, field]) => labelOf(name, field)).join(", ")}</small>
             </span>
           </CommandItem>
         ))}

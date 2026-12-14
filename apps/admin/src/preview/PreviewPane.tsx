@@ -1,6 +1,7 @@
 import { ArrowClockwiseIcon } from "@phosphor-icons/react/dist/csr/ArrowClockwise"
 import { ArrowSquareOutIcon } from "@phosphor-icons/react/dist/csr/ArrowSquareOut"
 import { XIcon } from "@phosphor-icons/react/dist/csr/X"
+import type { EntityDef } from "@powcket/schema"
 import { useId, useState } from "react"
 import { Key } from "../components/Key.tsx"
 import { PreviewProblem } from "./PreviewProblem.tsx"
@@ -15,6 +16,7 @@ export default function PreviewPane({
   id,
   version,
   title,
+  fields,
   onClose,
 }: {
   type: string
@@ -22,6 +24,8 @@ export default function PreviewPane({
   id: string | undefined
   version: number
   title: string
+  /** The fields of the type, for what they are called. */
+  fields: EntityDef["fields"]
   onClose(): void
 }) {
   const { preview, element, heard, onLoad, reload } = usePreview({ type, id, version })
@@ -77,7 +81,7 @@ export default function PreviewPane({
         ) : (
           <div className="flex-1 p-pad">
             {preview.kind === "problem" ? (
-              <PreviewProblem problem={preview.problem} onRetry={reload} />
+              <PreviewProblem problem={preview.problem} fields={fields} onRetry={reload} />
             ) : (
               <p role="status" className="text-muted">
                 Loading preview

@@ -60,7 +60,7 @@ export function MediaInput({ name, field, value, onChange, issues }: FieldProps<
     </Key>
   )
   return (
-    <FieldShell label={labelOf(name)} required={field.required} issues={issues}>
+    <FieldShell label={labelOf(name, field)} required={field.required} issues={issues}>
       {({ id: controlId, "aria-describedby": describedBy, "aria-invalid": invalid }, labelId) => (
         // The label's `for` can't reach several buttons, so the group takes the label instead.
         <div ref={group} id={controlId} role="group" aria-labelledby={labelId} aria-describedby={describedBy} aria-invalid={invalid}>

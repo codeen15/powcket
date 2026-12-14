@@ -6,7 +6,7 @@ import { CommandEmpty, CommandInput, CommandItem, CommandList } from "../compone
 import { Dialog } from "../components/ui/dialog.tsx"
 import { Key } from "../components/Key.tsx"
 import { SEARCH_DELAY } from "../list/controls.tsx"
-import { labelOf } from "../schema/label.ts"
+import { labelInSentence, labelOf } from "../schema/label.ts"
 import { titleField } from "../schema/title.ts"
 import { useSchema } from "../schema/useSchema.ts"
 
@@ -95,13 +95,13 @@ export function EntryPicker({ collection, multiple, selected = [], onPick, onClo
   return (
     <Dialog labelledBy={headingId} onClose={onClose}>
       <h2 id={headingId} className="text-lg font-semibold">
-        Choose from {labelOf(collection)}
+        Choose from {labelOf(collection, entity)}
       </h2>
       {title !== null ? (
         <CommandInput
           data-autofocus
-          aria-label={`Search by ${labelOf(title).toLowerCase()}`}
-          placeholder={`Search by ${labelOf(title).toLowerCase()}`}
+          aria-label={`Search by ${labelInSentence(title, entity.fields[title])}`}
+          placeholder={`Search by ${labelInSentence(title, entity.fields[title])}`}
           aria-controls={listId}
           value={text}
           onChange={(event) => {

@@ -1,3 +1,4 @@
+import type { EntityDef } from "@powcket/schema"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import type { PreviewAnswer } from "../api/preview.ts"
@@ -13,8 +14,8 @@ export type Problem =
   /** The browser refused the frame: this page is older than the website address, or the website led elsewhere. */
   | { refused: "outdated" | "elsewhere" }
 
-/** The reason in words, with what can be done about it. */
-export function PreviewProblem({ problem, onRetry }: { problem: Problem; onRetry(): void }) {
+/** The reason in words, with what can be done about it. `fields` are the entry's, for what they are called. */
+export function PreviewProblem({ problem, fields, onRetry }: { problem: Problem; fields: EntityDef["fields"]; onRetry(): void }) {
   const isOwner = useQuery(authQuery).data?.user?.role === "owner"
   if ("failed" in problem)
     return (
@@ -52,7 +53,7 @@ export function PreviewProblem({ problem, onRetry }: { problem: Problem; onRetry
     ) : (
       <p role="status">An owner has to set the website address first.</p>
     )
-  return <p role="status">{problem.needs === "values" ? `Fill in ${problem.fields.map(labelOf).join(" and ")} to see the preview.` : WORDS[problem.needs]}</p>
+  return <p role="status">{problem.needs === "values" ? `Fill in ${problem.fields.map((name) => labelOf(name, fields[name])).join(" and ")} to see the preview.` : WORDS[problem.needs]}</p>
 }
 
 const WORDS = {

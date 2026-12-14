@@ -28,7 +28,7 @@ function BlocksInput(props: FieldProps<unknown>) {
   const labelId = useId()
   const label = (
     <span id={labelId} className="text-sm font-semibold text-text">
-      {labelOf(props.name)}
+      {labelOf(props.name, props.field)}
     </span>
   )
   return (
@@ -71,7 +71,7 @@ const inputs: Partial<Record<Field["type"], Input>> = {
 
 function Unsupported({ name, field }: FieldProps<unknown>) {
   return (
-    <FieldShell label={labelOf(name)} required={field.required} issues={[]}>
+    <FieldShell label={labelOf(name, field)} required={field.required} issues={[]}>
       {({ id, "aria-describedby": describedBy }) => (
         <output id={id} aria-describedby={describedBy} className="text-base text-muted">
           This field type can't be edited here yet.

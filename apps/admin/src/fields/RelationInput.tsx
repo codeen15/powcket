@@ -80,7 +80,7 @@ export function RelationInput({ name, field, value, onChange, issues }: FieldPro
 
   if (!entity) {
     return (
-      <FieldShell label={labelOf(name)} required={field.required} issues={issues}>
+      <FieldShell label={labelOf(name, field)} required={field.required} issues={issues}>
         {({ id, "aria-describedby": describedBy }) => (
           <output id={id} aria-describedby={describedBy} className="text-base text-muted">
             This field points at a collection that is not in the schema.
@@ -107,7 +107,7 @@ export function RelationInput({ name, field, value, onChange, issues }: FieldPro
   const row = "flex min-h-ctl items-center gap-2 rounded-sm border border-solid border-line bg-surface px-2 text-base text-text"
 
   return (
-    <FieldShell label={labelOf(name)} required={field.required} issues={issues}>
+    <FieldShell label={labelOf(name, field)} required={field.required} issues={issues}>
       {({ id, "aria-describedby": describedBy, "aria-invalid": invalid }, labelId) => (
         // The label's `for` cannot reach a button that has its own name, so the group takes the label instead.
         <div id={id} role="group" aria-labelledby={labelId} aria-describedby={describedBy} aria-invalid={invalid} className="flex flex-col gap-2">
@@ -135,7 +135,7 @@ export function RelationInput({ name, field, value, onChange, issues }: FieldPro
                 ref={opener}
                 size="sm"
                 className="min-w-0 flex-1 justify-start truncate"
-                aria-label={`${labelOf(name)}: ${nameOf(refs[0])}, change`}
+                aria-label={`${labelOf(name, field)}: ${nameOf(refs[0])}, change`}
                 onClick={() => setOpen(true)}
               >
                 {shown(refs[0])}

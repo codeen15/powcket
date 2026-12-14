@@ -134,7 +134,7 @@ export function JsonInput({ name, field, value, onChange, issues }: FieldProps<u
     setProblem(null)
   }
   return (
-    <FieldShell label={labelOf(name)} required={field.required} issues={problem ? [problem, ...issues] : issues}>
+    <FieldShell label={labelOf(name, field)} required={field.required} issues={problem ? [problem, ...issues] : issues}>
       {(control) => (
         <Textarea
           {...control}

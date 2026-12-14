@@ -20,7 +20,8 @@ import {
 import { Confirm } from "../components/Confirm.tsx"
 import { Key } from "../components/Key.tsx"
 import { PageBar } from "../components/PageBar.tsx"
-import { labelOf } from "../schema/label.ts"
+import { typeLabel } from "../schema/label.ts"
+import { useSchema } from "../schema/useSchema.ts"
 import { NameDialog } from "./NameDialog.tsx"
 import { ScheduleDialog } from "./ScheduleDialog.tsx"
 import { formatScheduled } from "./time.ts"
@@ -51,6 +52,7 @@ export function ReleasePage() {
 
 /** `now` is when the release was read, so each answer is judged by its own time. */
 function Loaded({ release, now }: { release: Release; now: number }) {
+  const schema = useSchema()
   const { id, name, status, list } = release
   const queryClient = useQueryClient()
   const navigate = useNavigate()
@@ -173,9 +175,9 @@ function Loaded({ release, now }: { release: Release; now: number }) {
           <tbody>
             {list.map((item) => (
               <tr key={`${item.type}/${item.entryId}`}>
-                <td className={`${cell} text-muted`}>{item.type === null ? "Deleted type" : labelOf(item.type)}</td>
+                <td className={`${cell} text-muted`}>{item.type === null ? "Deleted type" : typeLabel(schema, item.type)}</td>
                 <td className={cell}>
-                  {item.type === null || item.notes.includes("gone") ? nameOf(item) : <EntryLink type={item.type} entryId={item.entryId} title={item.title} />}
+                  {item.type === null || item.notes.includes("gone") ? nameOf(schema, item) : <EntryLink type={item.type} entryId={item.entryId} title={item.title} />}
                 </td>
                 <td className={cell}>{item.action === "publish" ? "Publish" : "Unpublish"}</td>
                 <td className={cell}>
@@ -186,7 +188,7 @@ function Loaded({ release, now }: { release: Release; now: number }) {
                     {item.type === null ? null : (
                       <Key
                         size="sm"
-                        aria-label={`Remove ${nameOf(item)}`}
+                        aria-label={`Remove ${nameOf(schema, item)}`}
                         disabled={busy}
                         onClick={() => {
                           forget()
@@ -282,6 +284,7 @@ function about({ status, publishAt, publishedAt, scheduledBy, publishedBy, late 
 
 /** Why nothing went out, with a way to each entry. */
 function Problems({ release: { problems, publishAt } }: { release: Release }) {
+  const schema = useSchema()
   return (
     <div role="alert" className="flex gap-3 border-b border-solid border-line bg-surface-2 px-pad py-2">
       <WarningIcon aria-hidden="true" weight="bold" className="mt-0.5 size-4 shrink-0 text-danger" />
@@ -298,7 +301,7 @@ function Problems({ release: { problems, publishAt } }: { release: Release }) {
                   {": "}
                 </>
               )}
-              {path === undefined ? message : issueWords({ path, message })}
+              {path === undefined ? message : issueWords({ path, message }, schema, type)}
             </li>
           ))}
         </ul>
@@ -309,10 +312,11 @@ function Problems({ release: { problems, publishAt } }: { release: Release }) {
 
 /** What there is to know about an entry before publishing, or what became of it. */
 function Notes({ item, published }: { item: ReleaseItem; published: boolean }) {
+  const schema = useSchema()
   const lines = item.notes.flatMap((note): { text: string; warn?: boolean }[] => {
     if (note === "gone") return [{ text: published ? "Deleted before publishing" : "No longer exists" }]
     if (note === "changed") return [{ text: "Changed since added" }]
-    if (note === "needs_value") return item.issues.map((issue) => ({ text: issueWords(issue), warn: true }))
+    if (note === "needs_value") return item.issues.map((issue) => ({ text: issueWords(issue, schema, item.type), warn: true }))
     return [{ text: item.action === "publish" ? "Nothing to publish" : "Already unpublished" }]
   })
   return (

@@ -98,7 +98,7 @@ function EntryList({ collection, entity }: { collection: string; entity: EntityD
       <PageBar>
         <h1 className="flex items-center gap-2 text-xl font-bold">
           <EntityIcon kind="collection" name={entity.icon} filled className="size-5 shrink-0 text-accent-text" />
-          {labelOf(collection)}
+          {labelOf(collection, entity)}
           {count !== undefined ? (
             <span className="text-sm font-normal text-muted">{filtered ? `${count} matching` : count === 1 ? "1 entry" : `${count} entries`}</span>
           ) : null}

@@ -34,7 +34,7 @@ export function Filters({
         <SearchBox label="Search titles" value={params.q} onSearch={(q) => onChange({ q }, { replace: true })} />
       ) : null}
       {selectFields(entity).map(({ name, options }) => (
-        <Choice key={name} label={labelOf(name)} value={params[`f.${name}`] ?? ""} onChange={(value) => onChange({ [`f.${name}`]: value || undefined })}>
+        <Choice key={name} label={labelOf(name, entity.fields[name])} value={params[`f.${name}`] ?? ""} onChange={(value) => onChange({ [`f.${name}`]: value || undefined })}>
           <option value="">All</option>
           {options.map((option) => (
             <option key={option} value={option}>

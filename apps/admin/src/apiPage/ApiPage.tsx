@@ -47,13 +47,13 @@ function Described({ target, entity, entry }: { target: ApiTarget; entity: Entit
   const [options, setOptions] = useState<Options>({ drafts: false, included: false })
   const query = queryOf(entity, { kind: target.kind, entry, ...options })
   const blocks = blocksOf(schema, entity)
-  const rows = [...systemRows(options.drafts), ...Object.entries(entity.fields).map(([name, field]) => fieldRow(name, field, options))]
+  const rows = [...systemRows(options.drafts), ...Object.entries(entity.fields).map(([name, field]) => fieldRow(name, field, options, schema))]
 
   return (
     <div className="flex flex-1 flex-col">
       <PageBar>
         <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5 text-muted">
-          <BackLink target={target} icon={entity.icon} />
+          <BackLink target={target} entity={entity} />
           <CaretRightIcon aria-hidden="true" className="size-3.5 shrink-0" />
           {entry !== undefined ? (
             <>
@@ -126,7 +126,7 @@ function Described({ target, entity, entry }: { target: ApiTarget; entity: Entit
                     </h3>
                     <span className="text-sm text-muted">{`in ${usedIn.join(", ")}`}</span>
                   </div>
-                  <FieldTable labelledBy={`${stageName}-block-${name}`} rows={Object.entries(block.fields).map(([field, def]) => fieldRow(field, def, options))} />
+                  <FieldTable labelledBy={`${stageName}-block-${name}`} rows={Object.entries(block.fields).map(([field, def]) => fieldRow(field, def, options, schema))} />
                 </div>
               ))}
             </section>
@@ -137,11 +137,11 @@ function Described({ target, entity, entry }: { target: ApiTarget; entity: Entit
   )
 }
 
-function BackLink({ target, icon }: { target: ApiTarget; icon: string | undefined }) {
+function BackLink({ target, entity }: { target: ApiTarget; entity: EntityDef }) {
   const inside = (
     <>
-      <EntityIcon kind={target.kind} name={icon} className="size-4 shrink-0" />
-      {labelOf(target.name)}
+      <EntityIcon kind={target.kind} name={entity.icon} className="size-4 shrink-0" />
+      {labelOf(target.name, entity)}
     </>
   )
   const look = `flex items-center gap-1.5 hover:text-text ${focusRing}`

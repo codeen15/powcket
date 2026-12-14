@@ -10,7 +10,8 @@ import { Key } from "../components/Key.tsx"
 import { Label } from "../components/ui/label.tsx"
 import { Textarea } from "../components/ui/textarea.tsx"
 import { formatUpdated } from "../format/updated.ts"
-import { labelOf } from "../schema/label.ts"
+import { typeLabel } from "../schema/label.ts"
+import { useSchema } from "../schema/useSchema.ts"
 import { describeFile, unseenWarning } from "./describe.ts"
 import { FilePreview } from "./FilePreview.tsx"
 
@@ -86,6 +87,7 @@ function Details({ file, onDeleted }: { file: MediaItem & { usage: Usage[] }; on
 const count = (usage: Usage[]) => (usage.length === 1 ? "1 entry" : `${usage.length} entries`)
 
 function UsageList({ usage }: { usage: Usage[] }) {
+  const schema = useSchema()
   if (usage.length === 0) return null
   return (
     <ul className="flex max-h-60 flex-col gap-1 overflow-y-auto">
@@ -95,7 +97,7 @@ function UsageList({ usage }: { usage: Usage[] }) {
             {...(kind === "collection" ? { to: "/c/$collection/$id", params: { collection: entity, id } } : { to: "/s/$singleton", params: { singleton: entity } })}
             className="underline wrap-anywhere"
           >
-            {kind === "singleton" ? labelOf(entity) : `${labelOf(entity)}: ${title ?? "Untitled"}`}
+            {kind === "singleton" ? typeLabel(schema, entity) : `${typeLabel(schema, entity)}: ${title ?? "Untitled"}`}
           </Link>
         </li>
       ))}

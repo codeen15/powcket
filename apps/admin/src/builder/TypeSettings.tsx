@@ -46,7 +46,7 @@ export function TypeSettings({
   const { group, name } = typeRef
   const kind = GROUPS.find((entry) => entry.group === group)!
   const path = `${group}.${name}`
-  const label = type.label ?? labelOf(name)
+  const label = labelOf(name, type)
   /** What is typed in Name in code while it differs from the name in use. */
   const [typed, setTyped] = useState<string | null>(null)
   const [refused, setRefused] = useState<{ by: string[]; schema: SchemaDef } | null>(null)

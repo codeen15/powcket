@@ -6,6 +6,8 @@ import { Label } from "../components/ui/label.tsx"
 export type FieldContext = {
   /** The values of the entry as edited so far, by field name. */
   entry: Record<string, unknown>
+  /** The fields of the entry, for an input that names another one. */
+  fields?: Readonly<Record<string, Field>>
   /** True when the entry has ever been published. */
   published: boolean
   /** Records that a slug field has started or stopped following its source. */

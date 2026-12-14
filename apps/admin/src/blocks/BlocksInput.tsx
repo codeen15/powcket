@@ -34,7 +34,8 @@ export default function BlocksInput({ name, field, value, onChange, issues, cont
   const allow = field.type === "blocks" ? field.allow : []
   const items = itemsOf(value)
   const ids = items.map((item) => item.id)
-  const label = labelOf(name)
+  const label = labelOf(name, field)
+  const called = (item: BlockItem) => blockLabel(item, defs[item.type])
   const uid = useId()
   const labelId = `${uid}-label`
   const issuesId = `${uid}-issues`
@@ -86,7 +87,7 @@ export default function BlocksInput({ name, field, value, onChange, issues, cont
   const indexOf = (id: UniqueIdentifier) => latest.current.findIndex((item) => item.id === id)
   const nameOf = (id: UniqueIdentifier) => {
     const item = items.find((one) => one.id === id)
-    return item ? blockLabel(item) : "The block"
+    return item ? called(item) : "The block"
   }
 
   function add(type: string, at: number) {
@@ -111,7 +112,7 @@ export default function BlocksInput({ name, field, value, onChange, issues, cont
     const next = duplicateBlock(latest.current, at)
     const copy = next[at + 1]!
     send(next)
-    setSaid(`Duplicated ${blockLabel(copy)} to position ${at + 2} of ${next.length}`)
+    setSaid(`Duplicated ${called(copy)} to position ${at + 2} of ${next.length}`)
     pendingFocus.current = { id: copy.id, to: "heading" }
   }
 
@@ -121,7 +122,7 @@ export default function BlocksInput({ name, field, value, onChange, issues, cont
     if (from === -1 || to < 0 || to >= latest.current.length) return
     const next = moveBlock(latest.current, from, to)
     send(next)
-    setSaid(`Moved ${blockLabel(next[to]!)} to position ${to + 1} of ${next.length}`)
+    setSaid(`Moved ${called(next[to]!)} to position ${to + 1} of ${next.length}`)
     pendingFocus.current = { id, to: "more" }
   }
 
@@ -244,7 +245,7 @@ export default function BlocksInput({ name, field, value, onChange, issues, cont
       <div data-testid="undo-toast" role="status" aria-live="polite" className="fixed bottom-pad left-1/2 z-30 -translate-x-1/2">
         {removed ? (
           <div data-undo className="flex items-center gap-3 rounded-md border border-solid border-line bg-surface py-2 pr-2 pl-3 shadow-key">
-            <span>{`Removed ${blockLabel(removed.item)}`}</span>
+            <span>{`Removed ${called(removed.item)}`}</span>
             <Key size="sm" onClick={undo}>
               Undo
             </Key>

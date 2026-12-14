@@ -6,7 +6,7 @@ export function SelectInput({ name, field, value, onChange, issues }: FieldProps
   const options = field.type === "select" ? field.options : []
   const chosen = value ?? ""
   return (
-    <FieldShell label={labelOf(name)} required={field.required} issues={issues}>
+    <FieldShell label={labelOf(name, field)} required={field.required} issues={issues}>
       {(control) => (
         <Select {...control} value={chosen} onChange={(event) => onChange(event.target.value === "" ? null : event.target.value)}>
           {field.required ? (

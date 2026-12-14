@@ -1,5 +1,5 @@
 import type { BlockDef, EntityDef, Field, SchemaDef } from "@powcket/schema"
-import { labelOf } from "../schema/label.ts"
+import { typeLabel } from "../schema/label.ts"
 
 /** What is asked for: drafts or published content, and whether files and linked entries come with it. */
 export type Options = { drafts: boolean; included: boolean }
@@ -67,8 +67,8 @@ export function systemRows(drafts: boolean): FieldRow[] {
   return rows
 }
 
-export function fieldRow(name: string, field: Field, options: Options): FieldRow {
-  const { type, note } = describe(field, options)
+export function fieldRow(name: string, field: Field, options: Options, schema: SchemaDef): FieldRow {
+  const { type, note } = describe(field, options, schema)
   const isList = field.type === "blocks" || (field.type === "relation" && field.many === true)
   // What a file or relation points to may have been deleted, so once included it can be null even when required.
   const mayBeGone = options.included && (field.type === "media" || field.type === "relation")
@@ -76,7 +76,7 @@ export function fieldRow(name: string, field: Field, options: Options): FieldRow
   return { name, type: canBeNull ? `${type} | null` : type, note }
 }
 
-function describe(field: Field, { included }: Options): { type: string; note: string } {
+function describe(field: Field, { included }: Options, schema: SchemaDef): { type: string; note: string } {
   switch (field.type) {
     case "text":
       return { type: "string", note: "Text" }
@@ -101,8 +101,8 @@ function describe(field: Field, { included }: Options): { type: string; note: st
     case "relation": {
       const many = field.many ? "[]" : ""
       return included
-        ? { type: `${field.to} entry${many}`, note: `With the fields of ${labelOf(field.to)}` }
-        : { type: `{ id }${many}`, note: `Only the id. Include it to get the fields of ${labelOf(field.to)}` }
+        ? { type: `${field.to} entry${many}`, note: `With the fields of ${typeLabel(schema, field.to)}` }
+        : { type: `{ id }${many}`, note: `Only the id. Include it to get the fields of ${typeLabel(schema, field.to)}` }
     }
     case "blocks":
       return { type: "block[]", note: "In the order the editor chose, see Blocks below" }

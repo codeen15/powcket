@@ -74,7 +74,7 @@ export function TypeList({
                   {({ isActive }) => (
                     <>
                       <EntityIcon kind={entry.kind} name={type.icon} filled={isActive} className={`size-4 shrink-0 ${isActive ? "text-accent-text" : ""}`} />
-                      <span className="truncate">{type.label ?? labelOf(name)}</span>
+                      <span className="truncate">{labelOf(name, type)}</span>
                       {isUnsaved(entry.group, name) ? (
                         <>
                           <Sep />

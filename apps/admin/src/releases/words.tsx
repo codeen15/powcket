@@ -1,7 +1,9 @@
+import type { SchemaDef } from "@powcket/schema"
 import { Link } from "@tanstack/react-router"
 import type { Issue } from "../api/client.ts"
 import type { ReleaseProblem, ReleaseStatus } from "../api/releases.ts"
-import { labelOf } from "../schema/label.ts"
+import { labelOf, typeLabel } from "../schema/label.ts"
+import { useSchema } from "../schema/useSchema.ts"
 
 const labels: Record<ReleaseStatus, string> = { open: "Open", scheduled: "Scheduled", publishing: "Publishing", published: "Published", failed: "Failed" }
 
@@ -25,13 +27,13 @@ export function ReleaseStatusLabel({ status }: { status: ReleaseStatus }) {
 }
 
 /** What to call an entry: its title, a singleton's type, or "Untitled". */
-export const nameOf = ({ type, entryId, title }: { type: string | null; entryId: string | null; title: string | null }) =>
-  entryId === null && type !== null ? labelOf(type) : (title ?? "Untitled")
+export const nameOf = (schema: SchemaDef, { type, entryId, title }: { type: string | null; entryId: string | null; title: string | null }) =>
+  entryId === null && type !== null ? typeLabel(schema, type) : (title ?? "Untitled")
 
 /** Links to an entry. */
 export function EntryLink({ type, entryId, title }: { type: string; entryId: string | null; title: string | null }) {
   const look = "rounded-sm font-medium hover:underline focus-visible:outline-solid focus-visible:outline-(length:--focus-w) focus-visible:outline-focus"
-  const name = nameOf({ type, entryId, title })
+  const name = nameOf(useSchema(), { type, entryId, title })
   if (entryId === null)
     return (
       <Link to="/s/$singleton" params={{ singleton: type }} className={look}>
@@ -45,12 +47,20 @@ export function EntryLink({ type, entryId, title }: { type: string; entryId: str
   )
 }
 
-/** What is wrong with a field, such as "Price needs a value" or "Body, block 2: Heading needs a value". */
-export function issueWords({ path, message }: Issue): string {
+/** What is wrong with a field of a type, such as "Price needs a value" or "Body, block 2: Heading needs a value". */
+export function issueWords({ path, message }: Issue, schema: SchemaDef, type: string | null): string {
   const [field = "", index, ...rest] = path.split(".")
   const said = message === "is required" ? "needs a value" : message
-  if (index === undefined) return `${labelOf(field)} ${said}`
-  return `${labelOf(field)}, block ${Number(index) + 1}${rest.length > 0 ? `: ${rest.map(labelOf).join(", ")}` : ""} ${said}`
+  const def = type === null ? undefined : (schema.collections[type] ?? schema.singletons?.[type])?.fields[field]
+  const label = labelOf(field, def)
+  if (index === undefined) return `${label} ${said}`
+  // The path doesn't say which block it is, so a field of one is named by its label only when every block agrees on it
+  const inBlock = (name: string) => {
+    const blocks = def?.type === "blocks" ? def.allow.flatMap((block) => schema.blocks?.[block]?.fields[name] ?? []) : []
+    const labels = new Set(blocks.map((each) => labelOf(name, each)))
+    return labels.size === 1 ? [...labels][0]! : labelOf(name)
+  }
+  return `${label}, block ${Number(index) + 1}${rest.length > 0 ? `: ${rest.map(inBlock).join(", ")}` : ""} ${said}`
 }
 
 export const entriesIn = (count: number) => (count === 1 ? "1 entry" : `${count} entries`)

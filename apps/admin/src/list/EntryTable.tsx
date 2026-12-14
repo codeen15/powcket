@@ -89,7 +89,7 @@ export function EntryTable({
           )}
           {columns.map(({ name }) => (
             <th key={name} scope="col" className={headCell}>
-              {labelOf(name)}
+              {labelOf(name, entity.fields[name])}
             </th>
           ))}
           <th scope="col" className={headCell}>

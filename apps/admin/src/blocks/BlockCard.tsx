@@ -42,8 +42,9 @@ export type BlockCardProps = {
 
 const focusRing = "focus-visible:outline-solid focus-visible:outline-(length:--focus-w) focus-visible:outline-offset-(length:--focus-w) focus-visible:outline-focus"
 
-/** The name a block goes by: its type in words, or "Unknown block" for an item with no type to read. */
-export const blockLabel = (item: BlockItem) => (typeof item.type === "string" && item.type !== "" ? labelOf(item.type) : "Unknown block")
+/** The name a block goes by: its type's label, or "Unknown block" for an item with no type to read. */
+export const blockLabel = (item: BlockItem, def: BlockDef | undefined) =>
+  typeof item.type === "string" && item.type !== "" ? labelOf(item.type, def) : "Unknown block"
 
 /**
  * One block in a blocks field: a handle to move it, a toggle that folds its fields away, its icon and name, a summary
@@ -53,7 +54,7 @@ export const blockLabel = (item: BlockItem) => (typeof item.type === "string" &&
 export function BlockCard(props: BlockCardProps) {
   const { item, def, index, count, folded, hint, reduceMotion, addMenu } = props
   const stale = def === undefined
-  const label = blockLabel(item)
+  const label = blockLabel(item, def)
   const uid = useId()
   const headingId = `${uid}-heading`
   const bodyId = `${uid}-body`

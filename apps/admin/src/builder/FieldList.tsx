@@ -84,7 +84,7 @@ export function FieldList({
     noun: "field",
     nameOf: (id: UniqueIdentifier) => {
       const entry = entries[ids.indexOf(id as string)]
-      return entry ? (entry[1].label ?? labelOf(entry[0])) : "The field"
+      return entry ? labelOf(...entry) : "The field"
     },
     onMove: (active, over) => {
       const entry = entries[ids.indexOf(active as string)]
@@ -143,7 +143,7 @@ function FieldRow({
   /** Where a keyboard move has taken the row so far. */
   hint: MovePosition | null
 }) {
-  const label = field.label ?? labelOf(name)
+  const label = labelOf(name, field)
   const TypeIcon = field.type === "relation" ? null : typeIcons[field.type]
   const sortable = useSortable({ id, disabled: !movable, ...(reduceMotion ? { transition: null } : {}) })
   const { setNodeRef, transform, transition, isDragging } = sortable
@@ -203,12 +203,12 @@ export function summaryOf(field: Field, fields: Readonly<Record<string, Field>>,
     case "relation": {
       if (!field.to) return typeNames.relation
       const target = Object.hasOwn(schema.collections, field.to) ? schema.collections[field.to] : undefined
-      const words = target?.label ?? labelOf(field.to)
+      const words = labelOf(field.to, target)
       return field.many ? `Many ${words}` : `One ${singular(words)}`
     }
     case "slug": {
       const source = field.from !== undefined && Object.hasOwn(fields, field.from) ? fields[field.from] : undefined
-      return source ? `Slug from ${source.label ?? labelOf(field.from!)}` : typeNames.slug
+      return source ? `Slug from ${labelOf(field.from!, source)}` : typeNames.slug
     }
     case "blocks":
       return `Blocks, ${field.allow.length} allowed`

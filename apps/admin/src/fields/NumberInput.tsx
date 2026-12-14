@@ -4,7 +4,7 @@ import { FieldShell, type FieldProps } from "./FieldShell.tsx"
 
 export function NumberInput({ name, field, value, onChange, issues }: FieldProps<number | null | undefined>) {
   return (
-    <FieldShell label={labelOf(name)} required={field.required} issues={issues}>
+    <FieldShell label={labelOf(name, field)} required={field.required} issues={issues}>
       {(control) => (
         <Input
           {...control}

@@ -20,7 +20,7 @@ const join = ({ date, time }: Draft) => (date === "" ? null : fromInputValue(`${
  * browser reports "" for a half-typed part, and that must not be taken for a cleared date.
  */
 export function DateInput({ name, field, value, onChange, issues }: FieldProps<string | null | undefined>) {
-  const label = labelOf(name)
+  const label = labelOf(name, field)
   const iso = value ?? null
   const [seen, setSeen] = useState(iso)
   const [draft, setDraft] = useState(() => split(iso))

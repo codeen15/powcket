@@ -12,7 +12,7 @@ const RichTextEditor = lazy(() => import("./RichTextEditor.tsx"))
 /** A rich text field is an editor for headings, lists, quotes, bold, italic and links. Its value is the editor's document. */
 export function RichTextInput({ name, field, value, onChange, issues }: FieldProps<RichTextValue>) {
   return (
-    <FieldShell label={labelOf(name)} required={field.required} issues={issues}>
+    <FieldShell label={labelOf(name, field)} required={field.required} issues={issues}>
       {(control, labelId) => (
         <LoadBoundary
           fallback={

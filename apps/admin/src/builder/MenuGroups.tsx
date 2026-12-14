@@ -20,7 +20,7 @@ import { nameOfGroup, NewGroupDialog, NO_NAME, SAME_NAME } from "./NewGroupDialo
 import { Sep } from "./Tag.tsx"
 
 const NO_GROUPS: readonly MenuGroup[] = []
-const nameOfType = ({ name, def }: MenuType) => def.label ?? labelOf(name)
+const nameOfType = ({ name, def }: MenuType) => labelOf(name, def)
 const movingLook = "outline-solid outline-(length:--focus-w) outline-focus"
 
 /**

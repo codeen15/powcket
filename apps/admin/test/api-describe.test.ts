@@ -20,7 +20,7 @@ const schema: SchemaDef = {
 }
 const posts = schema.collections.posts!
 const live = { drafts: false, included: false }
-const type = (field: EntityDef["fields"][string], options = live) => fieldRow("x", field, options).type
+const type = (field: EntityDef["fields"][string], options = live) => fieldRow("x", field, options, { collections: {} }).type
 
 it("asks for one entry, and adds only what was chosen", () => {
   expect(queryOf(posts, { kind: "collection", ...live })).toEqual({ limit: 1 })

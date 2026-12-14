@@ -15,7 +15,7 @@ export function TextInput({ name, field, value, onChange, issues }: FieldProps<s
     area.style.height = `${area.scrollHeight + area.offsetHeight - area.clientHeight}px`
   }, [text])
   return (
-    <FieldShell label={labelOf(name)} required={field.required} issues={issues}>
+    <FieldShell label={labelOf(name, field)} required={field.required} issues={issues}>
       {(control) => <Textarea ref={ref} {...control} value={text} onChange={(event) => onChange(event.target.value)} />}
     </FieldShell>
   )

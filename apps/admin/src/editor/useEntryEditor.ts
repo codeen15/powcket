@@ -126,20 +126,28 @@ const said = (message: string) => (message === "is required" ? "needs a value be
  * An issue inside a blocks field (`body.2.title`), named by the block's place, its type and the inner field:
  * "Block 3 (Hero), Title: needs a value before publishing." The type is read from `items`, the list the issue is about.
  */
-function blockIssue(path: string[], message: string, items: unknown): string {
+function blockIssue(path: string[], message: string, items: unknown, blocks: SchemaDef["blocks"]): string {
   const [, index, ...rest] = path
   const n = Number(index)
   const item = Array.isArray(items) ? (items[n] as { type?: unknown } | undefined) : undefined
-  const block = typeof item?.type === "string" ? `Block ${n + 1} (${labelOf(item.type)})` : `Block ${n + 1}`
-  const inner = rest.length > 0 ? `, ${rest.map(labelOf).join(", ")}` : ""
+  const type = typeof item?.type === "string" ? item.type : undefined
+  const def = type === undefined ? undefined : blocks?.[type]
+  const block = type === undefined ? `Block ${n + 1}` : `Block ${n + 1} (${labelOf(type, def)})`
+  const inner = rest.length > 0 ? `, ${rest.map((name) => labelOf(name, def?.fields[name])).join(", ")}` : ""
   return `${block}${inner}: ${said(message)}.`
 }
 
 /**
  * Server issues in words for the person, by the field they are about. An issue inside a block also names the block,
- * so `entity` (which fields are blocks) and `values` (which block is at each place) are needed for those.
+ * so `entity` (which fields are blocks), `values` (which block is at each place) and `schema` (what the blocks are
+ * called) are needed for those.
  */
-export function issuesByField(issues: Issue[], entity?: EntityDef, values: Record<string, unknown> = {}): Record<string, string[]> {
+export function issuesByField(
+  issues: Issue[],
+  entity?: EntityDef,
+  values: Record<string, unknown> = {},
+  schema?: SchemaDef,
+): Record<string, string[]> {
   const byField: Record<string, string[]> = {}
   for (const issue of issues) {
     const path = issue.path.split(".")
@@ -148,7 +156,7 @@ export function issuesByField(issues: Issue[], entity?: EntityDef, values: Recor
     // A field the schema no longer has is dropped and named in its own notice. A block's field is not dropped that way, so it is shown.
     if (!field || (!inBlock && UNKNOWN_FIELD.test(issue.message))) continue
     let words: string
-    if (inBlock) words = blockIssue(path, issue.message, values[field])
+    if (inBlock) words = blockIssue(path, issue.message, values[field], schema?.blocks)
     else words = issue.message === "is required" ? "Needs a value before publishing." : `This field ${issue.message}.`
     const list = (byField[field] ??= [])
     if (!list.includes(words)) list.push(words)
@@ -162,10 +170,11 @@ function withSaveIssues(
   state: AutosaveState,
   entity: EntityDef | undefined,
   values: Record<string, unknown>,
+  schema: SchemaDef | undefined,
 ): Record<string, string[]> {
   if (state.kind !== "failed" || state.error?.code !== "invalid") return publishIssues
   const all: Record<string, string[]> = { ...publishIssues }
-  for (const [field, words] of Object.entries(issuesByField(state.error.issues, entity, values))) all[field] = [...(all[field] ?? []), ...words]
+  for (const [field, words] of Object.entries(issuesByField(state.error.issues, entity, values, schema))) all[field] = [...(all[field] ?? []), ...words]
   return all
 }
 
@@ -257,7 +266,7 @@ export function useEntryEditor(target: EditorTarget, options: { onCreated?(id: s
     const def = entityIn(schemaNow, kind, name)?.fields[field]
     if (def?.type !== "blocks") return value
     const stripped = stripRemovedFields(value, def.allow, schemaNow?.blocks ?? {})
-    const words = stripped.dropped.map((one) => `${labelOf(one.type)}: ${labelOf(one.field)}`).filter((one) => !r.blockDropped.includes(one))
+    const words = stripped.dropped.map((one) => `${labelOf(one.type, schemaNow?.blocks?.[one.type])}: ${labelOf(one.field)}`).filter((one) => !r.blockDropped.includes(one))
     if (words.length > 0) {
       r.blockDropped = [...r.blockDropped, ...words]
       setBlockDropped(r.blockDropped)
@@ -485,7 +494,7 @@ export function useEntryEditor(target: EditorTarget, options: { onCreated?(id: s
 
   // Blocks are named by the values when the save failed, not as they move afterwards: that is the list the server read.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const shownIssues = useMemo(() => withSaveIssues(issues, state, entity, values), [issues, state, entity])
+  const shownIssues = useMemo(() => withSaveIssues(issues, state, entity, values, schema), [issues, state, entity, schema])
 
   /** A change from an input. `strip` is false when the value was just stripped of removed block fields. */
   function change(field: string, input: unknown, strip = true) {
@@ -540,7 +549,8 @@ export function useEntryEditor(target: EditorTarget, options: { onCreated?(id: s
         const version = typeof failure.extra.version === "number" ? failure.extra.version : autosave.state.version
         setBanner({ by: (failure.extra.updatedBy as UpdatedBy | null | undefined) ?? null, version, from: "publish" })
       } else if (failure instanceof ApiFailure && failure.code === "invalid" && failure.issues.length > 0) {
-        setIssues(issuesByField(failure.issues, entityIn(queryClient.getQueryData(schemaQuery.queryKey), kind, name), r.values))
+        const schemaNow = queryClient.getQueryData(schemaQuery.queryKey)
+        setIssues(issuesByField(failure.issues, entityIn(schemaNow, kind, name), r.values, schemaNow))
       } else setActionError(message(failure))
     } finally {
       setBusy(null)
@@ -625,7 +635,7 @@ export function useEntryEditor(target: EditorTarget, options: { onCreated?(id: s
     values,
     formKey,
     state,
-    dropped: [...(state.dropped ?? []).map(labelOf), ...blockDropped],
+    dropped: [...(state.dropped ?? []).map((field) => labelOf(field)), ...blockDropped],
     banner,
     issues: shownIssues,
     publishIssues: issues,

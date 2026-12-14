@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react"
 import { LinkIcon } from "@phosphor-icons/react/dist/csr/Link"
 import { Key } from "../components/Key.tsx"
 import { Input } from "../components/ui/input.tsx"
-import { labelOf } from "../schema/label.ts"
+import { labelInSentence, labelOf } from "../schema/label.ts"
 import { FieldShell, type FieldProps } from "./FieldShell.tsx"
 import { slugify } from "./slug.ts"
 
@@ -33,13 +33,13 @@ export function SlugInput({ name, field, value, onChange, issues, context }: Fie
     if ((changed || opening) && derived !== latest.current.text) latest.current.onChange(derived)
   }, [following, derived])
 
-  const sourceLabel = from === undefined ? "" : labelOf(from)
+  const sourceField = from === undefined ? undefined : context.fields?.[from]
   return (
     <FieldShell
-      label={labelOf(name)}
+      label={labelOf(name, field)}
       required={field.required}
       issues={issues}
-      hint={following ? `Follows ${sourceLabel.toLowerCase()}` : undefined}
+      hint={following ? `Follows ${labelInSentence(from, sourceField)}` : undefined}
     >
       {(control) => (
         <div className="flex items-center gap-2">
@@ -60,8 +60,8 @@ export function SlugInput({ name, field, value, onChange, issues, context }: Fie
             <Key
               size="md"
               icon={<LinkIcon />}
-              aria-label={`Follow ${sourceLabel}`}
-              title={`Write the slug from ${sourceLabel.toLowerCase()} again`}
+              aria-label={`Follow ${labelOf(from, sourceField)}`}
+              title={`Write the slug from ${labelInSentence(from, sourceField)} again`}
               onClick={() => {
                 context.setFollowing(name, true)
                 onChange(derived)

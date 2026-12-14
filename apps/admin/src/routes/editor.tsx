@@ -190,7 +190,7 @@ function EntryEditorScreen({ target, entity, onCreated }: { target: EditorTarget
     )
   }
   if (editor.phase === "missing") {
-    return <p className="p-pad">{`This entry doesn't exist in ${labelOf(collection)}. It may have been deleted.`}</p>
+    return <p className="p-pad">{`This entry doesn't exist in ${labelOf(collection, editor.entity)}. It may have been deleted.`}</p>
   }
   if (editor.phase === "error") {
     return (
@@ -228,11 +228,12 @@ function EntryEditorScreen({ target, entity, onCreated }: { target: EditorTarget
       }
   const context: FieldContext = {
     entry: values,
+    fields: entity.fields,
     published: entry?.publishedVersion != null,
     setFollowing: editor.setFollowing,
     following: editor.following,
   }
-  const titleText = singleton ? labelOf(target.name) : (titleOf(entity, values) ?? "Untitled")
+  const titleText = singleton ? labelOf(target.name, entity) : (titleOf(entity, values) ?? "Untitled")
 
   const hasPreview = entity.previewUrl !== undefined
   const showsPreview = hasPreview && previewOpen && fitsPreview
@@ -287,12 +288,12 @@ function EntryEditorScreen({ target, entity, onCreated }: { target: EditorTarget
                 className="flex items-center gap-1.5 rounded-sm hover:text-text focus-visible:outline-solid focus-visible:outline-(length:--focus-w) focus-visible:outline-focus"
               >
                 <EntityIcon kind="collection" name={entity.icon} className="size-4 shrink-0" />
-                {labelOf(collection)}
+                {labelOf(collection, entity)}
               </Link>
               <CaretRightIcon aria-hidden="true" className="size-3.5 shrink-0" />
             </>
           )}
-          <h1 className="truncate text-lg font-semibold text-text">{singleton ? labelOf(target.name) : <EntryTitle entity={entity} entry={values} />}</h1>
+          <h1 className="truncate text-lg font-semibold text-text">{singleton ? labelOf(target.name, entity) : <EntryTitle entity={entity} entry={values} />}</h1>
         </nav>
         <span className="text-sm">
           <StatusLabel status={status} />
@@ -345,7 +346,7 @@ function EntryEditorScreen({ target, entity, onCreated }: { target: EditorTarget
       ) : null}
       {previewProblem && !fitsPreview ? (
         <div className="border-b border-solid border-line bg-surface-2 px-pad py-2">
-          <PreviewProblem problem={previewProblem} onRetry={() => void previewInTab()} />
+          <PreviewProblem problem={previewProblem} fields={entity.fields} onRetry={() => void previewInTab()} />
         </div>
       ) : null}
       <div className="flex min-h-0 flex-1">
@@ -376,7 +377,7 @@ function EntryEditorScreen({ target, entity, onCreated }: { target: EditorTarget
             <div className="sticky top-2 flex h-[calc(100dvh-70px)] flex-col overflow-hidden rounded-br-md">
               {!singleton && entry === null ? (
                 <div className="p-pad">
-                  <PreviewProblem problem={{ needs: "entry" }} onRetry={() => {}} />
+                  <PreviewProblem problem={{ needs: "entry" }} fields={entity.fields} onRetry={() => {}} />
                 </div>
               ) : (
                 <LoadBoundary fallback={<PreviewFailed />}>
@@ -386,6 +387,7 @@ function EntryEditorScreen({ target, entity, onCreated }: { target: EditorTarget
                       id={singleton ? undefined : entry?.id}
                       version={entry?.version ?? 0}
                       title={titleText}
+                      fields={entity.fields}
                       onClose={() => {
                         togglePreview(false)
                         previewKey.current?.focus()

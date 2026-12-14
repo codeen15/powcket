@@ -5,7 +5,7 @@ import { FieldShell, type FieldProps } from "./FieldShell.tsx"
 export function BooleanInput({ name, field, value, onChange, issues }: FieldProps<boolean | null | undefined>) {
   const on = value === true
   return (
-    <FieldShell label={labelOf(name)} required={field.required} issues={issues}>
+    <FieldShell label={labelOf(name, field)} required={field.required} issues={issues}>
       {({ "aria-required": _required, ...control }) => (
         <div className="flex items-center gap-2">
           <Switch {...control} checked={on} onCheckedChange={onChange} />

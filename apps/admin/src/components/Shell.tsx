@@ -45,7 +45,7 @@ function TypeLink({ type: { kind, name, def } }: { type: MenuType }) {
       {({ isActive }) => (
         <>
           <EntityIcon kind={kind} name={def.icon} filled={isActive} />
-          <Name>{labelOf(name)}</Name>
+          <Name>{labelOf(name, def)}</Name>
         </>
       )}
     </Link>
