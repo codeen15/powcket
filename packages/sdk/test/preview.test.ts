@@ -16,13 +16,14 @@ test("finds the key in an address", () => {
 
 const CMS = "https://cms.example.com"
 /** A page in a frame of the admin. */
-function page(address = "https://www.example.com/a?x=1&powcket-preview=old#b") {
+function page(address = "https://www.example.com/a?x=1&powcket-preview=old#b", readyState = "interactive") {
   const window = new EventTarget() as any
   const parent = { postMessage: vi.fn() }
   const location = { href: address, reload: vi.fn() }
   const history = { state: { mine: 1 }, replaceState: vi.fn() }
   Object.assign(window, { parent, location, history })
   vi.stubGlobal("window", window)
+  vi.stubGlobal("document", { readyState })
   const receive = (data: unknown, { origin = CMS, source = parent }: { origin?: string; source?: unknown } = {}) =>
     window.dispatchEvent(Object.assign(new Event("message"), { data, origin, source }))
   return { window, parent, location, history, receive }
@@ -32,11 +33,17 @@ const changed = { type: "powcket:changed", key: "new" }
 test("tells the admin it listens, and loads again with the newest key", () => {
   const { parent, location, history, receive } = page()
   onPreviewChange(`${CMS}/`)
-  expect(parent.postMessage).toHaveBeenCalledExactlyOnceWith({ type: "powcket:ready" }, CMS)
+  expect(parent.postMessage).toHaveBeenCalledExactlyOnceWith({ type: "powcket:ready", loaded: false }, CMS)
   expect(location.reload).not.toHaveBeenCalled()
   receive(changed)
   expect(history.replaceState).toHaveBeenCalledExactlyOnceWith({ mine: 1 }, "", "https://www.example.com/a?x=1&powcket-preview=new#b")
   expect(location.reload).toHaveBeenCalledOnce()
+})
+
+test("says whether the page had already loaded, so the admin can tell pages apart", () => {
+  const { parent } = page(undefined, "complete")
+  onPreviewChange(CMS)
+  expect(parent.postMessage).toHaveBeenCalledExactlyOnceWith({ type: "powcket:ready", loaded: true }, CMS)
 })
 
 test("a callback gets the key instead", () => {

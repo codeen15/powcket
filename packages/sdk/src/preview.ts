@@ -32,6 +32,6 @@ export function onPreviewChange(powcketUrl: string, callback?: (key: string) => 
     else window.location.reload() // keeps the place on the page
   }
   window.addEventListener("message", listen)
-  window.parent.postMessage({ type: "powcket:ready" }, origin)
+  window.parent.postMessage({ type: "powcket:ready", loaded: document.readyState === "complete" }, origin)
   return () => window.removeEventListener("message", listen)
 }

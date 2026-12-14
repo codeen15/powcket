@@ -1,9 +1,11 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link, createRoute, useBlocker, useMatch, useNavigate, useParams } from "@tanstack/react-router"
 import type { EntityDef } from "@powcket/schema"
+import { ArrowSquareOutIcon } from "@phosphor-icons/react/dist/csr/ArrowSquareOut"
+import { BrowserIcon } from "@phosphor-icons/react/dist/csr/Browser"
 import { CaretRightIcon } from "@phosphor-icons/react/dist/csr/CaretRight"
 import { UploadSimpleIcon } from "@phosphor-icons/react/dist/csr/UploadSimple"
-import { useEffect, useId, useRef, useState, type FormEvent } from "react"
+import { lazy, Suspense, useEffect, useId, useRef, useState, type FormEvent } from "react"
 import { ApiFailure } from "../api/client.ts"
 import { login } from "../api/content.ts"
 import { authQuery } from "../api/queries.ts"
@@ -15,19 +17,26 @@ import { StatusLabel } from "../components/StatusLabel.tsx"
 import { Dialog } from "../components/ui/dialog.tsx"
 import { Field, Form, FormError } from "../components/ui/form.tsx"
 import { Input } from "../components/ui/input.tsx"
+import { useMedia } from "../components/useMedia.ts"
 import { onBeforeLogout } from "../editor/beforeLogout.ts"
 import { ConflictBanner } from "../editor/ConflictBanner.tsx"
 import { DetailsPanel } from "../editor/DetailsPanel.tsx"
 import { IssueSummary } from "../editor/IssueSummary.tsx"
 import { SaveState } from "../editor/SaveState.tsx"
 import { useEntryEditor, type EditorTarget, type EntryEditor } from "../editor/useEntryEditor.ts"
+import { LoadBoundary } from "../fields/LoadFailed.tsx"
 import { fieldInput, type FieldContext } from "../fields/registry.tsx"
 import { pendingUploads } from "../media/uploads.ts"
+import { readPreviewOpen, savePreviewOpen } from "../preview/open.ts"
+import { openPreview } from "../preview/openPreview.ts"
+import { PreviewProblem, type Problem } from "../preview/PreviewProblem.tsx"
 import { labelOf } from "../schema/label.ts"
 import { statusOf } from "../schema/status.ts"
 import { titleOf } from "../schema/title.ts"
 import { useSchema } from "../schema/useSchema.ts"
 import { shellRoute } from "./shell.tsx"
+
+const PreviewPane = lazy(() => import("../preview/PreviewPane.tsx"))
 
 /**
  * The three editor addresses share one layout that renders the editor itself, so moving from a new entry's address
@@ -97,6 +106,11 @@ function EntryEditorScreen({ target, entity, onCreated }: { target: EditorTarget
   const [confirm, setConfirm] = useState<"reload" | "delete" | null>(null)
   /** Set while logging out waits for the person to choose whether to log out without saving. */
   const [logoutAsk, setLogoutAsk] = useState<((go: boolean) => void) | null>(null)
+  const [previewOpen, setPreviewOpen] = useState(readPreviewOpen)
+  /** Why a preview in a new tab didn't open. */
+  const [previewProblem, setPreviewProblem] = useState<Problem | null>(null)
+  const previewKey = useRef<HTMLButtonElement>(null)
+  const fitsPreview = useMedia("(min-width: 1100px)")
   const latest = useRef(editor)
   latest.current = editor
 
@@ -175,6 +189,27 @@ function EntryEditorScreen({ target, entity, onCreated }: { target: EditorTarget
   }
   const titleText = singleton ? labelOf(target.name) : (titleOf(entity, values) ?? "Untitled")
 
+  const hasPreview = entity.previewUrl !== undefined
+  const showsPreview = hasPreview && previewOpen && fitsPreview
+
+  function togglePreview(open: boolean) {
+    setPreviewProblem(null)
+    setPreviewOpen(open)
+    savePreviewOpen(open)
+  }
+
+  async function previewInTab() {
+    setPreviewProblem(null)
+    setPreviewProblem(
+      await openPreview(async () => {
+        await editor.flush()
+        if (singleton) return { type: target.name }
+        const id = editor.id()
+        return id === undefined ? null : { type: collection, id }
+      }),
+    )
+  }
+
   function goToFirstIssue() {
     const first = withIssues[0]?.[0]
     if (!first || !form.current) return
@@ -217,6 +252,15 @@ function EntryEditorScreen({ target, entity, onCreated }: { target: EditorTarget
         </span>
         <span className="flex-1" />
         <SaveState state={state} idle={nothingYet} loading={loading} onRetry={editor.retry} />
+        {!hasPreview ? null : fitsPreview ? (
+          <Key ref={previewKey} icon={<BrowserIcon className="size-4" />} aria-pressed={previewOpen} onClick={() => togglePreview(!previewOpen)}>
+            Preview
+          </Key>
+        ) : (
+          <Key icon={<ArrowSquareOutIcon className="size-4" />} title="Opens in a new tab" onClick={() => void previewInTab()}>
+            Preview
+          </Key>
+        )}
         <Key variant="primary" icon={<UploadSimpleIcon className="size-4" />} disabled={publish.disabled} onClick={publish.onClick}>
           {publish.label}
         </Key>
@@ -241,6 +285,11 @@ function EntryEditorScreen({ target, entity, onCreated }: { target: EditorTarget
           {editor.actionError}
         </p>
       ) : null}
+      {previewProblem && !fitsPreview ? (
+        <div className="border-b border-solid border-line bg-surface-2 px-pad py-2">
+          <PreviewProblem problem={previewProblem} onRetry={() => void previewInTab()} />
+        </div>
+      ) : null}
       <div className="flex min-h-0 flex-1">
         <div ref={form} inert={loading} aria-busy={loading} className="flex min-w-0 flex-1 flex-col gap-4 px-6 py-5">
           <IssueSummary count={withIssues.length} onGo={goToFirstIssue} />
@@ -262,16 +311,41 @@ function EntryEditorScreen({ target, entity, onCreated }: { target: EditorTarget
             })}
           </div>
         </div>
-        <DetailsPanel
-          entry={entry}
-          status={status}
-          me={me}
-          publish={publish}
-          canDelete={!singleton && entry !== null}
-          busy={editor.busy !== null}
-          onUnpublish={() => void editor.unpublish()}
-          onDelete={() => setConfirm("delete")}
-        />
+        {showsPreview ? (
+          <aside aria-label="Preview" className="sticky top-2 flex h-[calc(100dvh-5rem)] min-w-0 flex-[1.4] flex-col self-start border-l border-solid border-line">
+            {!singleton && entry === null ? (
+              <div className="p-pad">
+                <PreviewProblem problem={{ needs: "entry" }} onRetry={() => {}} />
+              </div>
+            ) : (
+              <LoadBoundary fallback={<PreviewFailed />}>
+                <Suspense fallback={null}>
+                  <PreviewPane
+                    type={singleton ? target.name : collection}
+                    id={singleton ? undefined : entry?.id}
+                    version={entry?.version ?? 0}
+                    title={titleText}
+                    onClose={() => {
+                      togglePreview(false)
+                      previewKey.current?.focus()
+                    }}
+                  />
+                </Suspense>
+              </LoadBoundary>
+            )}
+          </aside>
+        ) : (
+          <DetailsPanel
+            entry={entry}
+            status={status}
+            me={me}
+            publish={publish}
+            canDelete={!singleton && entry !== null}
+            busy={editor.busy !== null}
+            onUnpublish={() => void editor.unpublish()}
+            onDelete={() => setConfirm("delete")}
+          />
+        )}
       </div>
 
       {confirm === "reload" ? (
@@ -313,6 +387,14 @@ function EntryEditorScreen({ target, entity, onCreated }: { target: EditorTarget
     </div>
   )
 }
+
+/** The preview's own code is gone, as after an update of powcket. */
+const PreviewFailed = () => (
+  <div role="alert" className="flex flex-col items-start gap-2 p-pad">
+    <p>The preview couldn't load. Reload the page to try again.</p>
+    <Key onClick={() => window.location.reload()}>Reload</Key>
+  </div>
+)
 
 /** What is lost by leaving now. */
 const leaving = (stuck: boolean, action: string) =>
