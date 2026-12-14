@@ -24,3 +24,18 @@ export function formatDay(iso: string, now: Date = new Date(), locale?: string):
   const sameYear = at.getFullYear() === now.getFullYear()
   return new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }) }).format(at)
 }
+
+/** A time such as "09:12", with the day when it is not today: "12 Dec, 09:12". */
+export function formatTime(iso: string, now: Date = new Date(), locale?: string): string {
+  const at = new Date(iso)
+  const time = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }).format(at)
+  return at.toDateString() === now.toDateString() ? time : `${formatDay(iso, now, locale)}, ${time}`
+}
+
+/** How long until something happens, rounded up: "in 5 min". Under a minute, or when it's due, it is "in a moment". */
+export function formatUntil(iso: string, now: Date = new Date(), locale?: string): string {
+  const left = new Date(iso).getTime() - now.getTime()
+  if (left < MINUTE) return "in a moment"
+  const words = new Intl.RelativeTimeFormat(locale, { style: "short" })
+  return left < HOUR ? words.format(Math.ceil(left / MINUTE), "minute") : words.format(Math.ceil(left / HOUR), "hour")
+}

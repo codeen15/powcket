@@ -14,7 +14,7 @@ export const settingsRoute = createRoute({
   component: function Settings() {
     const { auth } = settingsRoute.useRouteContext()
     const owner = auth.user?.role === "owner"
-    type Screen = "account" | "team" | "invites" | "tokens" | "files" | "preview"
+    type Screen = "account" | "team" | "invites" | "tokens" | "files" | "preview" | "webhooks"
     const link = (to: `/settings/${Screen}`, label: string) => (
       <Link to={to} className={item} activeProps={{ className: `${item} ${current}` }}>
         {label}
@@ -35,6 +35,7 @@ export const settingsRoute = createRoute({
                 {link("/settings/tokens", "Tokens")}
                 {link("/settings/files", "Files")}
                 {link("/settings/preview", "Preview")}
+                {link("/settings/webhooks", "Webhooks")}
               </>
             ) : null}
           </nav>
@@ -56,7 +57,7 @@ const settingsIndexRoute = createRoute({
   },
 })
 
-// Only owners manage the team, invites, tokens, the files domain and the website. The server decides again for every request.
+// Only owners manage the team, invites, tokens, the files domain, the website and webhooks. The server decides again for every request.
 const ownersOnly = ({ context }: { context: { auth: { user: { role: string } | null } } }) => {
   if (context.auth.user?.role !== "owner") throw redirect({ to: "/", replace: true })
 }
@@ -116,4 +117,12 @@ export const previewRoute = createRoute({
   errorComponent: failed,
 })
 
-export const settingsRoutes = settingsRoute.addChildren([settingsIndexRoute, accountRoute, teamRoute, invitesRoute, tokensRoute, filesRoute, previewRoute])
+export const webhooksRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/webhooks",
+  beforeLoad: ownersOnly,
+  component: lazyRouteComponent(() => import("../settings/WebhookSettings.tsx"), "WebhookSettings"),
+  errorComponent: failed,
+})
+
+export const settingsRoutes = settingsRoute.addChildren([settingsIndexRoute, accountRoute, teamRoute, invitesRoute, tokensRoute, filesRoute, previewRoute, webhooksRoute])

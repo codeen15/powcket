@@ -48,7 +48,7 @@ it("owners land on the team", async () => {
   expect(await screen.findByRole("heading", { name: "Team" })).toBeInTheDocument()
   expect(router.history.location.pathname).toBe("/admin/settings/team")
   const nav = await settingsNav()
-  expect(nav.getAllByRole("link").map((link) => link.textContent)).toEqual(["Your account", "Team", "Invites", "Tokens", "Files", "Preview"])
+  expect(nav.getAllByRole("link").map((link) => link.textContent)).toEqual(["Your account", "Team", "Invites", "Tokens", "Files", "Preview", "Webhooks"])
   expect(nav.getByRole("link", { name: "Team" })).toHaveAttribute("aria-current", "page")
   const table = await screen.findByRole("table")
   expect(within(table).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["Name", "Email", "Role", "Joined", "Actions"])
