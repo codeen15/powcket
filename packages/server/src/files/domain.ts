@@ -1,3 +1,4 @@
+import { isWebAddress } from "@powcket/schema/validate"
 import type { Db } from "../db/open.ts"
 import { ApiError } from "../errors.ts"
 import { readSetting, saveSetting, settingOnce } from "../settings.ts"
@@ -15,12 +16,12 @@ export const readFilesUrl = (db: Db): Promise<string | null> => readSetting(db.k
 export const saveFilesUrl = (db: Db, url: string | null): Promise<void> => saveSetting(db.kysely, FILES_URL, url)
 
 /** Returns the origin of a files domain. It needs HTTPS, because sites that use HTTPS can't show other files. */
-export function parseFilesUrl(input: unknown): string {
+export const parseFilesUrl = (input: unknown): string => parseOrigin(input, "https://assets.example.com")
+
+/** Returns the origin of an address without a path. It needs HTTPS, except on this computer. */
+export function parseOrigin(input: unknown, example: string): string {
   const url = typeof input === "string" && URL.canParse(input) ? new URL(input) : undefined
-  const isLocal = url !== undefined && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(url.hostname)
-  const isOrigin = url !== undefined && url.href === `${url.origin}/`
-  if (!isOrigin || !(url.protocol === "https:" || (isLocal && url.protocol === "http:")))
-    throw wrongUrl("must look like https://assets.example.com, without a path")
+  if (!url || url.href !== `${url.origin}/` || !isWebAddress(url)) throw wrongUrl(`must look like ${example}, without a path`)
   return url.origin
 }
 

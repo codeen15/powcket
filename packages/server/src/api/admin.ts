@@ -15,11 +15,13 @@ const TYPES: Record<string, string> = {
 }
 /** Every admin answer: the browser takes the content type as sent, instead of guessing from the bytes. */
 const NOSNIFF = { "X-Content-Type-Options": "nosniff" }
-const PAGE_HEADERS = {
-  "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
+const pageHeaders = (frames: string[]) => ({
+  "Content-Security-Policy": `default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-src ${frames.join(" ") || "'none'"}; frame-ancestors 'none'`,
   "X-Frame-Options": "DENY",
   "Referrer-Policy": "same-origin",
-}
+})
+/** The websites a page may show in a frame. Without them the admin still works, except for previews. */
+type Frames = () => Promise<string[]>
 const NOT_BUILT = "The admin has not been built yet. Run `pnpm --filter admin build` and restart the server.\n"
 
 /**
@@ -27,14 +29,19 @@ const NOT_BUILT = "The admin has not been built yet. Run `pnpm --filter admin bu
  * work, except under assets/: a file missing there is a chunk from another build, and the page in its place would only
  * fail to run as a script.
  */
-export function addAdminRoutes(app: Hono<Env>, dir: string): void {
+export function addAdminRoutes(app: Hono<Env>, dir: string, allowedFrames: Frames): void {
+  const frames: Frames = () =>
+    allowedFrames().catch((error: Error) => {
+      console.error("Couldn't read which websites can be previewed:", error.message)
+      return []
+    })
   app.get("/", (c) => c.redirect("/admin/", 302))
   // GET also answers HEAD.
-  app.get("/admin", (c) => serve(c, dir, ""))
-  app.get("/admin/*", (c) => serve(c, dir, c.req.path.slice("/admin/".length)))
+  app.get("/admin", (c) => serve(c, dir, "", frames))
+  app.get("/admin/*", (c) => serve(c, dir, c.req.path.slice("/admin/".length), frames))
 }
 
-async function serve(c: Context<Env>, dir: string, requested: string): Promise<Response> {
+async function serve(c: Context<Env>, dir: string, requested: string, frames: Frames): Promise<Response> {
   const root = await realpathOrNull(dir)
   if (root === null) return notBuilt(c)
 
@@ -47,7 +54,7 @@ async function serve(c: Context<Env>, dir: string, requested: string): Promise<R
       "Content-Type": TYPES[extension] ?? "application/octet-stream",
       "Cache-Control": hashed ? "public, max-age=31536000, immutable" : "no-store",
       // A .html or .svg opened on its own can run scripts, so it gets the same limits as a page.
-      ...(extension === ".html" || extension === ".svg" ? PAGE_HEADERS : {}),
+      ...(extension === ".html" || extension === ".svg" ? pageHeaders(await frames()) : {}),
     })
   }
   if (requested.startsWith("assets/")) return c.text("Not found\n", 404, { ...NOSNIFF, "Cache-Control": "no-store" })
@@ -55,7 +62,7 @@ async function serve(c: Context<Env>, dir: string, requested: string): Promise<R
   // Only a page needs index.html, so it is read here and not for every file.
   const page = await readInside(root, "index.html")
   if (page === null) return notBuilt(c)
-  return c.body(page.bytes, 200, { ...NOSNIFF, ...PAGE_HEADERS, "Content-Type": TYPES[".html"]!, "Cache-Control": "no-store" })
+  return c.body(page.bytes, 200, { ...NOSNIFF, ...pageHeaders(await frames()), "Content-Type": TYPES[".html"]!, "Cache-Control": "no-store" })
 }
 
 function notBuilt(c: Context<Env>): Response {

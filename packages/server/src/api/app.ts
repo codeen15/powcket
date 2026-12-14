@@ -10,12 +10,14 @@ import { ApiError } from "../errors.ts"
 import { filesBase, hostOf, usableFilesUrl } from "../files/domain.ts"
 import { MAX_THUMBNAIL, type Files } from "../files/files.ts"
 import { findUsage } from "../files/usage.ts"
+import { frameOrigins } from "../preview.ts"
 import type { SchemaControl } from "../schema-control.ts"
 import { checkOrigin, identify, routesOf, type Env } from "./access.ts"
 import { addAdminRoutes } from "./admin.ts"
 import { addAuthRoutes, type AuthRouteOptions } from "./auth.ts"
 import { addContentRoutes } from "./content.ts"
 import { addFileRoutes, addFileSettings, takesFile } from "./files.ts"
+import { addPreviewRoutes } from "./preview.ts"
 import { addSchemaRoutes } from "./schema.ts"
 
 const MAX_BODY = 5 * 1024 * 1024
@@ -104,6 +106,7 @@ export function createApp(options: AppOptions): Hono {
   addSchemaRoutes(route, db, def, options.schemaControl)
   addFileSettings(app, route, { db, files, publicUrl })
   addFileRoutes(app, route, { files, baseOf, usageOf: (id) => findUsage(db, schema, id) })
-  addAdminRoutes(app, options.adminDir ?? ADMIN_DIR)
+  addPreviewRoutes(route, { db, store, schema, auth, publicUrl })
+  addAdminRoutes(app, options.adminDir ?? ADMIN_DIR, () => frameOrigins(db, schema))
   return app as unknown as Hono
 }

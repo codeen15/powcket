@@ -1,9 +1,10 @@
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterEach, beforeEach, expect, test } from "vitest"
+import { afterEach, beforeEach, expect, test, vi } from "vitest"
 import { createApp } from "../src/api/app.ts"
 import { openDatabase, type Db } from "../src/db/open.ts"
+import { saveSetting } from "../src/settings.ts"
 import { openContentApp } from "./access.ts"
 import { blogSchema } from "./fixtures.ts"
 
@@ -59,11 +60,41 @@ test("sends the security headers on pages", async () => {
     const page = await app.request(path)
     expect(page.status).toBe(200)
     expect(page.headers.get("content-security-policy")).toBe(
-      "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
+      "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-src 'none'; frame-ancestors 'none'",
     )
     expect(page.headers.get("x-frame-options")).toBe("DENY")
     expect(page.headers.get("referrer-policy")).toBe("same-origin")
   }
+})
+
+test("only allows frames with the website, as it is set now", async () => {
+  const withPages = structuredClone(blogSchema) as any
+  withPages.collections.posts.previewUrl = "/posts/{slug}"
+  withPages.collections.tags.previewUrl = "https://tags.example.com/{id}"
+  withPages.singletons.siteSettings.previewUrl = "https://tags.example.com/"
+  const adminDir = join(root, "admin")
+  await mkdir(adminDir, { recursive: true })
+  await writeFile(join(adminDir, "index.html"), "<p>")
+  const { options } = await openContentApp(db, withPages)
+  const app = createApp({ ...options, adminDir })
+  const frames = async () => /frame-src ([^;]*)/.exec((await app.request("/admin/")).headers.get("content-security-policy")!)![1]
+  expect(await frames()).toBe("https://tags.example.com")
+  await saveSetting(db.kysely, "websiteUrl", "https://www.example.com")
+  expect(await frames()).toBe("https://www.example.com https://tags.example.com")
+  expect((await app.request("/admin/")).headers.get("content-security-policy")).toContain("frame-ancestors 'none'")
+})
+
+test("the admin still opens when its settings can't be read", async () => {
+  await setUp()
+  const { options } = await openContentApp(db, blogSchema)
+  const app = createApp({ ...options, adminDir: join(root, "admin"), publicUrl: "http://localhost" })
+  await db.kysely.schema.dropTable("_settings").execute()
+  const log = vi.spyOn(console, "error").mockImplementation(() => {})
+  const page = await app.request("/admin/")
+  expect(log).toHaveBeenCalledOnce()
+  log.mockRestore()
+  expect(page.status).toBe(200)
+  expect(page.headers.get("content-security-policy")).toContain("frame-src 'none'")
 })
 
 test("sends the page headers on real .html files too", async () => {
