@@ -41,7 +41,7 @@ export type ReleaseSummary = {
   /** When it is scheduled. On a published release, only if it went out on schedule. */
   publishAt: string | null
   publishedAt: string | null
-  /** It went out well after its time, because no server was running. */
+  /** It went out well after its time, because no server was running or it ran into an error. */
   late: boolean
   scheduledBy: UpdatedBy | null
   /** Who published it by hand. */

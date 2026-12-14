@@ -51,7 +51,24 @@ export function createScheduler(db: Db, releases: () => Releases, options: Sched
       .where("id", "=", id)
       .where(due(time.toISOString()))
       .executeTakeFirst()
-    if (numUpdatedRows === 1n) await releases().publish(id, null, { claimId, now: time })
+    if (numUpdatedRows === 0n) return
+    try {
+      await releases().publish(id, null, { claimId, now: time })
+    } catch (error) {
+      await giveBack(id, claimId).catch(() => {}) // the claim runs out by itself
+      throw error
+    }
+  }
+
+  /** Back to scheduled, so it's tried again and can be changed until then. A release refuses changes while it's claimed. */
+  async function giveBack(id: string, claimId: string): Promise<void> {
+    await kysely
+      .updateTable(RELEASES)
+      .set({ status: "scheduled", claimId: null, claimedUntil: null })
+      .where("id", "=", id)
+      .where("status", "=", "publishing")
+      .where("claimId", "=", claimId)
+      .execute()
   }
 
   /** Publishes what is due, and says how long until the next one, if that is before the next check. */

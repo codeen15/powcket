@@ -34,7 +34,7 @@ export function ReleasePage() {
   const { id = "" } = useParams({ strict: false })
   const release = useQuery(releaseQuery(id))
   if (release.error instanceof ApiFailure && release.error.code === "not_found") return <p className="p-pad">This release doesn't exist. It may have been deleted.</p>
-  if (release.data) return <Loaded key={id} release={release.data} />
+  if (release.data) return <Loaded key={id} release={release.data} now={release.dataUpdatedAt} />
   if (release.isError)
     return (
       <div role="alert" className="flex flex-col items-start gap-2 p-pad">
@@ -49,7 +49,8 @@ export function ReleasePage() {
   )
 }
 
-function Loaded({ release }: { release: Release }) {
+/** `now` is when the release was read, so each answer is judged by its own time. */
+function Loaded({ release, now }: { release: Release; now: number }) {
   const { id, name, status, list } = release
   const queryClient = useQueryClient()
   const navigate = useNavigate()
@@ -150,7 +151,7 @@ function Loaded({ release }: { release: Release }) {
         </p>
       ) : null}
       {status === "failed" ? <Problems release={release} /> : null}
-      <p className="px-pad py-3 text-muted">{about(release)}</p>
+      <p className="px-pad py-3 text-muted">{about(release, now)}</p>
       {empty ? (
         <p className="px-pad pb-3">This release has no entries. Add entries from the editor, or select some in a list.</p>
       ) : (
@@ -258,17 +259,24 @@ function Loaded({ release }: { release: Release }) {
   )
 }
 
+/** How long after its time a release may still be about to go out. The server looks every 15 seconds. */
+const OVERDUE = 60_000
+
 /** Where a release stands, in a sentence. */
-function about({ status, publishAt, publishedAt, scheduledBy, publishedBy, late }: Release): string {
+function about({ status, publishAt, publishedAt, scheduledBy, publishedBy, late }: Release, now: number): string {
   const by = (who: Release["publishedBy"]) => (who ? ` by ${who.name}` : "")
   if (status === "publishing") return "This release is being published."
   if (status === "published" && publishedAt !== null) {
     const when = formatScheduled(publishedAt)
     if (publishAt === null) return `Published${by(publishedBy)} on ${when}.`
-    if (late) return `Scheduled${by(scheduledBy)} for ${formatScheduled(publishAt)}, and published late, at ${when}, because no server was running.`
+    if (late) return `Scheduled${by(scheduledBy)} for ${formatScheduled(publishAt)}, and published late, at ${when}, because powcket wasn't running or ran into an error.`
     return `Scheduled${by(scheduledBy)}, and published on ${when}.`
   }
-  if (status === "scheduled" && publishAt !== null) return `Scheduled${by(scheduledBy)} for ${formatScheduled(publishAt)}. Each entry goes live as its latest draft at that time.`
+  if (status === "scheduled" && publishAt !== null) {
+    const scheduled = `Scheduled${by(scheduledBy)} for ${formatScheduled(publishAt)}`
+    if (now - Date.parse(publishAt) > OVERDUE) return `${scheduled}, but it couldn't be published yet. powcket keeps trying, and its log says what went wrong.`
+    return `${scheduled}. Each entry goes live as its latest draft at that time.`
+  }
   return "Each entry goes live as its latest draft when this release is published."
 }
 

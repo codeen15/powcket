@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router"
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, expect, it, vi } from "vitest"
 import type { Release } from "../src/api/releases.ts"
@@ -185,6 +185,27 @@ it("Schedule refuses a time in the past, and shows the zone", async () => {
   expect(await screen.findByRole("button", { name: "Schedule…" })).toBeInTheDocument()
 })
 
+it("a scheduled release that is overdue says so, and can be unscheduled", async () => {
+  const overdue = release({ status: "scheduled", publishAt: "2026-12-10T00:00:00.000Z", scheduledBy: { kind: "user", name: "Ada" }, list: [releaseItem()] })
+  await open("/admin/releases/r1", serving(overdue).handlers)
+  expect(await screen.findByText(/Scheduled by Ada for .*, but it couldn't be published yet\. powcket keeps trying/)).toBeInTheDocument()
+  expect(screen.getByRole("button", { name: "Unschedule" })).toBeEnabled()
+})
+
+it("a page that stays open says when a release that was due becomes overdue", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] })
+  try {
+    const due = release({ status: "scheduled", publishAt: new Date(Date.now() - 5_000).toISOString(), list: [releaseItem()] })
+    await open("/admin/releases/r1", serving(due).handlers)
+    expect(await screen.findByText(/Each entry goes live as its latest draft at that time/)).toBeInTheDocument()
+    vi.setSystemTime(Date.now() + 2 * 60_000)
+    act(() => void window.dispatchEvent(new Event("visibilitychange"))) // asks again, as it does every 10 seconds
+    expect(await screen.findByText(/it couldn't be published yet/)).toBeInTheDocument()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 it("an empty release can't be published or scheduled", async () => {
   await open("/admin/releases/r1", serving(release()).handlers)
   expect(await screen.findByText(/Add entries from the editor/)).toBeInTheDocument()
@@ -198,7 +219,7 @@ it("a published release is read only, and says when it went out late", async () 
     list: [releaseItem({ publishedVersion: 2 }), releaseItem({ entryId: "b", title: "Gone", notes: ["gone"] })],
   })
   await open("/admin/releases/r1", serving(start).handlers)
-  expect(await screen.findByText(/Scheduled by Aina for .*, and published late, at /)).toBeInTheDocument()
+  expect(await screen.findByText(/Scheduled by Aina for .*, and published late, at .*, because powcket wasn't running or ran into an error/)).toBeInTheDocument()
   expect(screen.getByRole("table")).toHaveTextContent("Deleted before publishing")
   for (const name of [/^Remove/, /Publish/, /Schedule/, "Rename", "Delete release"]) expect(screen.queryByRole("button", { name })).toBeNull()
 })

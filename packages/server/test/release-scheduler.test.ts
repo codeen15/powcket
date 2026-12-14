@@ -9,7 +9,7 @@ import { openDatabase } from "../src/db/open.ts"
 import { startServer } from "../src/index.ts"
 import { createReleases, type Releases } from "../src/releases/releases.ts"
 import { createScheduler, type Scheduler } from "../src/releases/scheduler.ts"
-import { RELEASES } from "../src/releases/tables.ts"
+import { RELEASE_ITEMS, RELEASES } from "../src/releases/tables.ts"
 import { createTables, describeEachDb, type OpenDb } from "./databases.ts"
 import { blog, blogSchema } from "./fixtures.ts"
 
@@ -123,6 +123,43 @@ describeEachDb("release scheduler", (open) => {
     await wait(60)
     expect(log).toHaveBeenCalledTimes(1)
     expect(log.mock.calls[0]!.join(" ")).toContain("disk full")
+  })
+
+  test("a release that keeps running into an error can still be unscheduled or deleted", async () => {
+    const { db, releases, start, scheduled, statusOf } = await setUp(open)
+    const [stopped, deleted] = [await scheduled("Stopped", -2), await scheduled("Deleted", -1)]
+    await db.kysely.schema.alterTable(RELEASE_ITEMS).dropColumn("publishedVersion").execute()
+    start()
+    await until(() => expect(log).toHaveBeenCalled())
+    // Each is refused for the moment that it is being tried.
+    await until(() => releases.unschedule(stopped))
+    await until(() => releases.remove(deleted))
+    expect(await statusOf(stopped)).toBe("open")
+    await expect(releases.get(deleted)).rejects.toMatchObject({ code: "not_found" })
+  })
+
+  test("a release that ran into an error goes out once the trouble is over", async () => {
+    const { db, start, scheduled, statusOf } = await setUp(open)
+    const id = await scheduled("Spring", -1)
+    await db.kysely.schema.alterTable(RELEASE_ITEMS).dropColumn("publishedVersion").execute()
+    start()
+    await until(() => expect(log).toHaveBeenCalled())
+    await db.kysely.schema.alterTable(RELEASE_ITEMS).addColumn("publishedVersion", "integer").execute()
+    await until(async () => expect(await statusOf(id)).toBe("published"))
+  })
+
+  test("an error doesn't give back a claim that another server has taken over", async () => {
+    const { db, releases, start, scheduled } = await setUp(open)
+    const id = await scheduled("Spring", -1)
+    const claimedUntil = "2030-01-01T00:01:00.000Z"
+    vi.spyOn(releases, "publish").mockImplementation(async () => {
+      await db.kysely.updateTable(RELEASES).set({ claimId: "other", claimedUntil }).where("id", "=", id).execute()
+      throw new Error("disk full")
+    })
+    start()
+    await until(() => expect(log).toHaveBeenCalled())
+    const row = await db.kysely.selectFrom(RELEASES).select(["status", "claimId", "claimedUntil"]).where("id", "=", id).executeTakeFirst()
+    expect(row).toEqual({ status: "publishing", claimId: "other", claimedUntil })
   })
 
   test("a release that can't be claimed isn't tried without a pause", async () => {
