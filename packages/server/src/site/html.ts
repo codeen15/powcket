@@ -91,7 +91,7 @@ export function parseHtml(file: string, text: string): { nodes: HtmlNode[]; prob
     } else if (at.startTag) {
       known.push(RAW_TAGS.has(node.tagName) ? at : at.startTag)
       const { startOffset, endOffset } = at.startTag
-      if (node.namespaceURI === HTML && closesItself.some((offset) => offset >= startOffset && offset <= endOffset))
+      if (node.namespaceURI === HTML && closesItself.some((offset) => offset >= startOffset && offset < endOffset))
         report(startOffset, `<${node.tagName}> needs a closing tag. HTML has no <${node.tagName} />.`)
     }
     const place = at ? placeAt(at.startOffset) : placeAt(parent?.sourceCodeLocation?.startOffset ?? 0)

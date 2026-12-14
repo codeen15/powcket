@@ -22,6 +22,7 @@ describe("what a parser would silently change", () => {
     ])
     expect(problems(`<div/>`)).toEqual(["pages/a.html:1:1  <div> needs a closing tag. HTML has no <div />."])
     expect(problems(`<br/><img src="a.png" />`)).toEqual([])
+    expect(problems(`<main><a-b/></main>`)).toEqual(["pages/a.html:1:7  <a-b> needs a closing tag. HTML has no <a-b />."])
   })
 
   test("something that HTML moves out of a table", () => {
