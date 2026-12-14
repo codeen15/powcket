@@ -57,7 +57,7 @@ export const schema = defineSchema({
   collections: {
     posts: {
       id: "c_x81k",
-      previewUrl: "http://localhost:3000/posts/{slug}",
+      previewUrl: "/posts/{slug}",
       fields: {
         title:  { id: "f_a8k2", type: "text", required: true },
         slug:   { id: "f_p03d", type: "slug", from: "title" },
@@ -98,7 +98,7 @@ collections: {
 - **Different fields** (a whitepaper needs a PDF): use separate collections. **Same fields, different label:** use one collection with a select field, and filter by it in the admin list and the SDK.
 - A listing page is a normal query such as `cms.news.find({ orderBy: { publishedAt: "desc" } })`, so published entries appear without editing the page.
 - A listing can also be a block: the developer defines `latestNews` with a `limit` field, and its component runs the query. Editors can then place it on any page. This needs no special block type.
-- **Freshness:** sites that fetch per request show a post as soon as it's published. Cached or static sites refresh through the webhook sent on publish, update, unpublish and delete, which includes the collection, entry id and slug.
+- **Freshness:** sites that fetch per request show a post as soon as it's published. Cached or static sites refresh through the webhook sent on publish, update, unpublish and delete, which includes the collection, entry id and slug. Changing the alt text of a published file, or deleting it, sends one too.
 
 ### Schema changes and live unlock
 - The database records every applied schema in `_schema_revisions`, marked `file` or `live`.
@@ -171,8 +171,8 @@ Screens: login, entry list, entry editor with side-by-side preview, media librar
 - Interface icons are bundled individually. The full set loads only when the picker opens or a schema needs an icon from it.
 
 ### Live preview
-1. The editor opens the collection's `previewUrl` in an iframe with a short-lived signed preview token.
-2. The website passes that token to `createClient`, which then reads drafts.
+1. The editor opens the page in the type's `previewUrl`, a path on the website address from Settings, in an iframe with a signed key that works for an hour.
+2. The website passes that key to `createClient`, which then reads drafts. The key reads content and nothing else.
 3. Autosave sends the iframe a message, and `onPreviewChange()` from `@powcket/sdk/preview` refreshes the page. Message origins are checked.
 
 ### Security
@@ -187,13 +187,15 @@ Screens: login, entry list, entry editor with side-by-side preview, media librar
 - Content can be read from any website's browser code, but only with a token, never with a cookie.
 - Login and joining allow 10 tries per visitor and email, and 100 per visitor, in 15 minutes. Counts are kept in memory, per process.
 
-| Permission | Routes | `read` | `drafts` | `write` | Editor | Owner |
-|---|---|---|---|---|---|---|
-| `read` | Published reads, the current schema | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `drafts` | Draft reads, the list and details of files, the schema's history | | ✓ | ✓ | ✓ | ✓ |
-| `write` | Create, update, delete, publish, unpublish; upload, change and delete files | | | ✓ | ✓ | ✓ |
-| `account` | Your own name and password | | | | ✓ | ✓ |
-| `manage` | Users, invites, tokens, the files domain | | | | | ✓ |
+| Permission | Routes | Preview key | `read` | `drafts` | `write` | Editor | Owner |
+|---|---|---|---|---|---|---|---|
+| `content` | Published reads | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `contentDrafts` | Draft reads | ✓ | | ✓ | ✓ | ✓ | ✓ |
+| `read` | The current schema | | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `drafts` | The list and details of files, the schema's history | | | ✓ | ✓ | ✓ | ✓ |
+| `write` | Create, update, delete, publish, unpublish; upload, change and delete files | | | | ✓ | ✓ | ✓ |
+| `account` | Your own name and password, opening a preview | | | | | ✓ | ✓ |
+| `manage` | Users, invites, tokens, the files domain, the website address, webhooks | | | | | | ✓ |
 
 - Uploads have a size limit. SVG and HTML files are served as downloads.
 - Team invites are copyable links, so no email setup is needed.

@@ -131,9 +131,10 @@ Reload to see their version, which discards your unsaved changes, or Overwrite t
 was you in another tab, it says so. If you find this out by publishing, you can only Reload, so you see their
 version before anything is published.
 
-### Coming later
+### Seeing a draft on your website
 
-The admin can't show a preview of an entry on your website yet.
+Preview, at the top of the editor, shows the entry on your website next to its fields, before it's published. It
+follows what you type as soon as that is saved. The button is there once [preview](#preview) is set up.
 
 ## Files
 
@@ -224,6 +225,136 @@ You can also point the domain straight at a public bucket, because the paths are
 in the bucket, the domain has to lead to that folder). Two things are then up to you: the check can't succeed, so
 choose Save anyway, and SVG and HTML files should be sent as downloads, because they can contain scripts.
 
+## Preview
+
+Preview shows drafts on your own website, inside the editor. It takes three steps.
+
+**1. Say which page shows an entry.** In the schema file, or under Content types in the Preview page box:
+
+```ts
+news: { previewUrl: "/news/{slug}", fields: { ... } },
+settings: { previewUrl: "/", fields: { ... } }, // a singleton
+```
+
+`{id}` and the names of text, slug, select, number and date fields are filled in. For a collection that is on another
+website, write the complete address.
+
+**2. Say where your website runs,** under Settings, then Preview. Each powcket has its own, so the one on your computer
+can use `http://localhost:3000` while the live one uses the real address.
+
+**3. Let the website read drafts.** powcket adds a key to the page's address. Pass it to the client, and the same
+queries give drafts instead of published content. Without a key, nothing changes.
+
+A website with a server, here one that uses standard requests and responses:
+
+```ts
+import { createClient } from "@powcket/sdk"
+import { previewKey } from "@powcket/sdk/preview"
+
+export async function newsPage(request: Request, slug: string): Promise<Response> {
+  const preview = previewKey(request.url)
+  const cms = createClient<Schema>({ url: "https://cms.example.com", token: process.env.POWCKET_TOKEN!, preview })
+  const entry = await cms.news.findOne({ where: { slug } })
+  if (!entry) return new Response("Not found", { status: 404 })
+  return new Response(render(entry), {
+    headers: { "content-type": "text/html", "cache-control": preview ? "no-store" : "public, max-age=60" },
+  })
+}
+```
+
+And in the browser, on the pages that can be previewed:
+
+```ts
+import { onPreviewChange } from "@powcket/sdk/preview"
+
+onPreviewChange("https://cms.example.com") // loads the page again after each save, and keeps its place
+```
+
+Without `onPreviewChange` the preview works too, but jumps back to the top after each save. It does nothing for your
+visitors, because it only listens to powcket, and only inside its preview.
+
+### A static website
+
+A static website has no page yet for an entry that was never published. Add one page that draws an entry in the
+browser, and use it as the preview page: `previewUrl: "/preview?slug={slug}"`. With a function as its second argument,
+`onPreviewChange` hands over a new key instead of loading the page again:
+
+```ts
+import { createClient } from "@powcket/sdk"
+import { onPreviewChange, previewKey } from "@powcket/sdk/preview"
+
+const url = "https://cms.example.com"
+
+async function draw(preview: string | undefined) {
+  if (!preview) return // only for the preview
+  const cms = createClient<Schema>({ url, preview })
+  const slug = new URLSearchParams(location.search).get("slug")
+  const entry = await cms.news.findOne({ where: { slug } })
+  document.querySelector("main")!.innerHTML = entry ? render(entry) : "Not found"
+}
+
+draw(previewKey(location.href))
+onPreviewChange(url, draw)
+```
+
+### Good to know
+
+- **The website has to allow being shown in the admin.** If the preview stays empty, look for a `X-Frame-Options` header
+  and remove it, or for `frame-ancestors` in `Content-Security-Policy`, and add the address of your admin there.
+- **Never cache a page that has a key,** in a CDN or in your framework. Otherwise visitors could get to see drafts.
+- **A key can read all content, drafts too, for one hour.** It can't change anything, and it stops working when the
+  person who opened the preview is removed. It is part of the address, so it can end up in your website's logs, in its
+  analytics, and in a link that someone copies.
+- **Preview shows every draft,** also those of other entries. Links on the page lead to the published pages.
+- **Values can be missing.** A draft may not have everything that is required yet, although the types say it does. A
+  page that can't do without a title fails in the preview until there is one.
+
+## Webhooks
+
+powcket can call an address when something changes on the live site, such as to rebuild a static website or refresh a
+cached page. Drafts don't count. An owner adds webhooks under Settings, then Webhooks.
+
+**To rebuild a static website,** make a build hook (also called deploy hook) at your host, and add its address as the
+webhook. That is all: your host starts a build on any request, and needs nothing of what powcket sends with it.
+
+**To refresh pages yourself,** receive the events in your website. The secret was shown when you added the webhook:
+
+```ts
+import { readWebhook } from "@powcket/sdk/webhooks"
+
+export async function POST(request: Request): Promise<Response> {
+  try {
+    for (const event of await readWebhook(request, process.env.POWCKET_WEBHOOK_SECRET)) {
+      if ("entry" in event) refresh(event.type, event.entry.slug, event.entry.previousSlug)
+    }
+  } catch {
+    return new Response(null, { status: 400 }) // powcket tries again later
+  }
+  return new Response(null, { status: 204 })
+}
+```
+
+`readWebhook` throws if the request isn't from powcket, was changed, or is more than 5 minutes old. Requests follow
+[Standard Webhooks](https://www.standardwebhooks.com), which has libraries for other languages.
+
+| Event | When |
+|---|---|
+| `entry.published` | Something goes live for the first time, or again after being unpublished |
+| `entry.updated` | Changes to something that is live are published |
+| `entry.unpublished`, `entry.deleted` | Something that was live is gone |
+| `file.updated`, `file.deleted` | The alt text of a file in published content changes, or the file is deleted |
+| `test` | An owner chooses Send test |
+
+An entry's event says its `type`, such as `news`, its `id` and its `slug`, with the `previousSlug` if that changed. It
+doesn't have the content: read that from powcket, so you always get the newest.
+
+- **Events are collected for about 2 seconds,** so publishing 25 entries at once is one request, and one rebuild.
+- **If your website doesn't answer** with a 2xx status within 10 seconds, powcket tries again, with longer and longer
+  pauses. After 3 days it drops what it couldn't send, and Settings says so. Rebuild the website then to catch up.
+- **An event can arrive twice,** for example if an answer got lost. Its `id` stays the same.
+- **`powcket dev` only calls addresses on the same computer,** so a copy of the live database can't reach the live
+  website.
+
 ## Accounts and tokens
 
 Everything except `/api/health` and logging in needs an account or a token, including published content.
@@ -243,7 +374,7 @@ curl http://127.0.0.1:4400/api/auth/join -H "Content-Type: application/json" \
 - **Editors** can only read, change and publish content, and manage files.
 
 In the admin, Settings has Your account, where everyone changes their name and password. Owners also have Team,
-to change someone's role or remove them, Invites, Tokens and Files.
+to change someone's role or remove them, Invites, Tokens, Files, Preview and Webhooks.
 
 `powcket invite` makes a code for another editor, and `powcket invite --role owner` for another owner. It
 works once, within 7 days, in the same way as the setup code. Add `--url` with the server's address (or set

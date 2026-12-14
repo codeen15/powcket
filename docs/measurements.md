@@ -174,6 +174,33 @@ was 96 to 97 MB.
 | File picker | Choosing a file in an entry | 4.7 kB | 2.2 kB | |
 | Files settings | Opening it | 2.9 kB | 1.4 kB | |
 
+## 2026-12-14, milestone 7
+
+### The server
+
+The same computer and method as milestone 6 (Intel i5-9300H, Windows 11, Node 26.13.1), three runs each. MB here is
+1024 × 1024 bytes. The webhook had nothing to send.
+
+| Database | From process start to ready | After 3 idle seconds |
+|---|---|---|
+| New, no webhook | 520 to 541 ms | 106 to 107 MB |
+| Existing, no webhook | 515 to 524 ms | 106 to 107 MB |
+| Existing, one webhook | 519 to 523 ms | 107 MB |
+
+Looking for events to send, every 30 seconds and after each change, adds nothing that can be measured when idle.
+
+### The built admin
+
+40 files, 6.5 MB in all, gzipped as before.
+
+| What | When it's loaded | Size | Gzipped | Milestone 6, gzipped |
+|---|---|---|---|---|
+| Main JavaScript | Every visit | 539 kB | 162 kB | 160 kB |
+| CSS | Every visit | 35 kB | 7.7 kB | 7.5 kB |
+| Preview pane | Opening a preview | 4.9 kB | 2.1 kB | |
+| Webhooks settings | Opening it | 6.6 kB | 2.7 kB | |
+| Preview settings | Opening it | 1.9 kB | 1.0 kB | |
+
 ## Proposed budgets
 
 Not agreed yet. The admin adds static files and nothing to starting or idle memory. Serving its files raises
