@@ -119,22 +119,27 @@ export function Shell({ user, children }: { user: User; children: ReactNode }) {
 
   return (
     <div className="grid min-h-screen grid-cols-[var(--side)_1fr] bg-body text-text">
-      <aside className="flex flex-col p-pad px-3">
+      {/* As high as the window, and it stays there while the page scrolls. In a window too short for even the fixed
+          parts, all of it scrolls. */}
+      <aside className="sticky top-0 flex h-dvh flex-col overflow-y-auto p-pad px-3">
         <div className="flex items-center gap-2 px-2 pb-3 text-lg font-semibold">
           <Mark className="size-5.5" />
           powcket
         </div>
-        <nav aria-label="Main" className="flex flex-1 flex-col gap-0.5">
-          <MenuGroups groups={groups.filter(({ types }) => types.length > 0)} />
-          {collections.length > 0 ? <Heading>Collections</Heading> : null}
-          {collections.map((type) => (
-            <TypeLink key={type.name} type={type} />
-          ))}
-          {singletons.length > 0 ? <Heading>Singletons</Heading> : null}
-          {singletons.map((type) => (
-            <TypeLink key={type.name} type={type} />
-          ))}
-          <div className="min-h-6 flex-1" />
+        <nav aria-label="Main" className="flex flex-[1_0_auto] flex-col gap-0.5">
+          {/* Only the types scroll when they don't all fit, so what is below stays in view. The padding leaves room for
+              the focus outline. */}
+          <div className="-mx-1 -mt-1 mb-2 flex min-h-24 flex-[1_1_0px] flex-col gap-0.5 overflow-y-auto p-1 *:shrink-0">
+            <MenuGroups groups={groups.filter(({ types }) => types.length > 0)} />
+            {collections.length > 0 ? <Heading>Collections</Heading> : null}
+            {collections.map((type) => (
+              <TypeLink key={type.name} type={type} />
+            ))}
+            {singletons.length > 0 ? <Heading>Singletons</Heading> : null}
+            {singletons.map((type) => (
+              <TypeLink key={type.name} type={type} />
+            ))}
+          </div>
           <Link to="/media" className={item} activeProps={{ className: `${item} ${current}` }}>
             {({ isActive }) => (
               <>

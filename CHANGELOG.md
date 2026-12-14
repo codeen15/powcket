@@ -22,6 +22,8 @@ All three packages (`powcket`, `@powcket/sdk` and `@powcket/schema`) are release
   types showed it, and the rest of the admin showed the name in code.
 - **Left menu:** it is a little wider. A name that is still too long stays on one line, and shows in full when you
   point at it.
+- **Left menu:** it stays in view while a long page scrolls, so Media, Settings and your account are always at hand. When
+  the collections and singletons don't all fit, only they scroll.
 
 ## 0.1.0 (2026-12-14)
 
