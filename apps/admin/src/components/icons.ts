@@ -1,6 +1,7 @@
 import type { Icon } from "@phosphor-icons/react"
 import { BrowsersIcon } from "@phosphor-icons/react/dist/csr/Browsers"
 import { NewspaperIcon } from "@phosphor-icons/react/dist/csr/Newspaper"
+import { FolderIcon } from "@phosphor-icons/react/dist/csr/Folder"
 import { FileTextIcon } from "@phosphor-icons/react/dist/csr/FileText"
 import { UsersIcon } from "@phosphor-icons/react/dist/csr/Users"
 import { UserIcon } from "@phosphor-icons/react/dist/csr/User"
@@ -30,6 +31,7 @@ import { LightningIcon } from "@phosphor-icons/react/dist/csr/Lightning"
 export const commonIcons: Readonly<Record<string, Icon>> = {
   "browsers": BrowsersIcon,
   "newspaper": NewspaperIcon,
+  "folder": FolderIcon,
   "file-text": FileTextIcon,
   "users": UsersIcon,
   "user": UserIcon,

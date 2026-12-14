@@ -2,10 +2,10 @@ import type { Icon } from "@phosphor-icons/react"
 import { useEffect, useState } from "react"
 import { commonIcons, loadIcon } from "./icons.ts"
 
-export type EntityKind = "collection" | "singleton" | "block"
+export type EntityKind = "collection" | "singleton" | "block" | "group"
 
-/** The icon each kind of type has until the schema gives it one. */
-export const kindIcons: Readonly<Record<EntityKind, string>> = { collection: "browsers", singleton: "gear-six", block: "cube" }
+/** The icon each kind of type, and a menu group, has until the schema gives it one. */
+export const kindIcons: Readonly<Record<EntityKind, string>> = { collection: "browsers", singleton: "gear-six", block: "cube", group: "folder" }
 
 // Phosphor's names: lowercase words joined by hyphens. Anything else cannot be an icon, so it is not looked up.
 const isName = (name: string) => /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(name)

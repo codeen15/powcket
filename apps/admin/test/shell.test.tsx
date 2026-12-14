@@ -23,13 +23,13 @@ const signedIn = (user = owner) => ({
 async function open(url: string) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const router = createAppRouter(queryClient, createMemoryHistory({ initialEntries: [url] }))
-  render(
+  const { unmount } = render(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
     </QueryClientProvider>,
   )
   await router.load()
-  return { router, queryClient }
+  return { router, queryClient, unmount }
 }
 
 const sidebar = async () => within(await screen.findByRole("navigation", { name: "Main" }))
@@ -44,6 +44,118 @@ it("lists collections and singletons in schema order, with the current page mark
   expect(nav.getByRole("link", { name: "Posts" })).not.toHaveAttribute("aria-current")
   expect(nav.getByText("Collections")).toBeInTheDocument()
   expect(nav.getByText("Singletons")).toBeInTheDocument()
+})
+
+const grouped = {
+  collections: { posts: { icon: "newspaper", fields: {} }, topics: { fields: {} }, people: { fields: {} } },
+  singletons: { siteSettings: { fields: {} } },
+  menu: [
+    { label: "Company", items: ["siteSettings", "people"] },
+    { label: "News", icon: "newspaper", items: ["posts"] },
+    { label: "Later", items: [] },
+  ],
+}
+const withGroups = { ...signedIn(), "GET /api/schema": { data: grouped } }
+const linksIn = (nav: Awaited<ReturnType<typeof sidebar>>) => nav.getAllByRole("link").map((link) => link.textContent)
+
+it("shows groups first, closed, and then the types in no group", async () => {
+  mockFetch(withGroups)
+  await open("/admin/media")
+  const nav = await sidebar()
+  const groups = nav.getAllByRole("button")
+  expect(groups.map((group) => group.textContent)).toEqual(["Company", "News"])
+  for (const group of groups) expect(group).toHaveAttribute("aria-expanded", "false")
+  expect(linksIn(nav)).toEqual(["Topics", "Media", "Content types", "Releases", "Settings"])
+  expect(nav.getByText("Collections")).toBeInTheDocument()
+  expect(nav.queryByText("Singletons")).toBeNull()
+})
+
+it("opens and closes a group with the keyboard, and remembers it", async () => {
+  mockFetch(withGroups)
+  const first = await open("/admin/media")
+  const user = userEvent.setup()
+  const company = (await sidebar()).getByRole("button", { name: "Company" })
+  company.focus()
+  await user.keyboard("{Enter}")
+  expect(company).toHaveAttribute("aria-expanded", "true")
+  expect(company).toHaveFocus()
+  const inside = within(screen.getByRole("group", { name: "Company" }))
+  expect(inside.getAllByRole("link").map((link) => link.textContent)).toEqual(["Site settings", "People"])
+
+  first.unmount()
+  await open("/admin/media")
+  const again = (await sidebar()).getByRole("button", { name: "Company" })
+  expect(again).toHaveAttribute("aria-expanded", "true")
+  await user.click(again)
+  expect(again).toHaveAttribute("aria-expanded", "false")
+  expect(screen.queryByRole("link", { name: "People" })).toBeNull()
+})
+
+it("opens the group of the page a person goes to, without remembering it", async () => {
+  mockFetch(withGroups)
+  const { router, unmount } = await open("/admin/c/people")
+  const nav = await sidebar()
+  const company = nav.getByRole("button", { name: "Company" })
+  expect(company).toHaveAttribute("aria-expanded", "true")
+  expect(company).not.toHaveAttribute("aria-current")
+  expect(nav.getByRole("link", { name: "People" })).toHaveAttribute("aria-current", "page")
+
+  await router.navigate({ to: "/c/$collection", params: { collection: "posts" } })
+  await waitFor(() => expect(nav.getByRole("button", { name: "News" })).toHaveAttribute("aria-expanded", "true"))
+  // It stays open while the admin does, so the menu doesn't move under the pointer
+  expect(company).toHaveAttribute("aria-expanded", "true")
+
+  unmount()
+  await open("/admin/media")
+  for (const group of (await sidebar()).getAllByRole("button")) expect(group).toHaveAttribute("aria-expanded", "false")
+})
+
+it("marks a closed group that holds the current page", async () => {
+  mockFetch(withGroups)
+  const { router } = await open("/admin/c/people")
+  const nav = await sidebar()
+  const company = nav.getByRole("button", { name: "Company" })
+  await userEvent.click(company)
+  expect(company).toHaveAttribute("aria-expanded", "false")
+  expect(company).toHaveAttribute("aria-current", "true")
+  expect(nav.getByRole("button", { name: "News" })).not.toHaveAttribute("aria-current")
+  // Another type of the same group opens it again
+  await router.navigate({ to: "/s/$singleton", params: { singleton: "siteSettings" } })
+  await waitFor(() => expect(company).toHaveAttribute("aria-expanded", "true"))
+})
+
+it("works without the browser's storage", async () => {
+  vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+    throw new Error("blocked")
+  })
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new Error("blocked")
+  })
+  try {
+    mockFetch(withGroups)
+    await open("/admin/media")
+    const company = (await sidebar()).getByRole("button", { name: "Company" })
+    await userEvent.click(company)
+    expect(company).toHaveAttribute("aria-expanded", "true")
+  } finally {
+    vi.restoreAllMocks()
+  }
+})
+
+it("ignores storage that isn't a list of names", async () => {
+  mockFetch(withGroups)
+  for (const stored of ["{", "null", "3", '["Company", 4]']) {
+    localStorage.setItem("powcket-menu", stored)
+    const { unmount } = await open("/admin/media")
+    expect((await sidebar()).getByRole("button", { name: "News" })).toHaveAttribute("aria-expanded", "false")
+    unmount()
+  }
+})
+
+it("starts on the first type in the menu", async () => {
+  mockFetch(withGroups)
+  const { router } = await open("/admin/")
+  await waitFor(() => expect(router.state.location.pathname).toBe("/s/siteSettings"))
 })
 
 it("keeps a long name on one line, with the whole name on hover", async () => {
