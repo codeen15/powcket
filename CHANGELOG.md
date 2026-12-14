@@ -11,7 +11,7 @@ The first version.
   confirmation, and `check`, `apply` and `pull` cover CI and production edits.
 - **SDK and types:** `@powcket/sdk` is a typed client for reading and writing content, with filters, `include` for
   relations and files, and types inferred from the schema. `@powcket/sdk/react` has `<Blocks>`, which draws a blocks
-  field with your own components.
+  field with your own components, and `<RichText>`. `@powcket/sdk/richtext` turns a rich text field into safe HTML.
 - **Admin:** an editor for entries with lists, search, filters, drafts, publishing, and a warning when two people edit
   the same entry. It runs inside the server at `/admin`.
 - **Builder:** owners change collections, singletons, blocks and fields in the admin. In production, content types are

@@ -1,4 +1,6 @@
 import { createElement, type ComponentType, type ReactNode } from "react"
+import type { RichText as RichTextValue } from "@powcket/schema"
+import { toTree, type Tree } from "./richtext.ts"
 
 /** One component per block type a field allows. A missing one is a type error. */
 export type BlockComponents<V extends readonly { type: string }[]> = {
@@ -26,4 +28,20 @@ export function Blocks<V extends readonly { id: string; type: string }[]>(props:
     }
     return createElement(Component, { key: item.id, ...item })
   })
+}
+
+/**
+ * Renders a rich text field with the same rules as toHTML from @powcket/sdk/richtext, but as React elements, so no
+ * HTML string is put into the page. Empty (null or undefined) renders nothing. It has no hooks, so it works in React
+ * Server Components.
+ */
+export function RichText(props: { value: RichTextValue | null | undefined }): ReactNode {
+  const trees = toTree(props.value)
+  return trees.length ? trees.map(draw) : null
+}
+
+function draw(tree: Tree, index: number): ReactNode {
+  if (typeof tree === "string") return tree
+  const children = tree.children.length ? tree.children.map(draw) : undefined
+  return createElement(tree.tag, { key: index, ...tree.attrs }, children)
 }

@@ -1,5 +1,5 @@
 import type { Block } from "../lib/cms.ts"
-import { isAllowedLink } from "../lib/RichText.tsx"
+import { isAllowedLink } from "@powcket/sdk/richtext"
 
 export function CallToAction({ label, href }: Block<"callToAction">) {
   // Without an address it could lead to, the button is left out.

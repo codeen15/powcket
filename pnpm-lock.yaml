@@ -199,6 +199,9 @@ importers:
       '@powcket/schema':
         specifier: workspace:*
         version: link:../../packages/schema
+      '@powcket/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
       '@tanstack/react-query':
         specifier: ^5.108.7
         version: 5.108.7(@types/react@19.3.3)(react@19.3.1)

@@ -1,10 +1,10 @@
 import type { Metadata } from "next"
 import { notFound } from "next/navigation"
 import { cache } from "react"
+import { RichText } from "@powcket/sdk/react"
 import { cms } from "../../../lib/cms.ts"
 import { read } from "../../../lib/content.ts"
 import { formatDate } from "../../../lib/dates.ts"
-import { RichText } from "../../../lib/RichText.tsx"
 
 type Props = { params: Promise<{ slug: string; key?: string }> }
 

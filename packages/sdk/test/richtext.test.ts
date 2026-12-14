@@ -44,7 +44,7 @@ describe("toHTML", () => {
 
   it("escapes text instead of reading it as HTML", () => {
     expect(toHTML(doc(paragraph(text("<script>alert(1)</script> & \"quotes\" 'too'"))))).toBe(
-      "<p>&lt;script&gt;alert(1)&lt;/script&gt; &amp; &quot;quotes&quot; &#39;too&#39;</p>",
+      "<p>&lt;script&gt;alert(1)&lt;/script&gt; &amp; &quot;quotes&quot; &#x27;too&#x27;</p>",
     )
   })
 

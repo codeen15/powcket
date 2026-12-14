@@ -17,6 +17,7 @@
     "@fontsource-variable/jetbrains-mono": "^5.3.1",
     "@phosphor-icons/react": "^2.1.10",
     "@powcket/schema": "workspace:*",
+    "@powcket/sdk": "workspace:*",
     "@tanstack/react-query": "^5.108.7",
     "@tanstack/react-router": "^1.171.0",
     "@tiptap/extension-link": "^3.35.2",

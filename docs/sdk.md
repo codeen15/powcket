@@ -12,7 +12,8 @@ npm install @powcket/sdk @powcket/schema
 | Import | What it has |
 |---|---|
 | `@powcket/sdk` | `createClient`, `PowcketError` and the types of queries |
-| `@powcket/sdk/react` | `<Blocks>`, to draw a blocks field with your own components |
+| `@powcket/sdk/react` | `<Blocks>`, to draw a blocks field with your own components, and `<RichText>` |
+| `@powcket/sdk/richtext` | `toHTML`, which turns a rich text field into safe HTML, and `isAllowedLink` |
 | `@powcket/sdk/preview` | `previewKey` and `onPreviewChange`, see [Preview](preview.md) |
 | `@powcket/sdk/webhooks` | `readWebhook`, see [Webhooks](webhooks.md) |
 
@@ -205,9 +206,33 @@ itself. The example website does that.
 
 ### Rich text
 
-A `richtext` field holds the document that the admin's editor writes. The SDK has no component that draws it, because
-every website draws it in its own way. The example website has a small one that builds React elements and never reads
-text as HTML: [`RichText.tsx`](../examples/next-site/lib/RichText.tsx). Copy it and change it to fit.
+A `richtext` field holds the document that the admin's editor writes. `toHTML` from `@powcket/sdk/richtext` turns it
+into HTML for any website, and `<RichText>` from `@powcket/sdk/react` draws it as React elements:
+
+```ts
+import { toHTML } from "@powcket/sdk/richtext"
+
+const html = toHTML(post.body) // "<h2>Opening hours</h2><p>We open at <strong>nine</strong>.</p>"
+```
+
+```tsx
+import { RichText } from "@powcket/sdk/react"
+
+<article className="prose">
+  <RichText value={post.body} />
+</article>
+```
+
+Both follow the same rules:
+
+- **It draws what the editor writes:** paragraphs, headings 2 and 3, bold, italic, links, bullet and numbered lists,
+  quotes and line breaks. A node or mark it doesn't know keeps its text, so content from a newer editor still shows.
+- **Text is escaped,** so it is never read as HTML. You can put the result of `toHTML` into a page as it is.
+- **Links go only to web addresses, email addresses (`mailto:`) and paths on your site** starting with `/`, the same
+  addresses the editor allows. Any other link keeps only its text. Links get `rel="noopener noreferrer nofollow"`.
+  `isAllowedLink(address)` tells you whether an address passes, for your own links such as a button's.
+- **Empty is nothing:** `null` or `undefined` gives `""`, or nothing in React.
+- **Tags have no classes.** Style them through the element around them, as with `prose` above.
 
 ## An example
 
