@@ -1,5 +1,6 @@
 import { Link, Outlet, createRoute, lazyRouteComponent, redirect } from "@tanstack/react-router"
 import { Key } from "../components/Key.tsx"
+import { PageBar } from "../components/PageBar.tsx"
 import { shellRoute } from "./shell.tsx"
 
 const item =
@@ -22,9 +23,9 @@ export const settingsRoute = createRoute({
     )
     return (
       <div className="flex min-h-0 flex-1 flex-col">
-        <header className="border-b border-solid border-line px-pad py-3">
+        <PageBar>
           <h1 className="text-xl font-bold">Settings</h1>
-        </header>
+        </PageBar>
         <div className="flex min-h-0 flex-1">
           <nav aria-label="Settings" className="flex w-48 shrink-0 flex-col gap-0.5 border-r border-solid border-line p-3">
             {link("/settings/account", "Your account")}

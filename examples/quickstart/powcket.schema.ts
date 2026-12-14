@@ -7,6 +7,7 @@ export const schema = defineSchema({
       fields: {
         name: { id: "f_name", type: "text", required: true },
       },
+      icon: "users",
     },
     posts: {
       id: "c_posts",
@@ -15,6 +16,7 @@ export const schema = defineSchema({
         slug: { id: "f_slug", type: "slug", from: "title" },
         author: { id: "f_author", type: "relation", to: "authors" },
       },
+      icon: "newspaper",
     },
     pages: {
       id: "c_pages",

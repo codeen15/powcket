@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { useNavigate, useSearch } from "@tanstack/react-router"
 import { useEffect, useRef } from "react"
+import { PageBar } from "../components/PageBar.tsx"
 import type { MediaSearch } from "../routes/media.tsx"
 import { DropArea } from "./DropArea.tsx"
 import { FileDetails } from "./FileDetails.tsx"
@@ -46,8 +47,8 @@ export function MediaPage() {
   const filtered = search !== undefined || kind !== undefined
   return (
     <DropArea onFiles={upload} label="Drop files to upload them" className="flex flex-1">
-      <div className="flex min-w-0 flex-1 flex-col gap-3 p-pad">
-        <div className="flex items-center gap-2.5">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <PageBar>
           <h1 ref={heading} tabIndex={-1} className="flex items-baseline gap-2 text-xl font-bold outline-none">
             Media
             {total !== undefined ? (
@@ -56,16 +57,18 @@ export function MediaPage() {
           </h1>
           <span className="flex-1" />
           <UploadButton variant="primary" multiple onFiles={upload} />
+        </PageBar>
+        <div className="flex min-h-0 flex-1 flex-col gap-3 p-pad pt-3">
+          <Uploads queue={queue} />
+          <FileGrid
+            search={search}
+            kind={kind}
+            onSearch={(search) => update({ search }, true)}
+            onKind={(kind) => update({ kind })}
+            selectedId={file ?? null}
+            onSelect={({ id }) => update({ file: id })}
+          />
         </div>
-        <Uploads queue={queue} />
-        <FileGrid
-          search={search}
-          kind={kind}
-          onSearch={(search) => update({ search }, true)}
-          onKind={(kind) => update({ kind })}
-          selectedId={file ?? null}
-          onSelect={({ id }) => update({ file: id })}
-        />
       </div>
       {file !== undefined ? (
         <FileDetails

@@ -8,6 +8,7 @@ import { useEffect, useState } from "react"
 import { countEntries, findEntries } from "../api/content.ts"
 import { EntityIcon } from "../components/EntityIcon.tsx"
 import { Key } from "../components/Key.tsx"
+import { PageBar } from "../components/PageBar.tsx"
 import { BulkBar } from "../list/BulkBar.tsx"
 import { EntryTable } from "../list/EntryTable.tsx"
 import { Filters } from "../list/Filters.tsx"
@@ -93,7 +94,7 @@ function EntryList({ collection, entity }: { collection: string; entity: EntityD
 
   return (
     <div className="flex flex-1 flex-col">
-      <div className="flex items-center gap-2.5 p-pad pb-3">
+      <PageBar>
         <h1 className="flex items-center gap-2 text-xl font-bold">
           <EntityIcon kind="collection" name={entity.icon} filled className="size-5 shrink-0 text-accent-text" />
           {labelOf(collection)}
@@ -102,9 +103,8 @@ function EntryList({ collection, entity }: { collection: string; entity: EntityD
           ) : null}
         </h1>
         <span className="flex-1" />
-        {/* The empty collection has its own New entry button below. */}
-        {empty && !filtered ? null : newEntry}
-      </div>
+        {newEntry}
+      </PageBar>
       <Filters entity={entity} params={params} onChange={(patch, options) => update(patch, options)} />
       <BulkBar
         collection={collection}
@@ -133,7 +133,6 @@ function EntryList({ collection, entity }: { collection: string; entity: EntityD
         ) : (
           <div className="flex flex-col items-start gap-2 p-pad">
             <p className="font-semibold">No entries yet</p>
-            {newEntry}
           </div>
         )
       ) : (

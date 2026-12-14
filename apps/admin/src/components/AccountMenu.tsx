@@ -1,16 +1,19 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { useRouter } from "@tanstack/react-router"
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react"
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
+import { MonitorIcon } from "@phosphor-icons/react/dist/csr/Monitor"
+import { MoonIcon } from "@phosphor-icons/react/dist/csr/Moon"
 import { SignOutIcon } from "@phosphor-icons/react/dist/csr/SignOut"
+import { SunIcon } from "@phosphor-icons/react/dist/csr/Sun"
 import { logout, type User } from "../api/content.ts"
 import { beforeLogout } from "../editor/beforeLogout.ts"
 import { applyTheme, darkQuery, readTheme, saveTheme, type ThemeChoice } from "../theme.ts"
 import { Key } from "./Key.tsx"
 
-const themes: { value: ThemeChoice; label: string }[] = [
-  { value: "system", label: "System" },
-  { value: "light", label: "Light" },
-  { value: "dark", label: "Dark" },
+const themes: { value: ThemeChoice; label: string; icon: ReactNode }[] = [
+  { value: "system", label: "System", icon: <MonitorIcon className="size-4" /> },
+  { value: "light", label: "Light", icon: <SunIcon className="size-4" /> },
+  { value: "dark", label: "Dark", icon: <MoonIcon className="size-4" /> },
 ]
 
 const roles: Record<User["role"], string> = { owner: "Owner", editor: "Editor" }
@@ -111,15 +114,28 @@ export function AccountMenu({ user }: { user: User }) {
           <div role="group" aria-label="Theme" className="flex flex-col gap-1">
             <span className="text-sm text-muted">Theme</span>
             <div className="flex gap-1">
-              {themes.map(({ value, label }) => (
-                <Key key={value} size="sm" variant={theme === value ? "primary" : "default"} aria-pressed={theme === value} onClick={() => choose(value)}>
-                  {label}
-                </Key>
+              {themes.map(({ value, label, icon }) => (
+                <Key
+                  key={value}
+                  size="sm"
+                  variant={theme === value ? "primary" : "default"}
+                  icon={icon}
+                  aria-label={label}
+                  title={label}
+                  aria-pressed={theme === value}
+                  onClick={() => choose(value)}
+                  className="flex-1"
+                />
               ))}
             </div>
           </div>
           {failed ? <p role="alert" className="text-sm text-danger">Could not log out. Try again.</p> : null}
-          <Key icon={<SignOutIcon className="size-4" />} disabled={busy} onClick={() => void logOut()}>
+          <Key
+            icon={<SignOutIcon className="size-4" />}
+            disabled={busy}
+            onClick={() => void logOut()}
+            className="enabled:hover:border-danger enabled:hover:text-danger"
+          >
             Log out
           </Key>
         </div>

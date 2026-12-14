@@ -13,6 +13,7 @@ import { Confirm } from "../components/Confirm.tsx"
 import { EntityIcon } from "../components/EntityIcon.tsx"
 import { EntryTitle } from "../components/EntryTitle.tsx"
 import { Key } from "../components/Key.tsx"
+import { PageBar } from "../components/PageBar.tsx"
 import { StatusLabel } from "../components/StatusLabel.tsx"
 import { Dialog } from "../components/ui/dialog.tsx"
 import { Field, Form, FormError } from "../components/ui/form.tsx"
@@ -228,7 +229,7 @@ function EntryEditorScreen({ target, entity, onCreated }: { target: EditorTarget
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-center gap-2.5 border-b border-solid border-line px-pad py-3">
+      <PageBar>
         <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5 text-muted">
           {singleton ? (
             <EntityIcon kind="singleton" name={entity.icon} className="size-4 shrink-0" />
@@ -264,7 +265,7 @@ function EntryEditorScreen({ target, entity, onCreated }: { target: EditorTarget
         <Key variant="primary" icon={<UploadSimpleIcon className="size-4" />} disabled={publish.disabled} onClick={publish.onClick}>
           {publish.label}
         </Key>
-      </div>
+      </PageBar>
       {editor.banner ? (
         <ConflictBanner
           by={editor.banner.by}

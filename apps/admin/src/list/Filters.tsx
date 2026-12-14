@@ -28,7 +28,7 @@ export function Filters({
   onChange: (patch: Record<string, string | undefined>, options?: { replace?: boolean }) => void
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-2 px-pad pb-3">
+    <div className="flex flex-wrap items-center gap-2 px-pad py-3">
       {titleField(entity) !== null ? (
         // A search replaces the address instead of adding to history, so Back doesn't step through each pause in typing.
         <SearchBox label="Search titles" value={params.q} onSearch={(q) => onChange({ q }, { replace: true })} />
