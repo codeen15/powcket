@@ -1,22 +1,8 @@
-import AxeBuilder from "@axe-core/playwright"
 import { expect, test, type Page } from "@playwright/test"
 import { dirname, join } from "node:path"
+import { check } from "./check.ts"
 import { BASE_URL, clearLibrary, filesIn, joinAs, OWNER, ownerState, picture, powcket, startProduction, uploadFile, type Production } from "./support.ts"
 import { startWebsite, WEBSITE } from "./website.ts"
-
-// Reference images of some screens in each theme. They are kept for people to look at, never compared.
-const SCREENSHOTS = join(import.meta.dirname, "screenshots")
-
-/** Runs axe on the page, and saves a picture of it first unless `screenshot` is false. */
-async function check(page: Page, name: string, theme: string, { screenshot = true } = {}): Promise<void> {
-  // Fonts are bundled; wait for them so the picture shows the real type.
-  await page.evaluate(() => document.fonts.ready)
-  await expect(page.locator("html")).toHaveAttribute("data-theme", theme)
-  if (screenshot) await page.screenshot({ path: join(SCREENSHOTS, `${name}-${theme}.png`) })
-  const { violations } = await new AxeBuilder({ page }).analyze()
-  const found = violations.map(({ id, impact, help, nodes }) => `${id} (${impact}): ${help}\n${nodes.map((node) => `  ${node.target.join(" ")}\n    ${node.failureSummary?.replaceAll("\n", "\n    ")}`).join("\n")}`)
-  expect(found, `axe found problems on the ${name} screen in ${theme}`).toEqual([])
-}
 
 const TEAMMATE = { name: "Tess Teammate", email: "tess@example.com", password: "a teammate's passphrase" }
 

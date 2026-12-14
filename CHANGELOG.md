@@ -12,8 +12,14 @@ All three packages (`powcket`, `@powcket/sdk` and `@powcket/schema`) are release
 - **API page:** every collection and singleton shows what the API sends for it: the real response, the request as SDK
   code and as a `curl` command, and what each field is. See [The SDK](docs/sdk.md#see-what-a-type-sends).
 
+- **Menu groups:** put collections and singletons that belong together in a group that opens and closes in the left menu.
+  Owners make, name and order groups in Content types, and they are saved in the schema file. See
+  [Menu groups](docs/content-types.md#menu-groups).
+
 ### Fixed
 
+- **Labels:** the label of a collection, singleton, block or field shows everywhere in the admin. Before, only Content
+  types showed it, and the rest of the admin showed the name in code.
 - **Left menu:** a long collection or singleton name stays on one line, and shows in full when you point at it.
 
 ## 0.1.0 (2026-12-14)

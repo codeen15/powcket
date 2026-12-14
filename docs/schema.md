@@ -55,6 +55,29 @@ Every field can also have `required`, which is enforced when an entry is publish
 collection or singleton can have a `label`, an `icon` and a `previewUrl` (see [Preview](preview.md)). Blocks are
 defined next to the collections, under `blocks`, and take every type of field except `blocks`.
 
+## Menu groups
+
+`menu` puts collections and singletons in groups in the admin's left menu. It's easiest to make in the admin (see
+[Changing content types](content-types.md#menu-groups)), and looks like this in the file:
+
+```ts
+export const schema = defineSchema({
+  collections: { /* news, topics, people */ },
+  singletons: { /* newsPage */ },
+  menu: [
+    { label: "News", icon: "newspaper", items: ["news", "topics", "newsPage"] },
+    { label: "Company", items: ["people"] },
+  ],
+})
+```
+
+The groups and their `items` show in the order you write them. Each group needs its own `label`, `icon` is the name of a
+[Phosphor icon](https://phosphoricons.com), and a collection or singleton can be in one group at most. If you rename a
+collection in the file, rename it in `items` too. `menu` only changes the admin, so websites don't notice it.
+
+If the groups changed both live and in your file, `powcket pull` treats the whole menu as one change and asks you to
+choose a side with `--prefer`.
+
 ## What happens to your content
 
 - **Renames** keep everything, for collections, fields and blocks.

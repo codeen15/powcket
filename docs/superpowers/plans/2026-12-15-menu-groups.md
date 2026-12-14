@@ -36,20 +36,20 @@
 - `sameMenu(a: readonly MenuGroup[], b: readonly MenuGroup[]): boolean`
 - `ParsedSchema.menu: MenuGroup[]` (items as ids), `Change` gains `{ kind: "changeMenu" }` (no `owner`), in `DISPLAY_CHANGES`
 
-- [ ] Tests for `parseSchema`: accepts a menu that mixes collections and singletons; refuses an unknown item at `menu.0.items` (`there is no collection or singleton named "x"`), an item in two places (`has "news" twice` / `"news" is already in "Pages"`), a blank label at `menu.0.label` (`needs a name`) and a repeated one (`is the name of another group`)
-- [ ] Tests for `diffSchemas`: none for renaming or deleting a type in a group, or for `[]` against nothing; `changeMenu` for label, icon, order and membership; `describeChange` gives `Change the menu groups`
-- [ ] Tests for `mergeSchemas`: live only, local only, both the same, both different (conflict at `menu`, and `prefer` each way), a type renamed on the other side, and a type deleted on the other side while this one reorders
-- [ ] Test for `sameSchema`: notices a menu change, and takes `[]` as nothing
-- [ ] Run, see them fail, implement, run `npx vitest run packages/schema`, commit
+- [x] Tests for `parseSchema`: accepts a menu that mixes collections and singletons; refuses an unknown item at `menu.0.items` (`there is no collection or singleton named "x"`), an item in two places (`has "news" twice` / `"news" is already in "Pages"`), a blank label at `menu.0.label` (`needs a name`) and a repeated one (`is the name of another group`)
+- [x] Tests for `diffSchemas`: none for renaming or deleting a type in a group, or for `[]` against nothing; `changeMenu` for label, icon, order and membership; `describeChange` gives `Change the menu groups`
+- [x] Tests for `mergeSchemas`: live only, local only, both the same, both different (conflict at `menu`, and `prefer` each way), a type renamed on the other side, and a type deleted on the other side while this one reorders
+- [x] Test for `sameSchema`: notices a menu change, and takes `[]` as nothing
+- [x] Run, see them fail, implement, run `npx vitest run packages/schema`, commit
 
 ### Task 2: the server carries it
 
 **Files:** Tests only, in `packages/server/test/{schema-file,apply,pull}.test.ts`. Change code only where they fail.
 
-- [ ] A file with `menu` is read, written back in the same order, and read again as the same schema
-- [ ] Applying a menu keeps every entry and records a revision; applying it again changes nothing
-- [ ] `pull` brings a live menu into a file that has none, and reports a conflict when both changed
-- [ ] Run `npx vitest run packages/server`, commit
+- [x] A file with `menu` is read, written back in the same order, and read again as the same schema
+- [x] Applying a menu keeps every entry and records a revision; applying it again changes nothing
+- [x] `pull` brings a live menu into a file that has none, and reports a conflict when both changed
+- [x] Run `npx vitest run packages/server`, commit
 
 ### Task 3: the left menu
 
@@ -61,9 +61,9 @@
 - `readOpenGroups(): string[]`, `saveOpenGroups(labels: string[]): void`, in `localStorage` under `powcket-menu`
 - `EntityKind` gains `"group"`, default icon `folder`
 
-- [ ] Tests for `menuSections`: mixed kinds, order, ungrouped types, unknown names, no `menu`
-- [ ] Shell tests: groups start closed as buttons with `aria-expanded="false"`; a click shows the types and is remembered after a new render; opening `/admin/c/<type in a group>` opens its group without remembering it; closing that group marks its button as current; an empty group isn't shown; the first page is the first type in the menu; blocked storage doesn't throw
-- [ ] Implement, run, commit
+- [x] Tests for `menuSections`: mixed kinds, order, ungrouped types, unknown names, no `menu`
+- [x] Shell tests: groups start closed as buttons with `aria-expanded="false"`; a click shows the types and is remembered after a new render; opening `/admin/c/<type in a group>` opens its group without remembering it; closing that group marks its button as current; an empty group isn't shown; the first page is the first type in the menu; blocked storage doesn't throw
+- [x] Implement, run, commit
 
 ### Task 4: builder operations
 
@@ -74,8 +74,8 @@
 - `placeTypes(schema, names: readonly string[], at: number | null)`: takes them out of every group, then puts them at the end of group `at`
 - `moveType(schema, at, name, to)`, `groupOf(schema, name): number | null`
 
-- [ ] Tests for each, plus: a renamed type keeps its place, a deleted one leaves, `countChanges` counts any number of menu edits as one and a type's deletion as only itself
-- [ ] Implement, run, commit
+- [x] Tests for each, plus: a renamed type keeps its place, a deleted one leaves, `countChanges` counts any number of menu edits as one and a type's deletion as only itself
+- [x] Implement, run, commit
 
 ### Task 5: Content types
 
@@ -86,21 +86,21 @@
 - `Add types` is a dialog with a checkbox per type that isn't in this group, saying `In <group>` where it is in another.
 - `TypeSettings` gets a `Menu group` select (None and each group) and a `New group` key, for collections and singletons.
 
-- [ ] Tests: add, rename (through an empty name, keeping focus), icon, delete, add types from another group, take out, move with the keyboard, read-only while locked, the select and `New group` on a type, and saving sends `menu`
-- [ ] Implement, run `npx vitest run apps/admin`, commit
+- [x] Tests: add, rename (through an empty name, keeping focus), icon, delete, add types from another group, take out, move with the keyboard, read-only while locked, the select and `New group` on a type, and saving sends `menu`
+- [x] Implement, run `npx vitest run apps/admin`, commit
 
 ### Task 6: labels everywhere
 
 **Files:** Modify `apps/admin/src/schema/label.ts` (`labelOf(name: string, def?: { label?: string | undefined }): string`) and every place outside `builder/` that calls it. Test: `apps/admin/test/labels.test.tsx`.
 
-- [ ] Test with labels on a collection, a singleton, a block and a field: the left menu, list heading, table column, filter, editor breadcrumb, singleton heading, field, block card, Add block menu, relation picker and API page show them
-- [ ] Implement, run, commit
+- [x] Test with labels on a collection, a singleton, a block and a field: the left menu, list heading, table column, filter, editor breadcrumb, singleton heading, field, block card, Add block menu, relation picker and API page show them
+- [x] Implement, run, commit
 
 ### Task 7: the whole thing
 
 **Files:** Create `apps/admin/e2e/menu-groups.spec.ts`. Modify `e2e/a11y.spec.ts`, `docs/schema.md`, `docs/content-types.md`, `CHANGELOG.md`, and screenshots.
 
-- [ ] End to end: make a group with the keyboard, add types, save, see it in the left menu, reload, and find the group in the file
-- [ ] axe on the menu with a group open and on the panel, light and dark
-- [ ] Docs and screenshots
-- [ ] `pnpm check`, `pnpm build` and the whole e2e suite, commit
+- [x] End to end: make a group with the keyboard, add types, save, see it in the left menu, reload, and find the group in the file
+- [x] axe on the menu with a group open and on the panel, light and dark
+- [x] Docs and screenshots
+- [x] `pnpm check`, `pnpm build` and the whole e2e suite, commit

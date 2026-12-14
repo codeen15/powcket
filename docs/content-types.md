@@ -11,6 +11,27 @@ would delete content, the summary says how many entries, and you have to tick "D
   <img src="../apps/admin/e2e/screenshots/builder-light.png" alt="The content type builder: collections on the left, the fields of the selected one in the middle, and the settings of the selected field on the right">
 </picture>
 
+## Menu groups
+
+When the left menu gets long, put the collections and singletons that belong together in a group. Choose Menu groups,
+the first entry under Content types, then New group, then Add types.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../apps/admin/e2e/screenshots/menu-groups-dark.png">
+  <img src="../apps/admin/e2e/screenshots/menu-groups-light.png" alt="Menu groups in Content types, with two groups and the types in each. The left menu shows the same groups, one of them open">
+</picture>
+
+- Groups come first in the left menu, in the order you give them. Types in no group follow, under Collections and
+  Singletons.
+- Drag groups and types to reorder them, or move them with the keyboard. A type is in one group at most, so adding it to
+  another moves it. You can also choose the group in a type's own settings, under Menu group.
+- Deleting a group, or taking a type out of one, only changes the menu. The types, their content and the API stay as
+  they are.
+- The groups are the same for everyone. Which ones are open is up to each person, and their browser remembers it.
+
+The groups are part of the schema, under [`menu`](schema.md#menu-groups), so they are saved, locked and pulled like the
+rest of it.
+
 ## In dev
 
 With `powcket dev`, saving writes `powcket.schema.ts`, just as if you had edited it yourself, and the database
