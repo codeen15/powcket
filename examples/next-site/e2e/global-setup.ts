@@ -1,15 +1,11 @@
 import { execFileSync, execSync, spawn, type ChildProcess } from "node:child_process"
 import { copyFileSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join, resolve } from "node:path"
+import { join } from "node:path"
 import { request } from "@playwright/test"
 import { OWNER, ownerState, powcket, REPO, serve, type Server } from "../../../apps/admin/e2e/support.ts"
+import { CMS, SITE, SITE_DIR } from "./constants.ts"
 
-/** Where `powcket dev` runs. */
-export const CMS = "http://127.0.0.1:4470"
-/** Where the website runs, with `next start`. */
-export const SITE = "http://127.0.0.1:4471"
-export const SITE_DIR = resolve(import.meta.dirname, "..")
 const NEXT = join(SITE_DIR, "node_modules/next/dist/bin/next")
 
 /**
@@ -22,21 +18,25 @@ const NEXT = join(SITE_DIR, "node_modules/next/dist/bin/next")
 export default async function globalSetup(): Promise<() => Promise<void>> {
   execSync("pnpm --filter admin build", { cwd: REPO, stdio: "inherit" })
 
-  const dir = mkdtempSync(join(tmpdir(), "powcket-site-e2e-"))
-  const schema = join(dir, "powcket.schema.ts")
-  const database = join(dir, "data.db")
-  copyFileSync(join(SITE_DIR, "powcket.schema.ts"), schema)
-  Object.assign(process.env, { POWCKET_E2E_DIR: dir, POWCKET_E2E_DATABASE: database, POWCKET_E2E_SCHEMA: schema })
-
+  let dir: string | undefined
   let cms: Server | undefined
   let site: ChildProcess | undefined
   const teardown = async () => {
-    await stopSite(site)
-    await cms?.stop()
-    rmSync(dir, { recursive: true, force: true })
+    try {
+      await stopSite(site)
+      await cms?.stop()
+    } finally {
+      if (dir) rmSync(dir, { recursive: true, force: true })
+    }
   }
 
   try {
+    dir = mkdtempSync(join(tmpdir(), "powcket-site-e2e-"))
+    const schema = join(dir, "powcket.schema.ts")
+    const database = join(dir, "data.db")
+    copyFileSync(join(SITE_DIR, "powcket.schema.ts"), schema)
+    Object.assign(process.env, { POWCKET_E2E_DIR: dir, POWCKET_E2E_DATABASE: database, POWCKET_E2E_SCHEMA: schema })
+
     cms = await serve(["dev", "--schema", schema, "--database", database, "--port", new URL(CMS).port])
 
     // The owner joins through the API, and the tests start from their session.

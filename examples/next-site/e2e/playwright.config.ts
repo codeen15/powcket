@@ -1,5 +1,5 @@
 import { defineConfig, devices } from "@playwright/test"
-import { CMS } from "./global-setup.ts"
+import { CMS } from "./constants.ts"
 
 // The tests tell one story on one powcket and one website, so they run in order, one at a time.
 export default defineConfig({

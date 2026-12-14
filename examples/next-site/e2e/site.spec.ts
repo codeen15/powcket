@@ -1,9 +1,9 @@
 import { spawnSync } from "node:child_process"
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
-import { join } from "node:path"
+import { copyFileSync, cpSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs"
+import { join, relative } from "node:path"
 import { expect, test, type Page } from "@playwright/test"
 import { ownerState, REPO, setting, tabTo } from "../../../apps/admin/e2e/support.ts"
-import { SITE, SITE_DIR } from "./global-setup.ts"
+import { SITE, SITE_DIR } from "./constants.ts"
 
 // The story from powcket's design, in order: each part builds on the one before, on content from the seed script.
 test.describe.configure({ mode: "serial" })
@@ -28,40 +28,27 @@ async function publish(page: Page): Promise<void> {
 }
 
 /**
- * Type-checks, with the site's compiler options, a file that reads `news.subtitle` through a client typed by the
- * schema at `schema`, as `lib/cms.ts` makes one. The schema copy is outside the site, so the powcket packages are mapped to where the workspace
- * finds them. Returns what tsc printed, and whether it passed.
+ * Type-checks a copy of the site whose `powcket.schema.ts` is the file at `schema`, with a file added that reads
+ * `news.subtitle` through the site's client. The copy uses the site's packages, so it is checked as the site is.
+ * Returns what tsc printed, and whether it passed.
  */
 function typecheck(schema: string): { passed: boolean; output: string } {
-  const dir = mkdtempSync(join(setting("POWCKET_E2E_DIR"), "typecheck-"))
+  const site = join(mkdtempSync(join(setting("POWCKET_E2E_DIR"), "typecheck-")), "site")
+  const skipped = new Set(["node_modules", ".next", "e2e", "test"])
+  cpSync(SITE_DIR, site, { recursive: true, filter: (from) => !skipped.has(relative(SITE_DIR, from).split(/[\\/]/)[0]!) })
+  copyFileSync(schema, join(site, "powcket.schema.ts"))
+  // A junction on Windows, which needs no special rights. Elsewhere the type is ignored.
+  symlinkSync(join(SITE_DIR, "node_modules"), join(site, "node_modules"), "junction")
   writeFileSync(
-    join(dir, "probe.ts"),
-    `import { createClient } from "@powcket/sdk"
-import type { Schema } from "site-schema"
+    join(site, "lib/probe.ts"),
+    `import { cms } from "./cms.ts"
 
-const cms = createClient<Schema>({ url: "http://127.0.0.1:4470" })
 export async function subtitleOf(slug: string): Promise<string | null | undefined> {
-  return (await cms.news.findOne({ where: { slug } }))?.subtitle
+  return (await cms().news.findOne({ where: { slug } }))?.subtitle
 }
 `,
   )
-  const config = {
-    extends: join(SITE_DIR, "tsconfig.json"),
-    compilerOptions: {
-      // The site's "node" and "next" types aren't found from a folder outside it, and the probe needs neither.
-      types: [],
-      paths: {
-        "site-schema": [schema],
-        "@powcket/sdk": [join(REPO, "packages/sdk/src/index.ts")],
-        "@powcket/schema": [join(REPO, "packages/schema/src/index.ts")],
-      },
-    },
-    // Not the site's own files, which it would otherwise take from the config it extends.
-    include: [],
-    files: ["probe.ts"],
-  }
-  writeFileSync(join(dir, "tsconfig.json"), JSON.stringify(config, null, 2))
-  const result = spawnSync(process.execPath, [join(REPO, "node_modules/typescript/bin/tsc"), "-p", join(dir, "tsconfig.json")], { encoding: "utf8" })
+  const result = spawnSync(process.execPath, [join(REPO, "node_modules/typescript/bin/tsc"), "-p", "tsconfig.json", "--pretty", "false"], { cwd: site, encoding: "utf8" })
   return { passed: result.status === 0, output: `${result.stdout}${result.stderr}` }
 }
 
@@ -81,10 +68,11 @@ test("adds a Subtitle field to News by clicking, and the site type-checks with i
   expect(readFileSync(setting("POWCKET_E2E_SCHEMA"), "utf8")).toContain("subtitle:")
 
   expect(typecheck(setting("POWCKET_E2E_SCHEMA"))).toEqual({ passed: true, output: "" })
-  // The committed schema doesn't have the field, so the same file fails there.
+  // The committed schema doesn't have the field, so the same file fails there, and only that file.
   const committed = typecheck(join(SITE_DIR, "powcket.schema.ts"))
   expect(committed.passed).toBe(false)
-  expect(committed.output).toContain("Property 'subtitle' does not exist")
+  const errors = committed.output.split("\n").filter((line) => line.includes("error TS"))
+  expect(errors).toEqual([expect.stringMatching(/^lib\/probe\.ts\(\d+,\d+\): error TS2339: Property 'subtitle' does not exist/)])
 })
 
 test("edits a draft, sees it in the preview, and sees it live once published", async ({ page }) => {
