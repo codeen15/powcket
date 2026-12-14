@@ -8,6 +8,7 @@ import { editorRoute, entryRoute, newEntryRoute, singletonRoute } from "./routes
 import { homeRoute } from "./routes/home.tsx"
 import { listRoute } from "./routes/list.tsx"
 import { mediaRoute } from "./routes/media.tsx"
+import { releaseRoute, releasesRoute } from "./routes/releases.tsx"
 import { rootRoute } from "./routes/root.tsx"
 import { contentTypesRoute } from "./routes/content-types.tsx"
 import { settingsRoutes } from "./routes/settings.tsx"
@@ -16,7 +17,7 @@ import { shellRoute } from "./routes/shell.tsx"
 const routeTree = rootRoute.addChildren([
   loginRoute,
   joinRoute,
-  shellRoute.addChildren([homeRoute, listRoute, editorRoute.addChildren([newEntryRoute, entryRoute, singletonRoute]), mediaRoute, contentTypesRoute, settingsRoutes]),
+  shellRoute.addChildren([homeRoute, listRoute, editorRoute.addChildren([newEntryRoute, entryRoute, singletonRoute]), mediaRoute, contentTypesRoute, releasesRoute, releaseRoute, settingsRoutes]),
 ])
 
 export function createAppRouter(queryClient: QueryClient, history?: RouterHistory) {

@@ -1,10 +1,13 @@
+import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { GearSixIcon } from "@phosphor-icons/react/dist/csr/GearSix"
 import { ImagesIcon } from "@phosphor-icons/react/dist/csr/Images"
 import { ShapesIcon } from "@phosphor-icons/react/dist/csr/Shapes"
+import { StackIcon } from "@phosphor-icons/react/dist/csr/Stack"
 import type { EntityDef } from "@powcket/schema"
 import type { ReactNode } from "react"
 import type { User } from "../api/content.ts"
+import { releasesQuery } from "../api/releases.ts"
 import { labelOf } from "../schema/label.ts"
 import { useSchema } from "../schema/useSchema.ts"
 import { AccountMenu } from "./AccountMenu.tsx"
@@ -26,6 +29,7 @@ export function Shell({ user, children }: { user: User; children: ReactNode }) {
   const schema = useSchema()
   const collections = Object.entries(schema.collections)
   const singletons = Object.entries(schema.singletons ?? {})
+  const failed = useQuery(releasesQuery).data?.filter(({ status }) => status === "failed").length ?? 0
   const entity = (kind: "collection" | "singleton", name: string, def: EntityDef) => (
     <Link
       key={name}
@@ -73,6 +77,20 @@ export function Shell({ user, children }: { user: User; children: ReactNode }) {
               )}
             </Link>
           ) : null}
+          <Link to="/releases" className={item} activeProps={{ className: `${item} ${current}` }}>
+            {({ isActive }) => (
+              <>
+                <StackIcon aria-hidden="true" weight={isActive ? "fill" : "regular"} className="size-4 shrink-0" />
+                Releases
+                {failed > 0 ? (
+                  <>
+                    {" "}
+                    <span className="ml-auto rounded-sm border border-solid border-danger px-1 text-xs font-semibold text-danger">{failed} failed</span>
+                  </>
+                ) : null}
+              </>
+            )}
+          </Link>
           <Link to="/settings" className={item} activeProps={{ className: `${item} ${current}` }}>
             {({ isActive }) => (
               <>

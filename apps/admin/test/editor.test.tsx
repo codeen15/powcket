@@ -198,7 +198,7 @@ it("publishes with the saved version after sending pending changes", async () =>
   await user.type(input, "!")
   await user.click(screen.getAllByRole("button", { name: "Publish" })[0]!)
   await waitFor(() => expect(details().getByRole("heading", { name: "Published" })).toBeInTheDocument())
-  expect(sent(mock).filter((key) => key !== "POST /api/content/pages/query")).toEqual([
+  expect(sent(mock).filter((key) => key !== "POST /api/content/pages/query" && !key.startsWith("GET /api/releases"))).toEqual([
     "PATCH /api/content/pages/p1",
     "POST /api/content/pages/p1/publish",
   ])

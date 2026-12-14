@@ -4,12 +4,15 @@ import type { MediaItem } from "../src/api/files.ts"
 export type Reply = { status?: number; data?: unknown; error?: Record<string, unknown> }
 export type Handler = Reply | ((request: { url: string; init: RequestInit; body: any }) => Reply)
 
+/** The sidebar and the editor always ask about releases. Without an answer of its own, a test has none. */
+const noReleases = (key: string): Reply | undefined => (/^GET \/api\/releases(\/entries\/[^/]+)?$/.test(key) ? { data: [] } : undefined)
+
 /** Replaces fetch with answers keyed by "METHOD /path" (without the query). Anything else is a failed test. */
 export function mockFetch(handlers: Record<string, Handler>) {
   const mock = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
     const url = String(input)
     const key = `${init.method ?? "GET"} ${url.split("?")[0]}`
-    const handler = handlers[key]
+    const handler = handlers[key] ?? noReleases(key)
     if (!handler) throw new Error(`Unexpected request: ${key}`)
     const body = typeof init.body === "string" ? JSON.parse(init.body) : undefined
     const reply = typeof handler === "function" ? handler({ url, init, body }) : handler

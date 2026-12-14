@@ -39,7 +39,7 @@ it("lists collections and singletons in schema order, with the current page mark
   await open("/admin/c/pages")
   const nav = await sidebar()
   const names = nav.getAllByRole("link").map((link) => link.textContent)
-  expect(names).toEqual(["Posts", "Pages", "Site settings", "Media", "Content types", "Settings"])
+  expect(names).toEqual(["Posts", "Pages", "Site settings", "Media", "Content types", "Releases", "Settings"])
   expect(nav.getByRole("link", { name: "Pages" })).toHaveAttribute("aria-current", "page")
   expect(nav.getByRole("link", { name: "Posts" })).not.toHaveAttribute("aria-current")
   expect(nav.getByText("Collections")).toBeInTheDocument()
