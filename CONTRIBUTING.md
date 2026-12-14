@@ -31,7 +31,7 @@ The browser checks need Playwright's Chromium once: `pnpm --filter admin exec pl
 
 Tests run on SQLite and on an in-process PostgreSQL. Set `TEST_DATABASE_URL` to also use a real PostgreSQL server. Set
 `TEST_S3_URL` (such as `s3://powcket-test`) and the `AWS_*` variables to run the S3 tests against a bucket, as the `s3`
-job in `.github/workflows/ci.yml` does with MinIO.
+job in `.github/workflows/ci.yml` does with [Versity S3 Gateway](https://github.com/versity/versitygw).
 
 `pnpm check` is what CI runs on Linux and Windows, so run it before you push.
 

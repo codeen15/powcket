@@ -125,8 +125,8 @@ jobs:
       TEST_S3_URL: s3://powcket-test
       AWS_ENDPOINT_URL_S3: http://127.0.0.1:9000
       AWS_REGION: us-east-1
-      AWS_ACCESS_KEY_ID: minioadmin
-      AWS_SECRET_ACCESS_KEY: minioadmin
+      AWS_ACCESS_KEY_ID: powcket-test
+      AWS_SECRET_ACCESS_KEY: powcket-test-secret
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -135,7 +135,15 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: docker run -d -p 9000:9000 minio/minio server /data
-      - run: curl --retry 30 --retry-delay 1 --retry-all-errors -fsS http://127.0.0.1:9000/minio/health/live
+      # MinIO's images left Docker Hub in September 2026. Versity's gateway serves S3 from a folder. It keeps file
+      # metadata in extended attributes, so the folder is on the runner's disk, which has them.
+      - run: |
+          mkdir -p "$RUNNER_TEMP/s3"
+          docker run -d -p 9000:7070 -v "$RUNNER_TEMP/s3:/data" \
+            -e ROOT_ACCESS_KEY="$AWS_ACCESS_KEY_ID" -e ROOT_SECRET_KEY="$AWS_SECRET_ACCESS_KEY" \
+            -e VGW_BACKEND=posix -e VGW_BACKEND_ARG=/data \
+            versity/versitygw
+      # There is no health address: any answer, even one refusing an unsigned request, means it is up.
+      - run: curl --retry 30 --retry-delay 1 --retry-all-errors -sS -o /dev/null http://127.0.0.1:9000/
       - run: node packages/server/test/create-bucket.ts powcket-test
       - run: pnpm vitest run packages/server/test/files-storage.test.ts
