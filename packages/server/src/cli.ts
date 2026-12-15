@@ -8,6 +8,7 @@ import { dev } from "./cli/dev.ts"
 import { invite } from "./cli/invite.ts"
 import { describeError, UsageError } from "./cli/output.ts"
 import { pull } from "./cli/pull.ts"
+import { site } from "./cli/site.ts"
 import { start } from "./cli/start.ts"
 import { token } from "./cli/token.ts"
 import { types } from "./cli/types.ts"
@@ -80,6 +81,7 @@ const COMMANDS: Record<string, Command> = {
     options: { out: { type: "string" }, strict: { type: "boolean" }, url: { type: "string" }, files: { type: "string" }, "public-url": { type: "string" } },
     readsFiles: true,
   },
+  site: { run: site, positionals: 1 },
 }
 
 const USAGE = `Usage: powcket <command> [options]
@@ -94,6 +96,7 @@ Commands
   powcket token   Manage API tokens: create <name>, list, or remove <id>
   powcket invite  Make a code and a link that create an account
   powcket build   Write the website in site/ with published content, for any static host
+  powcket site    init: make a website in site/, next to the schema file, to start from
 
 Options
   --schema <path>           The schema file (default: ./powcket.schema.ts)

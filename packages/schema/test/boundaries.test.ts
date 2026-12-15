@@ -27,15 +27,15 @@ test.each(["schema", "sdk"])("%s is MIT, so it never uses the AGPL server", (nam
   }
 })
 
-test("the example website is MIT, so it never uses the AGPL server or admin", () => {
-  const site = "../examples/next-site"
+test.each(["next-site", "simple-site"])("the example website %s is MIT, so it never uses the AGPL server or admin", (name) => {
+  const site = `../examples/${name}`
   expect(manifest(site).license).toBe("MIT")
   expect(read(`${site}/LICENSE`)).toContain("MIT License")
   expect(Object.keys(manifest(site).dependencies ?? {})).not.toContain("powcket")
   // Its own tests may use the repository's test helpers. What a copy of the site runs may not.
   // By their path from here: a pattern starting with "**" never matches the "../" in front.
   const exclude = ["node_modules", ".next", "test", "e2e"].map((folder) => `${site}/${folder}`)
-  const files = globSync(`${site}/**/*.{ts,tsx}`, { cwd: packages, exclude })
+  const files = globSync(`${site}/**/*.{ts,tsx,js}`, { cwd: packages, exclude })
   expect(files.length).toBeGreaterThan(0)
   for (const file of files) {
     const imports = [...read(file).matchAll(/(?:from|import)\s*\(?\s*"([^"]+)"/g)].map((m) => m[1]!)

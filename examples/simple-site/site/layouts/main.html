@@ -1,0 +1,33 @@
+<pw-head>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <script src="https://cdn.jsdelivr.net/npm/dayjs@1.11.13/dayjs.min.js" integrity="sha384-DpVxUeeBWjUvUV1czyIHJAjh+jYUZFu2lLakbdua5vbwOrBGi1UgaKCHjTC+x3Ky" crossorigin="anonymous" defer></script>
+  <script src="/scripts/dates.js" defer></script>
+  <script src="/scripts/menu.js" defer></script>
+</pw-head>
+
+<a class="skip-link" href="#content">Skip to the content</a>
+<header class="site-header">
+  <div class="container header-row">
+    <a class="brand" href="/">{site.name}</a>
+    <button class="menu-button" type="button" aria-expanded="false" aria-controls="menu">Menu</button>
+    <nav id="menu" class="menu" aria-label="Main">
+      <a href="/">Home</a>
+      <a href="/news">News</a>
+      <a href="/about">About</a>
+    </nav>
+  </div>
+</header>
+
+<main id="content" class="container">
+  <pw-slot></pw-slot>
+</main>
+
+<footer class="site-footer">
+  <div class="container">
+    <p>{site.name}. Lamps made by hand.</p>
+  </div>
+</footer>
+
+<script type="application/ld+json">
+  { "@context": "https://schema.org", "@type": "Organization", "name": "{site.name}", "url": "{site.url}", "logo": "{site.url}/favicon.svg" }
+</script>

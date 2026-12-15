@@ -1,0 +1,9 @@
+<pw-page each="post in news" title="{post.title} | {site.name}" description="{post.summary}" image="{post.cover}"
+  type="article" date="{post.date}" redirect-from="{post.oldAddress}">
+  <article class="article">
+    <p class="meta"><a href="/news">News</a> · <time datetime="{post.date | iso}" data-date>{post.date | long}</time></p>
+    <h1>{post.title}</h1>
+    <img class="article-image" src="{post.cover}">
+    <div class="prose">{post.body}</div>
+  </article>
+</pw-page>

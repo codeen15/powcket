@@ -214,6 +214,11 @@ layout, a component, a home page with 10 posts, a list of all 500, and a page fo
 
 The plan's limit was 5 seconds.
 
+The smoke script on Windows, after `powcket site init` and `powcket build` were added to what it checks: install size
+17.1 MB (17,141,245 bytes), up from 16.2 MB, mostly for the HTML parser. Ready in 506 ms, and 108 MB of memory
+when idle, which is no more than before: the website builder is only loaded by `build` and by `dev` with a
+site folder.
+
 ## Budgets
 
 Measured on the CI runners per operating system, with room to spare. `node scripts/smoke.ts` packs the three

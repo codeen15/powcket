@@ -1,0 +1,8 @@
+<pw-component post="news">
+  <article class="card">
+    <img class="card-image" src="{post.cover}">
+    <h3 class="card-title"><a href="/news/{post.slug}">{post.title}</a></h3>
+    <p class="meta"><time datetime="{post.date | iso}" data-date>{post.date | medium}</time></p>
+    <p>{post.summary}</p>
+  </article>
+</pw-component>

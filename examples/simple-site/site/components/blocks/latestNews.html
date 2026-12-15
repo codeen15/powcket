@@ -1,0 +1,8 @@
+<pw-component>
+  <section class="section">
+    <h2 pw-if="block.heading">{block.heading}</h2>
+    <div class="cards">
+      <news-card pw-each="post in news" pw-sort="-date" pw-limit="3" post="{post}"></news-card>
+    </div>
+  </section>
+</pw-component>

@@ -1,0 +1,13 @@
+{
+  "name": "simple-site",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "seed": "node seed.ts"
+  },
+  "dependencies": {
+    "@powcket/schema": "workspace:*",
+    "@powcket/sdk": "workspace:*"
+  }
+}

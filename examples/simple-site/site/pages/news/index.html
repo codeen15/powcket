@@ -1,0 +1,7 @@
+<pw-page title="News | {site.name}" description="What is new at {site.name}.">
+  <h1>News</h1>
+  <h2>Newest first</h2>
+  <div class="cards">
+    <news-card pw-each="post in news" pw-sort="-date" post="{post}"></news-card>
+  </div>
+</pw-page>

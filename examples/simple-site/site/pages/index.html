@@ -1,0 +1,15 @@
+<pw-page title="{site.name}" description="{home.intro}" image="{home.image}">
+  <section class="hero">
+    <h1>{home.heading}</h1>
+    <p class="lead">{home.intro}</p>
+    <img class="hero-image" src="{home.image}">
+    <p><a class="button" href="/news">Read the news</a></p>
+  </section>
+
+  <section class="section" pw-if="home.featured">
+    <h2>Featured</h2>
+    <div class="cards">
+      <news-card pw-each="post in home.featured" post="{post}"></news-card>
+    </div>
+  </section>
+</pw-page>

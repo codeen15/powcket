@@ -4,8 +4,8 @@
 //
 // Packs the three packages and installs the tarballs with npm in a new project. Both folders have a space in their
 // names, as Windows user folders often do. Then it checks that nothing installed runs an install script or builds
-// native code, that `npx powcket` runs, that the server starts and serves the admin, and that a website using the
-// packages type-checks.
+// native code, that `npx powcket` runs, that the server starts and serves the admin, that `powcket site init` and
+// `powcket build` make a website, and that a website using the packages type-checks.
 // Prints one JSON line, `{ os, installBytes, readyMs, idleRssBytes }`, and with --budgets fails when a number is over
 // this operating system's budget. Progress goes to stderr.
 import { exec, execFile, spawn, type ChildProcess } from "node:child_process"
@@ -269,6 +269,12 @@ async function smoke(budgetsPath: string | undefined, recordPath: string | undef
 
     writeFileSync(join(project, "powcket.schema.ts"), SCHEMA)
     const { readyMs, idleRssBytes } = await checkServer(project)
+
+    log("making and building a website")
+    await run("npx", ["--no-install", "powcket", "site", "init"], project)
+    const built = await run("npx", ["--no-install", "powcket", "build", "--database", "data.db", "--strict"], project)
+    if (!/^Built 2 pages in .* to dist\.$/m.test(built)) throw new Error(`powcket build printed:\n${built}`)
+    if (!readFileSync(join(project, "dist", "index.html"), "utf8").includes("<h1>My website</h1>")) throw new Error("dist/index.html isn't the starter's home page")
 
     log("type-checking a website")
     // Only for the type-check, after measuring the install: React is an optional peer dependency of @powcket/sdk.
