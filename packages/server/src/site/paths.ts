@@ -1,6 +1,12 @@
 export type DateFormat = "short" | "medium" | "long" | "year" | "iso"
 /** A path between braces, such as {post.author.name} or {post.day | long}. `source` is as written. */
-export type Path = { names: string[]; format: DateFormat | undefined; source: string }
+export type Path = {
+  names: string[]
+  format: DateFormat | undefined
+  source: string
+  /** What the path leads to, once the website was checked. Dates need it to be shown. */
+  kind?: string
+}
 /** A piece of text, or a path that gives one. */
 export type Part = string | Path
 

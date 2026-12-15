@@ -15,6 +15,7 @@ export type ListQuery = {
 }
 /** "Has a value", or with `equals`, "is this". */
 export type Test = { names: string[]; equals: string | undefined; not: boolean }
+/** An attribute without parts is a name alone, such as disabled. */
 export type TemplateAttribute = { name: string; parts: Part[]; as: "text" | "address" | "css" | "file"; place: Place }
 /** What is passed to a component for one of the things it takes. */
 export type ComponentValue = { path: string[] } | { text: Part[] } | boolean
@@ -23,6 +24,7 @@ export type Template =
   | { kind: "raw"; text: string }
   | { kind: "richtext"; names: string[] }
   | { kind: "element"; tag: string; attributes: TemplateAttribute[]; children: Template[]; place: Place }
+  /** An <img> whose src is a file from content. Without the file, there is no image. `attributes` include src. */
   | { kind: "image"; names: string[]; attributes: TemplateAttribute[]; place: Place }
   | { kind: "each"; name: string; list: ListQuery | string[]; body: Template[] }
   | { kind: "if"; tests: Test[]; body: Template[] }

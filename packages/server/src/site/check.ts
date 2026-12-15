@@ -80,6 +80,7 @@ export function checkSite(site: SiteFiles, schema: ParsedSchema): { plan: SitePl
       const found = resolve(scope, part.names)
       if (typeof found === "string") report(placeOf(part.source), found)
       else {
+        part.kind = found.type.kind
         const wrong = formatProblem(part, found.type) ?? allowed(part, found.type)
         if (wrong) report(placeOf(part.source), wrong)
       }
@@ -290,6 +291,7 @@ export function checkSite(site: SiteFiles, schema: ParsedSchema): { plan: SitePl
         report(node.placeOf(part.source), found)
         continue
       }
+      part.kind = found.type.kind
       if (found.type.kind === "richtext" && part.format === undefined) {
         const inside = context.around.findLast((tag) => PHRASING.has(tag))
         if (inside) report(node.placeOf(part.source), `{${part.names.join(".")}} is formatted text, which can't be inside <${inside}>. Use a <div>.`)
@@ -360,7 +362,7 @@ export function checkSite(site: SiteFiles, schema: ParsedSchema): { plan: SitePl
     const src = node.tag === "img" ? attributes.find((attribute) => attribute.name === "src" && attribute.as === "file") : undefined
     const [part] = src?.parts ?? []
     if (src && part !== undefined && isPath(part))
-      return [{ kind: "image", names: part.names, attributes: attributes.filter((attribute) => attribute !== src), place: node.place }]
+      return [{ kind: "image", names: part.names, attributes, place: node.place }]
     return [{ kind: "element", tag: node.tag, attributes, children: build(node.children, inside()), place: node.place }]
   }
 
@@ -369,13 +371,15 @@ export function checkSite(site: SiteFiles, schema: ParsedSchema): { plan: SitePl
 
   function attributesOf(node: ElementNode, scope: Scope): TemplateAttribute[] {
     return node.attributes.flatMap((attribute): TemplateAttribute[] => {
-      const { name, value, place } = attribute
+      const { name, value, bare, place } = attribute
       if (name.startsWith("pw-")) return []
+      if (bare) return [{ name, parts: [], as: "text", place }]
       if (/^on/.test(name) || name === "srcdoc") {
         if (PATH_IN_SCRIPT.test(value)) report(place, `Content can't be used in ${name}. Use pw-json in a script.`)
-        return [{ name, parts: value === "" ? [] : [value], as: "text", place }]
+        return [{ name, parts: [value], as: "text", place }]
       }
-      const parts = parse(value, () => place)
+      // An empty value is kept, as in alt="", which isn't the same as no alt.
+      const parts = value === "" ? [""] : parse(value, () => place)
       let as: TemplateAttribute["as"] = name === "style" ? "css" : ADDRESS_ATTRIBUTES.has(name) ? "address" : "text"
       checkParts(parts, scope, () => place, (path, type) => {
         if (type.kind !== "file") return notText(path, type)
@@ -635,7 +639,7 @@ export function checkSite(site: SiteFiles, schema: ParsedSchema): { plan: SitePl
       const found = names ? resolveAt(scope, names, placeOf("date")) : null
       if (!names) report(placeOf("date"), 'date needs a date, such as date="{post.day}".')
       else if (found && found.type.kind !== "date") report(placeOf("date"), `date needs a date, and {${names.join(".")}} is ${describeType(found.type)}.`)
-      else if (found) date = [{ names, format: undefined, source: value("date").trim() }]
+      else if (found) date = [{ names, format: "iso", source: value("date").trim(), kind: "date" }]
     }
 
     const head: Template[] = []

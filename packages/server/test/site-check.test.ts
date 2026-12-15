@@ -269,7 +269,7 @@ describe("pages and layouts", () => {
     const scripts = plan.pages[0]!.body.filter((template) => template.kind === "script")
     expect(scripts.map((script) => script.body)).toEqual([
       { json: expect.objectContaining({ collection: "posts", limit: 5 }) },
-      { linkedData: { "@type": ["Organization"], name: [{ names: ["siteSettings", "name"], format: undefined, source: "{siteSettings.name}" }], x: [1, true] } },
+      { linkedData: { "@type": ["Organization"], name: [{ names: ["siteSettings", "name"], format: undefined, source: "{siteSettings.name}", kind: "text" }], x: [1, true] } },
       "",
     ])
     expect(await problemsIn(`<script type="application/ld+json">{ x</script>`)).toEqual([expect.stringMatching(/^This isn't valid JSON: /)])
