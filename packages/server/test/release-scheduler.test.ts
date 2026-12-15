@@ -3,7 +3,8 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { parseSchema } from "@powcket/schema/validate"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
-import { createAuthTables } from "../src/auth/tables.ts"
+import { createAuthTables, TOKENS, USERS } from "../src/auth/tables.ts"
+import type { Actor } from "../src/content/actors.ts"
 import { createStore } from "../src/content/store.ts"
 import { openDatabase } from "../src/db/open.ts"
 import { startServer } from "../src/index.ts"
@@ -30,6 +31,8 @@ async function setUp(open: OpenDb) {
   const db = await open()
   await createTables(db, blog)
   await createAuthTables(db)
+  // Whoever schedules a release has to be able to publish when it goes out.
+  await db.kysely.insertInto(USERS).values({ id: "1", email: "ed@example.com", name: "Ed", role: "editor", passwordHash: "x", createdAt: "2030-01-01T00:00:00.000Z" }).execute()
   const events: string[] = []
   const store = createStore(db, blog, { record: async (_trx, event) => void events.push(event.event) })
   const releases = createReleases(db, blog, store)
@@ -40,8 +43,7 @@ async function setUp(open: OpenDb) {
     return scheduler
   }
   /** A release with one entry, scheduled this long after the clock. Negative for a time that has passed. */
-  const scheduled = async (name: string, after: number, title: string | null = name) => {
-    const by = { kind: "user", id: "1" } as const
+  const scheduled = async (name: string, after: number, title: string | null = name, by: Actor = { kind: "user", id: "1" }) => {
     const { id } = await releases.create({ name }, by)
     const entry = await store.create("posts", { title })
     await releases.addItem(id, { type: "posts", id: entry.id, action: "publish" }, by)
@@ -56,6 +58,21 @@ const until = (check: () => unknown) => vi.waitFor(check, { timeout: 5000, inter
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 describeEachDb("release scheduler", (open) => {
+  test("a release isn't published once whoever scheduled it can't publish any more", async () => {
+    const { db, releases, events, start, scheduled, statusOf } = await setUp(open)
+    await db.kysely.insertInto(TOKENS).values({ id: "t1", tokenHash: "h", name: "CI", scope: "write", ending: "abcd", createdAt: "2030-01-01T00:00:00.000Z" }).execute()
+    const byUser = await scheduled("Removed editor", MINUTE)
+    const byToken = await scheduled("Deleted token", MINUTE, "Token", { kind: "token", id: "t1" })
+    await db.kysely.deleteFrom(USERS).where("id", "=", "1").execute()
+    await db.kysely.deleteFrom(TOKENS).where("id", "=", "t1").execute()
+    start()
+    await db.kysely.updateTable(RELEASES).set({ publishAt: "2029-12-31T23:59:00.000Z" }).execute()
+    await until(async () => expect([await statusOf(byUser), await statusOf(byToken)]).toEqual(["failed", "failed"]))
+    const message = "Whoever scheduled this release can't publish any more, so it wasn't published. Check it, then schedule it again."
+    for (const id of [byUser, byToken]) expect((await releases.get(id)).problems).toEqual([{ type: null, entryId: null, title: null, message }])
+    expect(events).toEqual([])
+  })
+
   test("publishes a release when its time comes", async () => {
     const { releases, clock, start, scheduled, statusOf } = await setUp(open)
     const id = await scheduled("Spring", MINUTE)
@@ -212,6 +229,7 @@ test("a server publishes what was due while it was stopped", async () => {
   const schema = parseSchema(blogSchema)
   const store = createStore(db, schema)
   const releases = createReleases(db, schema, store)
+  await db.kysely.insertInto(USERS).values({ id: "1", email: "ed@example.com", name: "Ed", role: "editor", passwordHash: "x", createdAt: "2030-01-01T00:00:00.000Z" }).execute()
   const by = { kind: "user", id: "1" } as const
   const { id } = await releases.create({ name: "Spring" }, by)
   const entry = await store.create("posts", { title: "A" })

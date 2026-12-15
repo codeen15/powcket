@@ -1,6 +1,8 @@
 import type { UpdatedBy } from "@powcket/schema"
 import { isStorableText, normalizeDate, type Issue, type ParsedEntity, type ParsedSchema } from "@powcket/schema/validate"
 import type { Kysely } from "kysely"
+import { can } from "../auth/permissions.ts"
+import { TOKENS, USERS } from "../auth/tables.ts"
 import { actorValue, namesOf, type Actor } from "../content/actors.ts"
 import { SINGLETON_ID, type Batch, type BatchItem, type Store } from "../content/store.ts"
 import type { Db } from "../db/open.ts"
@@ -330,6 +332,9 @@ export function createReleases(db: Db, schema: ParsedSchema, store: Store): Rele
         await store.batch(async (batch, trx) => {
           const row = await lock(trx, id)
           if (!isOurs(row)) return
+          // Removing someone, or deleting a token, doesn't remove what they scheduled. It just doesn't go out.
+          if (claimId !== undefined && !(await canStillPublish(trx, row.scheduledBy)))
+            throw new Refused([{ type: null, entryId: null, title: null, message: "Whoever scheduled this release can't publish any more, so it wasn't published. Check it, then schedule it again." }])
           // Locked before the entries, as `leaveRelease` does, so an entry published on its own waits or has left already.
           const items = await (db.kind === "postgres" ? itemsOf(trx, id).forUpdate() : itemsOf(trx, id)).execute()
           if (items.length === 0) {
@@ -404,6 +409,20 @@ export function createReleases(db: Db, schema: ParsedSchema, store: Store): Rele
       return get(id)
     },
   }
+}
+
+/** Whether the user or token in `scheduledBy` is still there, and can still publish. */
+async function canStillPublish(trx: Kysely<any>, value: string | null): Promise<boolean> {
+  const actor = actorOf(value)
+  if (actor?.kind === "user") {
+    const user = await trx.selectFrom(USERS).select("role").where("id", "=", actor.id).executeTakeFirst()
+    return user !== undefined && can({ kind: "user", id: actor.id, role: user.role }, "write")
+  }
+  if (actor?.kind === "token") {
+    const token = await trx.selectFrom(TOKENS).select("scope").where("id", "=", actor.id).executeTakeFirst()
+    return token !== undefined && can({ kind: "token", id: actor.id, scope: token.scope }, "write")
+  }
+  return false
 }
 
 /** The reverse of `actorValue`. */

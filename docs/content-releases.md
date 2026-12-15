@@ -41,6 +41,9 @@ them, then publish or schedule the release again: a failed release doesn't try a
 
 The Notes of a release show most of these problems beforehand, so look there before you schedule it.
 
+A scheduled release also fails if whoever scheduled it can't publish any more, because their account was removed or
+their token deleted. Someone who can still publish checks it and schedules it again.
+
 If powcket itself runs into trouble at the scheduled time, such as a database that can't be written to, the release
 stays Scheduled and powcket tries again every 15 seconds. The release says so after a minute, and the server's log
 says what went wrong. Until it goes out you can still change it, unschedule it or delete it.
