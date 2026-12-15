@@ -20,6 +20,9 @@ type Numbers = { installBytes: number; readyMs: number; idleRssBytes: number }
 
 const ROOT = new URL("../", import.meta.url)
 const PORT = 4480
+const DATABASE = "data.db"
+/** How many times the server starts, for the median time to ready. */
+const STARTS = 5
 const SERVER = `http://127.0.0.1:${PORT}`
 const isWindows = process.platform === "win32"
 
@@ -194,13 +197,13 @@ async function stop(child: ChildProcess): Promise<void> {
   await exited
 }
 
-/** Starts the server, times it from process start to ready, reads its idle memory and checks the admin. */
-async function checkServer(project: string): Promise<Pick<Numbers, "readyMs" | "idleRssBytes">> {
+/** Starts the server and times it from process start to ready. Stops it again if it doesn't get there. */
+async function startServer(project: string): Promise<{ child: ChildProcess; readyMs: number }> {
   if (await healthy()) throw new Error(`Something is already listening on port ${PORT}`)
   // Timed without npx, which only finds this file and starts it: the time is powcket's own.
   const folder = join(project, "node_modules", "powcket")
   const bin = join(folder, JSON.parse(readFileSync(join(folder, "package.json"), "utf8")).bin.powcket)
-  const args = [bin, "start", "--port", String(PORT), "--database", "data.db"]
+  const args = [bin, "start", "--port", String(PORT), "--database", DATABASE]
   const started = performance.now()
   const child = spawn(process.execPath, args, { cwd: project, stdio: ["ignore", "pipe", "pipe"] })
   let output = ""
@@ -215,9 +218,31 @@ async function checkServer(project: string): Promise<Pick<Numbers, "readyMs" | "
       if (performance.now() - started > 60_000) throw new Error(`powcket start wasn't ready after 60 seconds:\n${output}`)
       await sleep(10)
     }
-    const readyMs = Math.round(performance.now() - started)
-    log(`ready in ${readyMs} ms`)
+  } catch (error) {
+    await stop(child)
+    throw error
+  }
+  return { child, readyMs: Math.round(performance.now() - started) }
+}
 
+/**
+ * Starts the server several times, each time on a new database, and gives the median time to ready. One start on a
+ * shared CI runner took more than twice as long as the next, so a single time failed the budget with nothing slower.
+ * Then reads the last server's idle memory and checks the admin.
+ */
+async function checkServer(project: string): Promise<Pick<Numbers, "readyMs" | "idleRssBytes">> {
+  const times: number[] = []
+  for (let n = 1; n < STARTS; n++) {
+    const { child, readyMs } = await startServer(project)
+    times.push(readyMs)
+    await stop(child)
+    for (const suffix of ["", "-wal", "-shm"]) rmSync(join(project, DATABASE + suffix), { force: true, maxRetries: 10 })
+  }
+  const { child, readyMs: last } = await startServer(project)
+  times.push(last)
+  const readyMs = [...times].sort((a, b) => a - b)[Math.floor(times.length / 2)]!
+  log(`ready in ${times.join(", ")} ms, median ${readyMs} ms`)
+  try {
     await sleep(3000)
     const idleRssBytes = await rssBytes(child.pid!, project)
 
@@ -272,7 +297,7 @@ async function smoke(budgetsPath: string | undefined, recordPath: string | undef
 
     log("making and building a website")
     await run("npx", ["--no-install", "powcket", "site", "init"], project)
-    const built = await run("npx", ["--no-install", "powcket", "build", "--database", "data.db", "--strict"], project)
+    const built = await run("npx", ["--no-install", "powcket", "build", "--database", DATABASE, "--strict"], project)
     if (!/^Built 2 pages in .* to dist\.$/m.test(built)) throw new Error(`powcket build printed:\n${built}`)
     if (!readFileSync(join(project, "dist", "index.html"), "utf8").includes("<h1>My website</h1>")) throw new Error("dist/index.html isn't the starter's home page")
 
