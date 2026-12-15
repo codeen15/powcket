@@ -124,7 +124,8 @@ ${lines.length > 0 ? `<pre style="white-space: pre-wrap">${escapeHtml(lines.join
       response.end(request.method === "HEAD" ? undefined : body)
     }
     if (request.method !== "GET" && request.method !== "HEAD") return send(405, "Only GET works here.\n", TYPES[".txt"], { allow: "GET, HEAD" })
-    const url = new URL(request.url ?? "/", "http://localhost")
+    // Read as a path on this website: on its own, "//a/b" would be the address of another one.
+    const url = new URL(`http://localhost/${(request.url ?? "/").replace(/^\/+/, "")}`)
     let path: string
     try {
       path = decodeURIComponent(url.pathname)

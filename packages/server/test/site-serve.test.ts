@@ -152,6 +152,9 @@ test("every kind of address", async () => {
   expect(await (await fetch(`${website}/about`)).text()).toContain("<h1>About</h1>")
   const slash = await fetch(`${website}/about/?a=1`, { redirect: "manual" })
   expect([slash.status, slash.headers.get("location")]).toEqual([308, "/about?a=1"])
+  // Never to another website: //evil.example would be one.
+  const away = await fetch(`${website}//a//evil.example/`, { redirect: "manual" })
+  expect([away.status, away.headers.get("location")]).toEqual([308, "/a//evil.example"])
   expect(await (await fetch(`${website}/news/kopi`)).text()).toContain("<h1>Kopi</h1>")
   const missing = await fetch(`${website}/news/teh`)
   expect([missing.status, await missing.text()]).toEqual([404, expect.stringContaining("<h1>Not here</h1>")])
