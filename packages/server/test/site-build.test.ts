@@ -218,6 +218,35 @@ describe("files", () => {
   })
 })
 
+describe("files that could run script", () => {
+  // A static host sends a file by its name, so a copied x.svg or x.html would run on the website's own address.
+  const logo: MediaFile = { ...cover, id: "f4", url: "https://files.example.com/files/f4/logo.svg", name: "logo.svg", type: "image/svg+xml" }
+  const docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+  const report: MediaFile = { ...cover, id: "f5", url: "https://files.example.com/files/f5/report.docx", name: "report.docx", type: docx }
+
+  test("stay on powcket, while other files are copied", async () => {
+    const folder = await project({ "pages/news/[slug].html": NEWS }, { ...SITE, files: "copy" })
+    const opened: string[] = []
+    const posts = [post("a", { cover: logo }), post("b", { cover: report })]
+    const result = await build(folder, fakeContent({ collections: { posts } }, { f4: bike, f5: bike }, opened))
+    expect(await read(folder, "news/a/index.html")).toContain(`<img src="https://files.example.com/files/f4/logo.svg"`)
+    expect(await read(folder, "news/b/index.html")).toContain(`<img src="/files/f5/report.docx"`)
+    expect(await list(join(folder, "dist"))).not.toContain("files/f4/logo.svg")
+    expect(opened).toEqual(["f5"])
+    expect(result.warnings).toEqual([])
+  })
+
+  test("say so when powcket only runs on this computer", async () => {
+    const folder = await project({ "pages/news/[slug].html": NEWS }, { ...SITE, files: "copy" })
+    const page: MediaFile = { ...cover, id: "f6", url: "http://127.0.0.1/files/f6/page.html", name: "page.html", type: "text/html" }
+    const result = await build(folder, fakeContent({ collections: { posts: [post("a", { cover: page })] } }, { f6: bike }))
+    expect(await list(join(folder, "dist"))).not.toContain("files/f6/page.html")
+    expect(result.warnings.map(formatProblem)).toEqual([
+      "site/pages/news/[slug].html:1:1  page.html could run script on the website, so it isn't copied, and its address on powcket only works on this computer. Set a files domain in Settings, or give --public-url.",
+    ])
+  })
+})
+
 describe("addresses", () => {
   test("old addresses get a page that sends people on", async () => {
     const folder = await project({ "pages/news/[slug].html": `<pw-page each="post in posts" title="{post.title}" description="d" redirect-from="/old/{post.title}"><h1>a</h1></pw-page>` })

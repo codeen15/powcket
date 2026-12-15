@@ -1,5 +1,5 @@
 import { expect, test } from "vitest"
-import { cleanName, detectType, imageSize, kindOf, opensInBrowser } from "../src/files/inspect.ts"
+import { cleanName, detectType, imageSize, isSafeToHost, kindOf, opensInBrowser } from "../src/files/inspect.ts"
 import { avif, gif, heic, jpeg, pdf, png, text, tiff, webp } from "./images.ts"
 
 test.each([
@@ -92,6 +92,12 @@ test("only safe types open in the browser", () => {
     expect([type, opensInBrowser(type)]).toEqual([type, true])
   for (const type of ["image/svg+xml", "text/html", "text/xml", "application/json", "image/heic", "application/octet-stream"])
     expect([type, opensInBrowser(type)]).toEqual([type, false])
+})
+
+test("a website's host can send a file as it is only by an extension that can't run script", () => {
+  for (const name of ["files/f1/bike.png", "menu.PDF", "report.docx", "film.mp4", "notes.txt"]) expect([name, isSafeToHost(name)]).toEqual([name, true])
+  for (const name of ["logo.svg", "page.html", "page.htm", "feed.xml", "page.xhtml", "photo.png.html", "README", "files/f1.png/run"])
+    expect([name, isSafeToHost(name)]).toEqual([name, false])
 })
 
 test.each([

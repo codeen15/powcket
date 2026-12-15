@@ -113,6 +113,15 @@ export function kindOf(type: string): Kind {
 /** Whether a browser may show the file. Everything else is only ever downloaded. */
 export const opensInBrowser = (type: string): boolean => OPENS.has(type)
 
+// A website's host sends a file with the type its extension says, whatever powcket found in its bytes, so a
+// copied page.html or logo.svg would run its script on the website's own address. None of these can.
+const HOSTED = new Set(
+  "png jpg jpeg gif webp avif tif tiff heic pdf mp4 webm mov mp3 wav ogg m4a txt csv md json zip gz doc docx xls xlsx ppt pptx odt ods odp".split(" "),
+)
+
+/** Whether a file with this name can be put on a website as it is: its extension is one that can't run script. */
+export const isSafeToHost = (name: string): boolean => HOSTED.has(/\.([^./]+)$/.exec(name)?.[1]?.toLowerCase() ?? "")
+
 type Size = { width: number; height: number }
 
 const READERS: Record<string, (view: DataView, head: Uint8Array) => Size | null> = {

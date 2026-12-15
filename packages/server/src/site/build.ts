@@ -2,6 +2,7 @@ import type { MediaFile } from "@powcket/schema"
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 import { CliError } from "../cli/output.ts"
+import { isSafeToHost } from "../files/inspect.ts"
 import { checkSite } from "./check.ts"
 import { createReader } from "./content.ts"
 import { openOutput, type Output } from "./output.ts"
@@ -53,7 +54,9 @@ export async function buildSite(options: { siteDir: string; out: string; strict:
   if (readProblems.length + problems.length > 0) throw new SiteError([...readProblems, ...problems])
 
   const copy = config.files === "copy"
-  const fileUrl = (file: MediaFile) => (copy ? `/${copiedPath(file)}` : file.url)
+  /** Whether a file goes into the website. One that could run script there stays on powcket, which only lets it be downloaded. */
+  const copies = (file: MediaFile) => copy && isSafeToHost(copiedPath(file))
+  const fileUrl = (file: MediaFile) => (copies(file) ? `/${copiedPath(file)}` : file.url)
   const reader = createReader(content.source)
   const warnings: Problem[] = []
   const errors: Problem[] = []
@@ -122,6 +125,11 @@ export async function buildSite(options: { siteDir: string; out: string; strict:
     if (copy) {
       for (const { file, place } of files.values()) {
         signal?.throwIfAborted()
+        if (!copies(file)) {
+          if (isLocalFile(file.url))
+            warn(place, `${file.name} could run script on the website, so it isn't copied, and its address on powcket only works on this computer. Set a files domain in Settings, or give --public-url.`)
+          continue
+        }
         const path = copiedPath(file)
         known.add(`/${path}`)
         if (file.size > LARGEST_FILE) warn(place, `${file.name} is ${Math.round(file.size / 1024 / 1024)} MB, and Cloudflare Pages refuses files over 25 MB.`)

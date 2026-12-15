@@ -282,7 +282,8 @@ that only works on your own computer, such as `http://127.0.0.1:4400`, stops the
 
 **`"files": "copy"`** in `site.json` copies the files that pages use into the website, under `/files/`. Then the
 website works without powcket, also when powcket only runs on your own computer. Each file is copied once, and a file
-over 25 MB gets a warning, because Cloudflare Pages refuses those.
+over 25 MB gets a warning, because Cloudflare Pages refuses those. SVG, HTML, XML and other files that could run script
+stay on powcket, which only lets them be downloaded: a website's host would run them on the website's own address.
 
 ## Build
 
