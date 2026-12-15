@@ -45,13 +45,16 @@ jobs:
       # Runs powcket and the example website, built with `next build`, and tells the whole story in a browser.
       - if: ${{ !cancelled() }}
         run: pnpm --filter next-site e2e
+      # Uploads only help look into a run, so a full artifact quota mustn't fail it.
       - uses: actions/upload-artifact@v7
+        continue-on-error: true
         if: ${{ !cancelled() }}
         with:
           name: admin-screenshots
           path: apps/admin/e2e/screenshots/
           retention-days: 3
       - uses: actions/upload-artifact@v7
+        continue-on-error: true
         if: ${{ failure() }}
         with:
           name: playwright-report
@@ -81,6 +84,7 @@ jobs:
       - run: node scripts/smoke.ts --budgets scripts/budgets.json --record smoke-${{ runner.os }}.json
       # Kept even when a number is over budget, so the first run on each system can set its budgets.
       - uses: actions/upload-artifact@v7
+        continue-on-error: true
         if: ${{ !cancelled() }}
         with:
           name: smoke-${{ runner.os }}
