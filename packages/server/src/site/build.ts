@@ -64,7 +64,11 @@ export async function buildSite(options: { siteDir: string; out: string; strict:
       for (const at of pages) {
         const same = lowercase.get(at.address.toLowerCase())
         if (same !== undefined) {
-          errors.push({ ...page.place, message: `${same} and ${at.address} would be the same file on Windows and macOS. Change one of their ${page.each?.field ?? "address"}s.` })
+          const message =
+            same === at.address
+              ? `Two pages would be at ${at.address}. Change the ${page.each?.field ?? "address"} of one of them.`
+              : `${same} and ${at.address} would be the same file on Windows and macOS. Change one of their ${page.each?.field ?? "address"}s.`
+          errors.push({ ...page.place, message })
           continue
         }
         lowercase.set(at.address.toLowerCase(), at.address)
@@ -82,6 +86,8 @@ export async function buildSite(options: { siteDir: string; out: string; strict:
       if (from === undefined) continue
       if (!from.startsWith("/") || from.startsWith("//"))
         errors.push({ ...page.place, message: `redirect-from has to be an address on this website, starting with /, and it is "${from}".` })
+      else if (from.split("/").some((part) => /^\.\.?$/.test(part) || /^(\.|%2e){1,2}$/i.test(part)))
+        errors.push({ ...page.place, message: `redirect-from can't have . or .. in it, and it is "${from}".` })
       else if (lowercase.has(from.toLowerCase()) || lowercase.has(from.replace(/\/+$/, "").toLowerCase() || "/"))
         errors.push({ ...page.place, message: `${from} is the address of a page, so it can't send people to ${rendered.address}.` })
       else if (NOT_IN_FILE_NAMES.test(from)) warn(page.place, `${from} can't be a file name on Windows, so there is no page there.`)

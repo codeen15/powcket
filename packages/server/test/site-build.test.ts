@@ -8,6 +8,7 @@ import type { MediaFile } from "@powcket/schema"
 import { runCli } from "../src/cli.ts"
 import { openDatabase } from "../src/db/open.ts"
 import { buildSite } from "../src/site/build.ts"
+import { openOutput } from "../src/site/output.ts"
 import { formatProblem } from "../src/site/problems.ts"
 import { contentFromServer, contentFromStore, type SiteContent } from "../src/site/sources.ts"
 import { openContentApp, type ContentApp } from "./access.ts"
@@ -231,6 +232,34 @@ describe("addresses", () => {
     expect(await problemsOf(build(folder, fakeContent({ collections: { posts: [post("a", { title: "old" }), post("b", { title: "/" })] } })))).toEqual([
       'site/pages/news/[slug].html:1:1  redirect-from has to be an address on this website, starting with /, and it is "old".',
       "site/pages/news/[slug].html:1:1  / is the address of a page, so it can't send people to /news/b.",
+    ])
+  })
+
+  test("an old address from content never leaves the website's folder", async () => {
+    const folder = await project({ "pages/news/[slug].html": `<pw-page each="post in posts" title="{post.title}" description="d" redirect-from="{post.title}"><h1>a</h1></pw-page>` })
+    await mkdir(join(folder, "victim"))
+    await writeFile(join(folder, "victim", "index.html"), "mine")
+    const titles = ["/../victim", "/a/./b", "/a/%2E%2E/b"]
+    expect(await problemsOf(build(folder, fakeContent({ collections: { posts: titles.map((title, n) => post(String(n), { title })) } })))).toEqual(
+      titles.map((title) => `site/pages/news/[slug].html:1:1  redirect-from can't have . or .. in it, and it is "${title}".`),
+    )
+    expect(await readFile(join(folder, "victim", "index.html"), "utf8")).toBe("mine")
+  })
+
+  test("the output folder takes nothing outside it", async () => {
+    const folder = await mkdtemp(join(tmpdir(), "powcket-output-"))
+    onTestFinished(() => rm(folder, { recursive: true, force: true }))
+    const output = await openOutput(join(folder, "dist"))
+    const place = { file: "site/x.html", line: 1, column: 1 }
+    await expect(output.write("../x/index.html", "x", place)).rejects.toThrow("../x/index.html isn't inside the website's folder.")
+    await output.discard()
+    expect(await readdir(folder)).toEqual([])
+  })
+
+  test("two entries with the same slug", async () => {
+    const folder = await project({ "pages/news/[slug].html": NEWS })
+    expect(await problemsOf(build(folder, fakeContent({ collections: { posts: [post("a"), post("a")] } })))).toEqual([
+      "site/pages/news/[slug].html:1:1  Two pages would be at /news/a. Change the slug of one of them.",
     ])
   })
 

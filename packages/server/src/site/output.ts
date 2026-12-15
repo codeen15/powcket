@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto"
 import { createWriteStream } from "node:fs"
 import { mkdir, readdir, rename, rm, writeFile } from "node:fs/promises"
-import { dirname, join, resolve } from "node:path"
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import { Readable } from "node:stream"
 import { pipeline } from "node:stream/promises"
 import type { ReadableStream as WebStream } from "node:stream/web"
@@ -44,6 +44,8 @@ export async function openOutput(dir: string): Promise<Output> {
       if (written.has(key)) throw new SiteError([{ ...from, message: `Two things would be written to ${path}.` }])
       written.add(key)
       const file = join(temporary, ...path.split("/"))
+      if (relative(temporary, file).split(sep)[0] === ".." || isAbsolute(relative(temporary, file)))
+        throw new SiteError([{ ...from, message: `${path} isn't inside the website's folder.` }])
       await mkdir(dirname(file), { recursive: true })
       if (typeof content === "string" || content instanceof Uint8Array) await writeFile(file, content)
       else await pipeline(Readable.fromWeb(content as WebStream<Uint8Array>), createWriteStream(file))
