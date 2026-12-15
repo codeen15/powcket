@@ -1,4 +1,5 @@
 import type { Db } from "../db/open.ts"
+import { TRIES } from "./limiter.ts"
 import { SETTINGS } from "../migrate/lock.ts"
 import { lockSchema } from "../migrate/revisions.ts"
 import { createReleaseTables } from "../releases/tables.ts"
@@ -107,6 +108,15 @@ export async function createAuthTables(db: Db): Promise<void> {
       .addColumn("createdAt", "text", (column) => column.notNull())
       .addPrimaryKeyConstraint("_webhook_events_pkey", ["webhookId", "id"])
       .execute()
+    // Tries to log in, join or change a password, counted for each window.
+    await trx.schema
+      .createTable(TRIES)
+      .ifNotExists()
+      .addColumn("key", "text", (column) => column.primaryKey())
+      .addColumn("count", "integer", (column) => column.notNull())
+      .addColumn("endsAt", "bigint", (column) => column.notNull()) // milliseconds since 1970
+      .execute()
+    await trx.schema.createIndex("_tries_ends_at").ifNotExists().on(TRIES).column("endsAt").execute()
     await createReleaseTables(trx)
   })
 }

@@ -60,7 +60,7 @@ export async function openContentApp(db: Db, def: SchemaDef): Promise<ContentApp
     auth,
     files,
     webhooks: createWebhooks(db, sender, { localOnly: false }),
-    limiter: createLimiter(),
+    limiter: createLimiter(db),
     schemaControl: createSchemaControl({
       db,
       auth,

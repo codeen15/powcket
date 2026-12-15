@@ -1,5 +1,4 @@
 import { expect, test } from "vitest"
-import { createLimiter } from "../src/auth/limiter.ts"
 import { can, type Access, type Permission } from "../src/auth/permissions.ts"
 import {
   hashPassword,
@@ -76,30 +75,3 @@ test.each<[string, Access, Permission[]]>([
   expect(all.filter((permission) => can(access, permission))).toEqual(allowed)
 })
 
-test("the limiter refuses after the limit, and allows again after the window", () => {
-  let now = 0
-  const limiter = createLimiter({ windowMs: 1000, now: () => now })
-  expect([limiter.take("a", 2), limiter.take("a", 2), limiter.take("a", 2)]).toEqual([true, true, false])
-  expect(limiter.take("b", 2)).toBe(true)
-  now = 999
-  expect(limiter.take("a", 2)).toBe(false)
-  now = 1000 // refused tries don't make the wait longer
-  expect(limiter.take("a", 2)).toBe(true)
-  limiter.take("a", 2)
-  limiter.clear("a")
-  expect(limiter.take("a", 2)).toBe(true)
-})
-
-test("a full limiter makes room only from windows that have ended", () => {
-  let now = 0
-  const limiter = createLimiter({ windowMs: 1000, maxKeys: 2, now: () => now })
-  expect([limiter.take("a", 1), limiter.take("b", 1)]).toEqual([true, true])
-  // Full of running windows: a new key is refused, so filling the limiter can't reset anyone's count.
-  expect(limiter.take("c", 1)).toBe(false)
-  expect([limiter.take("a", 1), limiter.take("b", 1)]).toEqual([false, false])
-  now = 500
-  expect(limiter.take("c", 1)).toBe(false)
-  now = 1000 // a and b have ended
-  expect([limiter.take("c", 1), limiter.take("d", 1)]).toEqual([true, true])
-  expect(limiter.take("e", 1)).toBe(false)
-})

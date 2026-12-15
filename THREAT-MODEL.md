@@ -96,8 +96,11 @@ templates in `site/` into a static website. Tests, `e2e/`, `examples/` and `scri
 - invariants:
   - I6 Passwords are stored as scrypt hashes and codes and tokens as hashes. Enforced:
     `packages/server/src/auth/secrets.ts` `hashPassword`, `hashSecret`.
-  - I7 Logging in and joining are limited per visitor for 15 minutes. Enforced: `packages/server/src/auth/limiter.ts`
-    `createLimiter`, with the visitor from `packages/server/src/api/access.ts` `visitorOf`.
+  - I7 Logging in and joining are limited for 15 minutes per visitor, per visitor and email, and per account from
+    every network, with counts in the database that copies of the server share. A browser that has logged in to an
+    account isn't held back by the account's count. Enforced: `packages/server/src/auth/limiter.ts` `createLimiter`,
+    `packages/server/src/api/auth.ts` `takeTry`, `packages/server/src/auth/device.ts`, with the visitor from
+    `packages/server/src/api/access.ts` `visitorOf`.
   - I8 A preview key is signed, names its user, expires after one hour, and gives only content reads. Enforced:
     `packages/server/src/auth/preview.ts` `readPreviewKey`; `packages/server/src/auth/permissions.ts` `PREVIEW`.
   - I9 The session cookie is HttpOnly and SameSite=Lax, and Secure when the public address is https. Enforced:

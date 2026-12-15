@@ -23,9 +23,10 @@ test("set up, log in, invite an editor, and log out over HTTP", async () => {
   const account = { email: "ann@example.com", name: "Ann", password: PASSWORD }
   const joined = await send(app, "POST", "auth/join", { body: { ...account, code } })
   expect([joined.status, joined.body.data]).toEqual([201, expect.objectContaining({ name: "Ann", role: "owner" })])
-  expect(joined.headers.get("set-cookie")).toMatch(
-    /^powcket_session=[\w-]{43}; Max-Age=2592000; Path=\/; HttpOnly; SameSite=Lax$/,
-  )
+  expect(joined.headers.getSetCookie()).toEqual([
+    expect.stringMatching(/^powcket_session=[\w-]{43}; Max-Age=2592000; Path=\/; HttpOnly; SameSite=Lax$/),
+    expect.stringMatching(/^powcket_device=[\w-]{43}; Max-Age=31536000; Path=\/; HttpOnly; SameSite=Lax$/),
+  ])
   const cookie = cookieFrom(joined.headers)
   expect((await send(app, "GET", "auth", { cookie })).body.data).toEqual({ needsSetup: false, user: joined.body.data })
 
@@ -184,6 +185,34 @@ test("the 11th try for an email is refused, even with the right password, and ot
   expect((await send(app, "POST", "auth/login", { ...login("editor@example.com"), from })).status).toBe(200)
   const elsewhere = { ...login("owner@example.com"), from: "203.0.113.6" }
   expect((await send(app, "POST", "auth/login", elsewhere)).status).toBe(200)
+})
+
+test("an account gets 100 tries in all, however many networks they come from", async () => {
+  const { app } = await openApp(emptyDb(), blogSchema)
+  // 10 tries from each of 20 networks, which each stay inside their own limits. Without a password nothing is
+  // hashed, but each still counts.
+  const tries = Array.from({ length: 200 }, (_, n) => send(app, "POST", "auth/login", { body: { email: "owner@example.com" }, from: `2001:db8:0:${n % 20}::1` }))
+  const statuses = (await Promise.all(tries)).map(({ status }) => status)
+  expect(statuses.filter((status) => status !== 429)).toHaveLength(100)
+  const fresh = "2001:db8:1:1::1"
+  expect((await send(app, "POST", "auth/login", { ...login("owner@example.com"), from: fresh })).status).toBe(429)
+  expect((await send(app, "POST", "auth/login", { ...login("editor@example.com"), from: fresh })).status).toBe(200)
+})
+
+test("a browser that logged in to an account before still can, after others use up its tries", async () => {
+  const { app } = await openApp(emptyDb(), blogSchema)
+  const markOf = async (email: string) => {
+    const { headers } = await send(app, "POST", "auth/login", { ...login(email), from: "198.51.100.1" })
+    return /powcket_device=[^;]+/.exec(headers.get("set-cookie") ?? "")?.[0]
+  }
+  const owners = await markOf("owner@example.com")
+  const editors = await markOf("editor@example.com")
+  expect(owners).toMatch(/^powcket_device=[\w-]{43}$/)
+  const tries = Array.from({ length: 200 }, (_, n) => send(app, "POST", "auth/login", { body: { email: "owner@example.com" }, from: `2001:db8:0:${n % 20}::1` }))
+  await Promise.all(tries)
+  const fresh = (cookie: string) => send(app, "POST", "auth/login", { ...login("owner@example.com"), cookie, from: "2001:db8:1:1::1" })
+  for (const cookie of ["powcket_device=x", "powcket_device=" + "a".repeat(43), editors!]) expect([cookie, (await fresh(cookie)).status]).toEqual([cookie, 429])
+  expect((await fresh(owners!)).status).toBe(200)
 })
 
 test("a successful login starts the count for that email again", async () => {

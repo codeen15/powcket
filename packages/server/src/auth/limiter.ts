@@ -1,42 +1,49 @@
+import { sql } from "kysely"
+import type { Db } from "../db/open.ts"
+
 export type Limiter = {
   /** Counts a try and returns whether it is allowed. Call it before doing the work. */
-  take(key: string, limit: number): boolean
-  clear(key: string): void
+  take(key: string, limit: number): Promise<boolean>
+  clear(key: string): Promise<void>
 }
 
 export const LIMIT_WINDOW_MS = 15 * 60 * 1000
+/** The tries counted in each window, made by createAuthTables. */
+export const TRIES = "_tries"
+const SWEEP_MS = 60_000
 
 /**
- * Limits how often something happens within a window, which starts at the first try. Kept in memory, for at most
- * `maxKeys` keys. A running window is never dropped to make room, or someone could reset their own count by trying
- * many new keys: when every window is running, a try with a new key is refused until one ends.
+ * Limits how often something happens within a window, which starts at the first try. Counts are kept in the database,
+ * so copies of the server that share it count together, and a restart doesn't start them again.
  */
-export function createLimiter(
-  options: { windowMs?: number; maxKeys?: number; now?: () => number } = {},
-): Limiter {
-  const { windowMs = LIMIT_WINDOW_MS, maxKeys = 10_000, now = Date.now } = options
-  const tries = new Map<string, { count: number; endsAt: number }>() // oldest window first
-  /** Drops the windows that have ended. They are the oldest, so they are at the start. */
-  const sweep = () => {
-    for (const [key, { endsAt }] of tries) {
-      if (endsAt > now()) return
-      tries.delete(key)
-    }
-  }
+export function createLimiter(db: Db, options: { windowMs?: number; now?: () => number } = {}): Limiter {
+  const { windowMs = LIMIT_WINDOW_MS, now = Date.now } = options
+  let sweptAt = Number.NEGATIVE_INFINITY
+  const column = (name: string) => sql.ref(`${TRIES}.${name}`)
   return {
-    take(key, limit) {
-      let entry = tries.get(key)
-      if (!entry || entry.endsAt <= now()) {
-        tries.delete(key)
-        if (tries.size >= maxKeys) sweep()
-        if (tries.size >= maxKeys) return false
-        entry = { count: 0, endsAt: now() + windowMs }
-        tries.set(key, entry)
+    async take(key, limit) {
+      const time = now()
+      if (time - sweptAt >= SWEEP_MS) {
+        sweptAt = time
+        await db.kysely.deleteFrom(TRIES).where("endsAt", "<=", time).execute()
       }
-      if (entry.count >= limit) return false
-      entry.count++
-      return true
+      // One statement, so tries that arrive together are each counted.
+      const ended = sql<boolean>`${column("endsAt")} <= ${time}`
+      const { count } = await db.kysely
+        .insertInto(TRIES)
+        .values({ key, count: 1, endsAt: time + windowMs })
+        .onConflict((conflict) =>
+          conflict.column("key").doUpdateSet({
+            count: sql`case when ${ended} then 1 else ${column("count")} + 1 end`,
+            endsAt: sql`case when ${ended} then ${time + windowMs} else ${column("endsAt")} end`,
+          }),
+        )
+        .returning("count")
+        .executeTakeFirstOrThrow()
+      return Number(count) <= limit
     },
-    clear: (key) => void tries.delete(key),
+    async clear(key) {
+      await db.kysely.deleteFrom(TRIES).where("key", "=", key).execute()
+    },
   }
 }

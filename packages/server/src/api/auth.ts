@@ -1,69 +1,85 @@
 import type { Context } from "hono"
-import { deleteCookie, setCookie } from "hono/cookie"
+import { deleteCookie, getCookie, setCookie } from "hono/cookie"
 import { SESSION_DAYS, type Auth } from "../auth/auth.ts"
+import { DEVICE_COOKIE, deviceMark, isKnownDevice } from "../auth/device.ts"
 import { LIMIT_WINDOW_MS, type Limiter } from "../auth/limiter.ts"
 import { hashSecret } from "../auth/secrets.ts"
 import { joinLink } from "../links.ts"
+import type { Db } from "../db/open.ts"
 import { ApiError } from "../errors.ts"
 import { bodyOf, idOf, SESSION_COOKIE, sessionOf, visitorOf, type AddRoute, type Env } from "./access.ts"
 
 const TRIES_PER_EMAIL = 10
 const TRIES_PER_VISITOR = 100
+/**
+ * For an email from every network together, as someone can hold many networks. It is never cleared by logging in,
+ * or each login would give them more. Someone who uses it up keeps the account from logging in until it ends.
+ */
+const TRIES_PER_ACCOUNT = 100
 
 export type AuthRouteOptions = {
+  db: Db
   auth: Auth
   limiter: Limiter
   publicUrl?: string | undefined
   trustProxy?: boolean | undefined
 }
 
-export function addAuthRoutes(route: AddRoute, { auth, limiter, publicUrl, trustProxy = false }: AuthRouteOptions): void {
+export function addAuthRoutes(route: AddRoute, { db, auth, limiter, publicUrl, trustProxy = false }: AuthRouteOptions): void {
   const cookie = {
     path: "/",
     httpOnly: true,
     sameSite: "Lax",
     secure: publicUrl !== undefined && new URL(publicUrl).protocol === "https:",
   } as const
-  const remember = (c: Context<Env>, session: string) =>
+  /** Keeps the session, and marks the browser as one that has logged in to this account. */
+  const remember = async (c: Context<Env>, session: string, account?: string) => {
     setCookie(c, SESSION_COOKIE, session, { ...cookie, maxAge: SESSION_DAYS * 24 * 60 * 60 })
+    if (account !== undefined) setCookie(c, DEVICE_COOKIE, await deviceMark(db.kysely, account), { ...cookie, maxAge: 365 * 24 * 60 * 60 })
+  }
 
-  const take = (c: Context<Env>, key: string, limit: number) => {
-    if (limiter.take(key, limit)) return
+  const take = async (c: Context<Env>, key: string, limit: number) => {
+    if (await limiter.take(key, limit)) return
     c.header("Retry-After", String(LIMIT_WINDOW_MS / 1000))
     throw new ApiError("rate_limited", "Too many tries. Wait 15 minutes and try again.")
   }
-  /** Counts a try to log in or join. Returns the key for this visitor and email. */
-  const takeTry = (c: Context<Env>, email: unknown): string => {
+  /** Counts a try to log in or join. Returns the key for this visitor and email, and the account's. */
+  const takeTry = async (c: Context<Env>, email: unknown): Promise<{ key: string; account: string }> => {
     const visitor = visitorOf(c, trustProxy)
-    take(c, `visitor ${visitor}`, TRIES_PER_VISITOR)
-    const key = `email ${visitor} ${hashSecret(String(email).trim().toLowerCase())}`
-    if (typeof email === "string") take(c, key, TRIES_PER_EMAIL)
-    return key
+    await take(c, `visitor ${visitor}`, TRIES_PER_VISITOR)
+    const account = hashSecret(String(email).trim().toLowerCase())
+    const key = `email ${visitor} ${account}`
+    if (typeof email === "string") {
+      // After the visitor's own count, so one network adds at most its 10 to the account's.
+      await take(c, key, TRIES_PER_EMAIL)
+      if (!(await isKnownDevice(db.kysely, account, getCookie(c, DEVICE_COOKIE)))) await take(c, `account ${account}`, TRIES_PER_ACCOUNT)
+    }
+    return { key, account }
   }
 
   route("GET", "/api/auth", "open", async (c) => {
     const session = sessionOf(c)
     const user = session === undefined ? null : await auth.userForSession(session)
     // The session was just extended, so the browser has to keep its cookie longer too.
-    if (user) remember(c, session!)
+    if (user) await remember(c, session!)
     return c.json({ data: { needsSetup: user === null && (await auth.needsSetup()), user } })
   })
   route("POST", "/api/auth/join", "open", async (c) => {
     const input = (await bodyOf(c)) as any
-    takeTry(c, input?.email)
+    const { account } = await takeTry(c, input?.email)
     const { user, session } = await auth.join(input)
-    remember(c, session)
+    await remember(c, session, account)
     return c.json({ data: user }, 201)
   })
   route("POST", "/api/auth/login", "open", async (c) => {
     const { email, password } = ((await bodyOf(c)) ?? {}) as { email?: unknown; password?: unknown }
-    const key = takeTry(c, email)
+    const { key, account } = await takeTry(c, email)
     if (typeof email !== "string" || typeof password !== "string")
       throw new ApiError("invalid", 'Send an "email" and a "password"')
     const result = await auth.login(email, password)
     if (!result) throw new ApiError("unauthorized", "The email or the password is wrong")
-    limiter.clear(key)
-    remember(c, result.session)
+    await limiter.clear(key)
+    await remember(c, result.session, account)
     return c.json({ data: result.user })
   })
   route("POST", "/api/auth/logout", "open", async (c) => {
@@ -76,7 +92,7 @@ export function addAuthRoutes(route: AddRoute, { auth, limiter, publicUrl, trust
     const { id } = c.get("access")
     const change = (await bodyOf(c)) as any
     // Someone who got hold of a session shouldn't be able to guess the password with it.
-    if (change?.password !== undefined) take(c, `password ${id}`, TRIES_PER_EMAIL)
+    if (change?.password !== undefined) await take(c, `password ${id}`, TRIES_PER_EMAIL)
     return c.json({ data: await auth.updateAccount(id, sessionOf(c)!, change) })
   })
 

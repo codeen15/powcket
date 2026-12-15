@@ -99,7 +99,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   const files = createFiles(db, storage, (options.maxUpload ?? 50) * 1024 * 1024, { record })
   try {
     const auth = createAuth(db)
-    const limiter = createLimiter()
+    const limiter = createLimiter(db)
     const started = await startSchema(db, options.schema, { allowDestructive: options.allowDestructive })
     await createAuthTables(db)
     const setupCode = await auth.createSetupCode()

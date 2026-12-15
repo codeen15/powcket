@@ -39,6 +39,13 @@ curl -X DELETE $URL/api/users/<id of the old account> -b cookies.txt \
 Removing someone ends their sessions and the invites they made, but not API tokens they may have copied.
 Check `powcket token list` too.
 
+## Too many tries
+
+Logging in and joining are limited, to make passwords hard to guess: 100 tries every 15 minutes from one network,
+10 of them for one email, and 100 for one account from every network together. Copies of the server that share a
+database count together. A browser that has logged in to an account before isn't held back by that account's count,
+so someone who uses it up can't keep you out. On a new computer, wait 15 minutes, or use `powcket invite` as above.
+
 ## Tokens for websites and scripts
 
 Owners make them under Settings, then Tokens, or with:
