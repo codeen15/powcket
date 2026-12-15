@@ -32,12 +32,18 @@ export function requestPath(target: ApiTarget, query: ApiQuery): string {
   return isEmpty(query) ? pathOf(target) : `${pathOf(target)}?q=${encodeURIComponent(JSON.stringify(query))}`
 }
 
-/** The request for a terminal. curl encodes the query, so it stays readable. Nothing in a query has a single quote. */
+/**
+ * The request for a terminal. curl encodes the query, so it stays readable. The entry's id comes from the admin's
+ * address, which a link can fill in, so a single quote in it is ended and escaped rather than ending the argument.
+ */
 export function curlCode(base: string, target: ApiTarget, query: ApiQuery): string {
   const lines = [`curl ${isEmpty(query) ? "" : "-G "}"${base}${pathOf(target)}"`, `-H "Authorization: Bearer $POWCKET_TOKEN"`]
-  if (!isEmpty(query)) lines.push(`--data-urlencode 'q=${JSON.stringify(query)}'`)
+  if (!isEmpty(query)) lines.push(`--data-urlencode ${shellQuoted(`q=${JSON.stringify(query)}`)}`)
   return lines.join(" \\\n  ")
 }
+
+/** Text as one argument for a POSIX shell: between single quotes, where only a single quote needs care. */
+const shellQuoted = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`
 
 export function sdkCode({ kind, name }: ApiTarget, query: ApiQuery): string {
   const options = isEmpty(query) ? "" : `{\n${Object.entries(query).map(([key, value]) => `  ${key}: ${literal(value)},\n`).join("")}}`

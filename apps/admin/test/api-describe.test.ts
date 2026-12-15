@@ -49,6 +49,13 @@ it("writes the same request as an address, curl and SDK code", () => {
   expect(sdkCode(target, query)).toBe(`const entries = await cms.posts.find({\n  where: { id: "e1" },\n  include: { cover: true },\n  limit: 1,\n})`)
 })
 
+it("keeps an entry id from the address inside curl's quotes, whatever it holds", () => {
+  // The id comes from ?entry= in the admin's address, so a link can put a single quote in it.
+  const query = { where: { id: "x'; touch pwned; '" }, limit: 1 as const }
+  const code = curlCode("http://x", { kind: "collection", name: "posts" }, query)
+  expect(code.split("\n").at(-1)).toBe(`  --data-urlencode 'q={"where":{"id":"x'\\''; touch pwned; '\\''"},"limit":1}'`)
+})
+
 it("writes a singleton's request without a query when there is nothing to ask", () => {
   const target = { kind: "singleton" as const, name: "settings" }
   expect(requestPath(target, {})).toBe("/api/singletons/settings")
