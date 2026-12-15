@@ -64,6 +64,7 @@ describe("paths", () => {
     expect(await problemsIn(each(`<iframe srcdoc="{post.title}"></iframe>`))).toEqual(["Content can't be used in srcdoc. Use pw-json in a script."])
     expect(await problemsIn(each(`<a href=" JavaScript:go('{post.slug}')">x</a>`))).toEqual(["Content can't be used in a javascript: address. Use pw-json in a script."])
     expect(await problemsIn(each(`<a href="javascript:history.back()">x</a>`))).toEqual([])
+    expect(await problemsIn(each(`<svg><a xlink:href="javascript:go('{post.slug}')">x</a></svg>`))).toEqual(["Content can't be used in a javascript: address. Use pw-json in a script."])
     expect(await problemsIn(each(`<a href="/x/{post.cover}">x</a>`))).toEqual(["{post.cover} is a file, so it has to be the whole address."])
     await fine(each(`<a onclick="go()" href="/news/{post.slug}" style="color: {post.kind}">{post.title}</a><script>var a = "{post.title}"</script>`))
   })

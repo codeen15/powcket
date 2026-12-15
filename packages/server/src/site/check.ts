@@ -18,7 +18,7 @@ import {
 import { didYouMean, type Place, type Problem } from "./problems.ts"
 import type { HtmlFile, SiteFiles } from "./read.ts"
 import { addNeeds, describeType, exampleField, resolvePath, sameType, type Include, type Origin, type Scope, type ValueType } from "./types.ts"
-import { ADDRESS_ATTRIBUTES } from "./values.ts"
+import { isAddressAttribute } from "./values.ts"
 
 const LIST_OPTIONS = ["pw-where", "pw-sort", "pw-limit", "pw-offset"]
 const KNOWN_PW = ["pw-each", "pw-if", "pw-unless", ...LIST_OPTIONS, "pw-json"]
@@ -373,22 +373,23 @@ export function checkSite(site: SiteFiles, schema: ParsedSchema): { plan: SitePl
     return node.attributes.flatMap((attribute): TemplateAttribute[] => {
       const { name, value, bare, place } = attribute
       if (name.startsWith("pw-")) return []
+      const isAddress = isAddressAttribute(name, node)
       if (bare) return [{ name, parts: [], as: "text", place }]
       if (/^on/.test(name) || name === "srcdoc") {
         if (PATH_IN_SCRIPT.test(value)) report(place, `Content can't be used in ${name}. Use pw-json in a script.`)
         return [{ name, parts: [value], as: "text", place }]
       }
       // The browser decodes a javascript: address before running it, so encoding content can't keep it text.
-      if (ADDRESS_ATTRIBUTES.has(name) && /^\s*javascript:/i.test(value)) {
+      if (isAddress && /^\s*javascript:/i.test(value)) {
         if (PATH_IN_SCRIPT.test(value)) report(place, "Content can't be used in a javascript: address. Use pw-json in a script.")
         return [{ name, parts: [value], as: "text", place }]
       }
       // An empty value is kept, as in alt="", which isn't the same as no alt.
       const parts = value === "" ? [""] : parse(value, () => place)
-      let as: TemplateAttribute["as"] = name === "style" ? "css" : ADDRESS_ATTRIBUTES.has(name) ? "address" : "text"
+      let as: TemplateAttribute["as"] = name === "style" ? "css" : isAddress ? "address" : "text"
       checkParts(parts, scope, () => place, (path, type) => {
         if (type.kind !== "file") return notText(path, type)
-        if (parts.length !== 1 || !(ADDRESS_ATTRIBUTES.has(name) || name === "content" || name === "srcset")) return `{${path.names.join(".")}} is a file, so it has to be the whole address.`
+        if (parts.length !== 1 || !(isAddress || name === "content" || name === "srcset")) return `{${path.names.join(".")}} is a file, so it has to be the whole address.`
         as = "file"
         return null
       })

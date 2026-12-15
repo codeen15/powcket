@@ -135,6 +135,28 @@ describe("addresses", () => {
     expect(result.warnings.map(formatProblem)).toEqual(['site/pages/index.html:1:37  {post.title} is "javascript:alert(1)", which can\'t be linked to.'])
   })
 
+  test("an SVG link with a prefix is an address too", async () => {
+    const links = posts(post(1, { title: "javascript:alert(1)" }), post(2, { title: "https://example.com/a" }))
+    const result = await render({ "pages/index.html": `<pw-page><svg><a pw-each="post in posts" xlink:href="{post.title}">a</a></svg></pw-page>` }, links)
+    expect(result.body).toBe(`<svg><a>a</a><a xlink:href="https://example.com/a">a</a></svg>`)
+    expect(result.warnings.map(formatProblem)).toEqual(['site/pages/index.html:1:42  {post.title} is "javascript:alert(1)", which can\'t be linked to.'])
+  })
+
+  test("an SVG animation that sets a link takes only addresses", async () => {
+    const links = posts(post(1, { title: "javascript:alert(1)" }), post(2, { title: "/about" }))
+    const html = await body(`<svg pw-each="post in posts"><a><set attributeName="href" to="{post.title}"/><animate attributeName="xlink:href" values="{post.title}"/></a></svg>`, links)
+    expect(html).toBe(
+      `<svg><a><set attributeName="href"></set><animate attributeName="xlink:href"></animate></a></svg>` +
+        `<svg><a><set attributeName="href" to="/about"></set><animate attributeName="xlink:href" values="/about"></animate></a></svg>`,
+    )
+  })
+
+  test("an SVG animation of anything else takes content as text", async () => {
+    expect(await body(`<svg pw-each="post in posts"><circle><animate attributeName="r" to="{post.rating}"/></circle></svg>`, posts(post(5)))).toBe(
+      `<svg><circle><animate attributeName="r" to="5"></animate></circle></svg>`,
+    )
+  })
+
   test("links to this website are noted", async () => {
     const result = await render({ "pages/index.html": `<pw-page><a href="/about">a</a><a href="https://x.example">b</a><img src="/logo.svg"></pw-page>` })
     expect(result.links.map((link) => link.address)).toEqual(["/about", "/logo.svg"])
