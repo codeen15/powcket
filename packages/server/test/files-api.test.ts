@@ -255,7 +255,7 @@ test("a storage that fails says so, without a record", async () => {
   expect((await files.find({})).total).toBe(0)
 })
 
-async function runServer(options: { files?: string; maxUpload?: number; idleMs?: number; closeMs?: number } = {}) {
+async function runServer(options: { files?: string; maxUpload?: number; idleMs?: number; stallMs?: number; closeMs?: number } = {}) {
   const folder = await mkdtemp(join(tmpdir(), "powcket-"))
   cleanUps.push(() => rm(folder, { recursive: true, force: true }))
   const databaseUrl = join(folder, "data.db")
@@ -334,6 +334,19 @@ test("a download that pauses can go on", async () => {
   let got = 0
   for await (const chunk of answer) got += chunk.length
   expect(got).toBe(size)
+})
+
+test("a download that doesn't go on within the limit is ended, so it can't hold the connection for ever", async () => {
+  const { server, headers } = await runServer({ idleMs: 200, stallMs: 500 })
+  const { answer, size } = await pausedDownload(server, headers)
+  await new Promise((resolve) => setTimeout(resolve, 1500))
+  let got = 0
+  try {
+    for await (const chunk of answer) got += chunk.length
+  } catch {
+    // ended halfway
+  }
+  expect(got).toBeLessThan(size)
 })
 
 test("the server stops even while someone holds a download open", async () => {

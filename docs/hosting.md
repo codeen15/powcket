@@ -14,6 +14,9 @@ powcket start --public-url https://cms.example.com --trust-proxy
   `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`, or visitors can make one up.
 - `--host 0.0.0.0` is only needed if the proxy runs on another computer or in another container. Make sure
   that only the proxy can reach powcket's port, because anyone else could make up their address too.
+- **Limit connections in the proxy.** powcket ends a connection on which nothing arrives for a minute, or whose
+  visitor stops reading an answer for 10 minutes, but it doesn't limit how many connections one visitor opens.
+  Behind a proxy, every connection comes from the proxy, so the proxy is where that limit can tell visitors apart.
 
 These can also be set as `POWCKET_HOST`, `POWCKET_PUBLIC_URL` and `POWCKET_TRUST_PROXY=1`.
 

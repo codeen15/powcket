@@ -46,6 +46,8 @@ export type ServerOptions = {
   followMs?: number
   /** How long, in milliseconds, someone sending a request may send nothing. Defaults to a minute. */
   idleMs?: number
+  /** How long, in milliseconds, someone may stop reading an answer before the connection is ended. Defaults to 10 minutes. */
+  stallMs?: number
   /** How long, in milliseconds, requests may take to finish when the server stops. Defaults to 5000. */
   closeMs?: number
   /** How long, in milliseconds, changes are collected before webhooks hear of them. Defaults to 2000. */
@@ -151,7 +153,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     const app = new Hono()
     app.all("*", (c) => current.fetch(c.req.raw, c.env))
 
-    const server = await listen(app, host, port, options.idleMs ?? 60_000)
+    const server = await listen(app, host, port, options.idleMs ?? 60_000, options.stallMs ?? 10 * 60_000)
     scheduler = createScheduler(db, () => releases)
 
     // Production copies share one database, so they follow each other's live edits.
@@ -237,27 +239,36 @@ export function parsePublicUrl(text: string): string {
   return url.origin
 }
 
-function listen(app: Hono, hostname: string, port: number, idleMs: number): Promise<Server> {
+function listen(app: Hono, hostname: string, port: number, idleMs: number, stallMs: number): Promise<Server> {
   return new Promise((resolve, reject) => {
     // Without options of its own, this is a plain HTTP server.
     const server = serve({ fetch: app.fetch, hostname, port }, () => {
       server.off("error", reject)
       resolve(server)
     }) as Server
-    limitWaiting(server, idleMs)
+    limitWaiting(server, idleMs, stallMs)
     server.once("error", reject)
   })
 }
 
-/** Lets an upload take as long as it needs, but ends a connection on which nothing arrives any more. */
-function limitWaiting(server: Server, idleMs: number): void {
+/**
+ * Lets an upload take as long as it needs, but ends a connection on which nothing arrives any more. Someone who stops
+ * reading a download may go on within `stallMs`, after which the connection is ended, or it could be held for ever.
+ */
+function limitWaiting(server: Server, idleMs: number, stallMs: number): void {
   server.requestTimeout = 0 // Node's own limit is 5 minutes for a whole request, which is short for a large file
   const latest = new WeakMap<Socket, { request: IncomingMessage; response: ServerResponse }>()
   server.on("request", (request, response) => latest.set(request.socket, { request, response }))
   server.setTimeout(idleMs, (socket: Socket) => {
     const open = latest.get(socket)
     // Everything was sent, so it's their turn to read, and they may take their time.
-    if (open?.request.complete && !open.response.writableFinished) return
+    if (open?.request.complete && !open.response.writableFinished) {
+      // Node doesn't say again while nothing moves, so this looks once more. Anything read since gives them longer.
+      const written = socket.bytesWritten
+      const later = setTimeout(() => socket.bytesWritten === written && socket.destroy(), stallMs).unref()
+      socket.once("close", () => clearTimeout(later))
+      return
+    }
     socket.destroy()
   })
 }
