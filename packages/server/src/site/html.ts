@@ -1,7 +1,8 @@
 import { parseFragment, type DefaultTreeAdapterTypes, type ParserError } from "parse5"
 import { sortProblems, type Place, type Problem } from "./problems.ts"
 
-export type Attribute = { name: string; value: string; place: Place }
+/** `name` is lowercase, as HTML reads it. `written` is the name as it is in the file. */
+export type Attribute = { name: string; written: string; value: string; place: Place }
 export type ElementNode = { kind: "element"; tag: string; attributes: Attribute[]; children: HtmlNode[]; place: Place }
 export type TextNode = {
   kind: "text"
@@ -102,7 +103,8 @@ export function parseHtml(file: string, text: string): { nodes: HtmlNode[]; prob
       attributes: node.attrs.map(({ prefix, name, value }) => {
         const whole = prefix ? `${prefix}:${name}` : name
         const from = at?.attrs?.[whole] ?? at?.attrs?.[whole.toLowerCase()]
-        return { name: whole, value, place: from ? placeAt(from.startOffset) : place }
+        const written = from ? text.slice(from.startOffset, from.startOffset + whole.length) : whole
+        return { name: whole, written, value, place: from ? placeAt(from.startOffset) : place }
       }),
       children: convertAll(content.childNodes, node),
       place,

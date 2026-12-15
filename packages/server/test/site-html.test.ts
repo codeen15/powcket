@@ -84,6 +84,13 @@ describe("what stays as it was written", () => {
   })
 })
 
+test("names of attributes as they were written", () => {
+  expect(first(`<news-card heroImage="a" class="b"></news-card>`).attributes.map(({ name, written }) => [name, written])).toEqual([
+    ["heroimage", "heroImage"],
+    ["class", "class"],
+  ])
+})
+
 describe("places", () => {
   test("of elements, attributes and parts of a text", () => {
     const text = `<main>\r\n  <p>😀 {a.b}</p>\r\n  <a class="x"\r\n     href="{c.d}">y</a>\r\n</main>`
