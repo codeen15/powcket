@@ -6,24 +6,7 @@ import { ApiError } from "../src/errors.ts"
 import { checkSite } from "../src/site/check.ts"
 import { readSite } from "../src/site/read.ts"
 import { blog } from "./fixtures.ts"
-import { writeSite } from "./site.ts"
-
-type Content = { collections?: Record<string, Record<string, unknown>[]>; singletons?: Record<string, Record<string, unknown> | null> }
-
-/** Content from plain objects. Filters only compare top-level fields for equality. Includes are already in the objects. */
-function fakeSource(content: Content, asked: { collection: string; query: SourceQuery }[] = []): Source {
-  return {
-    async find(collection, query) {
-      asked.push({ collection, query })
-      const where = (query.where ?? {}) as Record<string, unknown>
-      const all = (content.collections?.[collection] ?? []).filter((entry) => Object.entries(where).every(([key, value]) => entry[key] === value))
-      return all.slice(query.offset, query.offset + query.limit).map((entry) => structuredClone(entry)) as never
-    },
-    async singleton(name) {
-      return (structuredClone(content.singletons?.[name] ?? null) as never) ?? null
-    },
-  }
-}
+import { fakeSource, writeSite, type Content } from "./site.ts"
 
 const cover = { id: "f1", url: "https://files.example.com/files/f1/bike.png", name: "bike.png", type: "image/png", size: 3, width: 640, height: 480, alt: "A bike" }
 const post = (n: number, more: Record<string, unknown> = {}) => ({

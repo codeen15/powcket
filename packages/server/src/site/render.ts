@@ -114,7 +114,6 @@ export async function renderPage(
       if (!file?.url) return null
       const url = fileUrl(file)
       files.set(file.url, file)
-      noteLink(url, place)
       return ` ${name}="${escapeHtml(url)}"`
     }
     const onlyPaths = parts.every(isPath)
@@ -132,6 +131,7 @@ export async function renderPage(
     return ` ${name}="${escapeHtml(value)}"`
   }
 
+  const noAlt = (place: Place) => void warnings.push({ ...place, message: "This image has no alt text." })
   const noteLink = (address: string, place: Place) => {
     if (/^\/(?!\/)/.test(address)) links.push({ address, place })
   }
@@ -175,6 +175,7 @@ export async function renderPage(
         return toHTML((await lookup(template.names, frame)) as never)
       case "element": {
         if (template.tag === "h1") headings++
+        if (template.tag === "img" && !template.attributes.some((attribute) => attribute.name === "alt")) noAlt(template.place)
         const open = `<${template.tag}${await renderAttributes(template.attributes, frame, extraClass)}>`
         if (VOID_TAGS.has(template.tag)) return open
         return `${open}${await renderAll(template.children, inner)}</${template.tag}>`
@@ -185,6 +186,7 @@ export async function renderPage(
         const has = new Set(template.attributes.map((attribute) => attribute.name))
         let html = `<img${await renderAttributes(template.attributes, frame, extraClass)}`
         if (!has.has("alt")) html += ` alt="${escapeHtml(file.alt ?? "")}"`
+        if (!has.has("alt") && !file.alt) noAlt(template.place)
         if (!has.has("width") && file.width) html += ` width="${file.width}"`
         if (!has.has("height") && file.height) html += ` height="${file.height}"`
         return `${html}>`
