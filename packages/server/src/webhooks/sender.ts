@@ -5,6 +5,7 @@ import { WEBHOOK_EVENTS, WEBHOOKS } from "../auth/tables.ts"
 import type { Db } from "../db/open.ts"
 import { ApiError } from "../errors.ts"
 import { newEventId } from "./events.ts"
+import { postTo, type Place } from "./request.ts"
 import { signWebhook } from "./sign.ts"
 
 const SECOND = 1000
@@ -19,6 +20,8 @@ const GIVE_UP = 3 * DAY
 /** How long a server may take for one request. After that, another takes over, because this one must have crashed. */
 const CLAIM = MINUTE
 const LOCAL_ONLY = "powcket dev only calls this computer"
+const NEVER = "powcket doesn't call link-local addresses, such as 169.254.169.254, where a cloud keeps the server's secrets."
+const QUIET = "it didn't accept the request. Its address is on the server's own network, so powcket doesn't say more."
 
 export type Sender = {
   /** Something was recorded: send it after the pause. */
@@ -59,9 +62,9 @@ export function createSender(db: Db, options: SenderOptions): Sender {
     const id = `msg_${createHash("sha256").update(events.map((event) => event.id).join()).digest("hex").slice(0, 32)}`
     const timestamp = Math.floor(now().getTime() / SECOND)
     const body = JSON.stringify({ events })
+    const timeout = AbortSignal.timeout(timeoutMs)
     try {
-      const answer = await fetch(url, {
-        method: "POST",
+      const { status, place } = await postTo(url, {
         body,
         headers: {
           "content-type": "application/json",
@@ -70,17 +73,24 @@ export function createSender(db: Db, options: SenderOptions): Sender {
           "webhook-timestamp": String(timestamp),
           "webhook-signature": signWebhook(secret, id, timestamp, body),
         },
-        redirect: "manual",
-        signal: AbortSignal.any([stopping.signal, AbortSignal.timeout(timeoutMs)]),
+        signal: AbortSignal.any([stopping.signal, timeout]),
       })
-      await answer.body?.cancel().catch(() => {})
-      if (answer.ok) return null
-      if (answer.status >= 300 && answer.status < 400) return "it sent the request to another address"
-      return `it answered ${answer.status}`
+      if (status >= 200 && status < 300) return null
+      if (isQuiet(place)) return QUIET
+      if (status >= 300 && status < 400) return "it sent the request to another address"
+      return `it answered ${status}`
     } catch (error) {
-      return (error as Error).name === "TimeoutError" ? `it didn't answer within ${timeoutMs / SECOND} seconds` : "it couldn't be reached"
+      const { place } = error as { place?: Place }
+      if (place === "never") return NEVER
+      if (isQuiet(place)) return QUIET
+      return timeout.aborted ? `it didn't answer within ${timeoutMs / SECOND} seconds` : "it couldn't be reached"
     }
   }
+  /**
+   * What went wrong on the server's own network is kept to one answer, or a test would say which of its addresses
+   * and ports answer. powcket dev only calls this computer, where saying more gives nothing away.
+   */
+  const isQuiet = (place: Place | undefined) => !localOnly && place === "inside"
 
   /** Sends what is waiting for a webhook. `early` also does so before its next try is due. */
   async function deliver(id: string, early: boolean): Promise<void> {

@@ -208,6 +208,9 @@ async function running(more: Partial<ServerOptions> = {}) {
   return { api, publish, start, stop }
 }
 
+/** What a failure on the server's own network says. These websites are on this computer. */
+const QUIET = "it didn't accept the request. Its address is on the server's own network, so powcket doesn't say more."
+
 test("publishing over the API reaches the website, without waiting for it", async () => {
   const site = await website((response) => void setTimeout(() => response.end(), 300))
   const { api, publish } = await running()
@@ -226,7 +229,7 @@ test("what a website missed arrives after a restart, once", async () => {
   const { api, publish, start, stop } = await running()
   const { webhook } = await api("POST", "webhooks", { name: "Site", url: site.url })
   const id = await publish("Hi")
-  await vi.waitFor(async () => expect((await api("GET", "webhooks"))[0]).toMatchObject({ problem: "it answered 503", waiting: 1 }), 5000)
+  await vi.waitFor(async () => expect((await api("GET", "webhooks"))[0]).toMatchObject({ problem: QUIET, waiting: 1 }), 5000)
   await stop()
   isDown = false
   site.requests.length = 0
@@ -244,7 +247,8 @@ test("Send test says whether it arrived", async () => {
   const { webhook } = await api("POST", "webhooks", { name: "Site", url: site.url })
   expect(await api("POST", `webhooks/${webhook.id}/test`)).toEqual({ problem: null })
   status = 404
-  expect(await api("POST", `webhooks/${webhook.id}/test`)).toEqual({ problem: "it answered 404" })
+  // The website is on this computer, which a test mustn't tell more about.
+  expect(await api("POST", `webhooks/${webhook.id}/test`)).toEqual({ problem: QUIET })
 })
 
 test("in dev only this computer is called", async () => {

@@ -5,6 +5,7 @@ import { readWebhook } from "../../sdk/src/webhooks.ts"
 import { createAuthTables, WEBHOOK_EVENTS, WEBHOOKS } from "../src/auth/tables.ts"
 import type { Db } from "../src/db/open.ts"
 import { addEvent } from "../src/webhooks/events.ts"
+import { placeOf } from "../src/webhooks/request.ts"
 import { createSender, type Sender } from "../src/webhooks/sender.ts"
 import { newWebhookSecret, signWebhook } from "../src/webhooks/sign.ts"
 import { describeEachDb, type OpenDb } from "./databases.ts"
@@ -71,6 +72,15 @@ const typesOf = (received: Received[]) => received.map(({ events }) => events.ma
 const until = (check: () => unknown) => vi.waitFor(check, { timeout: 5000, interval: 10 })
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
+test("addresses are on the internet, on the server's own network, or never called", () => {
+  const places = (addresses: string[]) => addresses.map((address) => [address, placeOf(address)])
+  const at = (addresses: string[], place: string) => addresses.map((address) => [address, place])
+  const outside = ["93.184.216.34", "8.8.8.8", "2606:4700::1111", "172.32.0.1"]
+  const inside = ["127.0.0.1", "127.8.9.1", "10.1.2.3", "172.16.0.1", "172.31.255.1", "192.168.1.1", "100.64.0.1", "::1", "fc00::1", "fd12::1", "::ffff:10.0.0.1"]
+  const never = ["169.254.169.254", "169.254.0.1", "0.0.0.0", "0.1.2.3", "::", "fe80::1", "::ffff:169.254.169.254", "::ffff:a9fe:a9fe"]
+  expect(places([...outside, ...inside, ...never])).toEqual([...at(outside, "outside"), ...at(inside, "inside"), ...at(never, "never")])
+})
+
 test("signs as the Standard Webhooks specification does", () => {
   const signature = signWebhook("whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw", "msg_p5jXN8AQM9LWM0D4loKWxJek", 1614265330, '{"test": 2432232314}')
   expect(signature).toBe("v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=")
@@ -108,7 +118,7 @@ describeEachDb("webhook sender", (open) => {
   test("keeps what wasn't accepted, and tries again with longer pauses", async () => {
     let status = 500
     const site = await website((response) => response.writeHead(status).end("private details"))
-    const { db, start, clock } = await setUp(open, site.url, { pollMs: 10 })
+    const { db, start, clock } = await setUp(open, site.url, { pollMs: 10, localOnly: true })
     await record(db, "a")
     start()
     let since: string | undefined
@@ -132,6 +142,7 @@ describeEachDb("webhook sender", (open) => {
     expect(log.mock.calls.flat()).toEqual(['The webhook "Hook w1" failed: it answered 500. powcket tries again by itself.'])
   })
 
+  // On this computer, as in powcket dev. On the server's own network it says less, see below.
   test("says what went wrong", async () => {
     const elsewhere = await website()
     const cases: [string, (response: ServerResponse) => unknown][] = [
@@ -141,7 +152,7 @@ describeEachDb("webhook sender", (open) => {
     ]
     for (const [problem, answer] of cases) {
       const site = await website(answer)
-      const { db, start } = await setUp(open, site.url, { timeoutMs: 200 })
+      const { db, start } = await setUp(open, site.url, { timeoutMs: 200, localOnly: true })
       await record(db, "a")
       const sender = start()
       await until(async () => expect((await webhook(db)).problem).toBe(problem))
@@ -155,7 +166,7 @@ describeEachDb("webhook sender", (open) => {
   test("nothing listening is a failure too", async () => {
     const site = await website()
     site.close()
-    const { db, start } = await setUp(open, site.url)
+    const { db, start } = await setUp(open, site.url, { localOnly: true })
     await record(db, "a")
     start()
     await until(async () => expect((await webhook(db)).problem).toBe("it couldn't be reached"))
@@ -257,17 +268,48 @@ describeEachDb("webhook sender", (open) => {
     const site = await website((response) => setTimeout(() => response.end(), 100))
     const { db, start } = await setUp(open, "https://www.example.com/hook", { localOnly: true })
     await addWebhook(db, "w2", site.url)
-    const call = vi.spyOn(globalThis, "fetch")
     await record(db, "remote")
     await record(db, "local", "w2")
     const sender = start()
     await until(() => expect(typesOf(site.received)).toEqual([["local"]]))
     await sender.sendNow("w1")
     expect(await sender.test("w1")).toBe("powcket dev only calls this computer")
-    expect(call.mock.calls.map(([url]) => String(url))).toEqual([site.url])
     // Only removed once the website has answered, which is after it received the request.
     await until(async () => expect(await waiting(db)).toEqual(["remote"]))
     expect((await webhook(db)).problem).toBeNull()
+  })
+
+  // A test would otherwise say which addresses and ports on the server's network answer.
+  test("on the server's own network, says only that it went wrong", async () => {
+    const quiet = "it didn't accept the request. Its address is on the server's own network, so powcket doesn't say more."
+    const answers: ((response: ServerResponse) => unknown)[] = [(response) => response.writeHead(500).end(), () => {}, (response) => response.destroy()]
+    const closed = await website()
+    closed.close()
+    const sites = [...(await Promise.all(answers.map((answer) => website(answer)))).map(({ url }) => url), closed.url, closed.url.replace("127.0.0.1", "localhost")]
+    for (const url of sites) {
+      const { db, start } = await setUp(open, url, { timeoutMs: 200 })
+      const sender = start()
+      expect([url, await sender.test("w1")]).toEqual([url, quiet])
+      await sender.stop()
+    }
+    const fine = await website()
+    const { start } = await setUp(open, fine.url)
+    expect(await start().test("w1")).toBeNull()
+  })
+
+  test("never calls link-local or unspecified addresses", async () => {
+    const site = await website()
+    const port = new URL(site.url).port
+    const never = "powcket doesn't call link-local addresses, such as 169.254.169.254, where a cloud keeps the server's secrets."
+    for (const url of ["http://169.254.169.254/latest/meta-data", "http://[::ffff:a9fe:a9fe]/", `http://0.0.0.0:${port}/`, `http://[::]:${port}/`, "http://[fe80::1]/"]) {
+      const { db, start } = await setUp(open, url)
+      await record(db, "a")
+      const sender = start()
+      expect([url, await sender.test("w1")]).toEqual([url, never])
+      await until(async () => expect((await webhook(db)).problem).toBe(never))
+      await sender.stop()
+    }
+    expect(site.received).toEqual([])
   })
 
   test("sends now when asked, and a test on its own", async () => {

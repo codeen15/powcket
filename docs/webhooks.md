@@ -45,3 +45,6 @@ doesn't have the content: read that from powcket, so you always get the newest.
   same, so skip by that if twice is a problem.
 - **`powcket dev` only calls addresses on the same computer,** so a copy of the live database can't reach the live
   website.
+- **Addresses on the server's own network work,** such as `http://127.0.0.1:3000` or another container, but when one
+  fails, Settings only says that it failed. Otherwise a test would show which addresses and ports there answer.
+  Link-local addresses, such as `169.254.169.254`, are never called.
