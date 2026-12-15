@@ -90,10 +90,16 @@ test("the limiter refuses after the limit, and allows again after the window", (
   expect(limiter.take("a", 2)).toBe(true)
 })
 
-test("the limiter never holds more than maxKeys", () => {
-  const limiter = createLimiter({ maxKeys: 2, now: () => 0 })
-  for (const key of ["a", "b", "c"]) expect(limiter.take(key, 1)).toBe(true)
-  expect(limiter.take("c", 1)).toBe(false) // still remembered
-  expect(limiter.take("b", 1)).toBe(false)
-  expect(limiter.take("a", 1)).toBe(true) // the oldest was dropped
+test("a full limiter makes room only from windows that have ended", () => {
+  let now = 0
+  const limiter = createLimiter({ windowMs: 1000, maxKeys: 2, now: () => now })
+  expect([limiter.take("a", 1), limiter.take("b", 1)]).toEqual([true, true])
+  // Full of running windows: a new key is refused, so filling the limiter can't reset anyone's count.
+  expect(limiter.take("c", 1)).toBe(false)
+  expect([limiter.take("a", 1), limiter.take("b", 1)]).toEqual([false, false])
+  now = 500
+  expect(limiter.take("c", 1)).toBe(false)
+  now = 1000 // a and b have ended
+  expect([limiter.take("c", 1), limiter.take("d", 1)]).toEqual([true, true])
+  expect(limiter.take("e", 1)).toBe(false)
 })
