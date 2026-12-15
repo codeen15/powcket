@@ -9,11 +9,14 @@ so no token is stored anywhere. A package that hasn't been set up this way fails
 
 ## The first release (done once, by hand)
 
-npm only lets a trusted publisher be added to a package that already exists, so version 0.1.0 went out from the
+npm only lets a trusted publisher be added to a package that already exists, so version 0.1.0 goes out from the
 maintainer's machine:
 
-1. The `@powcket` organization exists at npm, and the publishing account has two-factor authentication on.
-2. From the commit to release, after `pnpm check`:
+1. The `@powcket` organization exists at npm, and the publishing account has two-factor authentication on. Log in with
+   `npm login`.
+2. In `CHANGELOG.md`, `## 0.1.0 (not released yet)` gets the day's date, such as `## 0.1.0 (2026-12-16)`. Commit that
+   and wait for CI on `main` to pass.
+3. From that commit, after `pnpm check`:
 
    ```
    node scripts/pack.ts /tmp/tarballs
@@ -22,9 +25,9 @@ maintainer's machine:
    npm publish /tmp/tarballs/powcket-[0-9]*.tgz --access public
    ```
 
-3. That commit is tagged `v0.1.0` and the tag pushed. Its Release run then fails at the publish step, because the
-   version is already on npm. That's expected for this one tag.
-4. For each of the three packages, on its npm page: Settings, Trusted Publisher, GitHub Actions, with the repository
+4. Tag that commit `v0.1.0` and push the tag. Its Release run then fails at the publish step, because the version is
+   already on npm. That's expected for this one tag.
+5. For each of the three packages, on its npm page: Settings, Trusted Publisher, GitHub Actions, with the repository
    `codeen15/powcket` and the workflow `release.yml`.
 
 From then on, every release goes through the steps below.
