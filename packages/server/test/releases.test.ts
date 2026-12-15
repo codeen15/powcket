@@ -197,8 +197,14 @@ describeEachDb("releases", (open) => {
     const item = { type: "posts", id: b, action: "publish" }
     for (const status of ["published", "publishing"]) {
       await set(status)
-      for (const change of [releases.rename(id, { name: "X" }), releases.addItem(id, item, by), releases.removeItem(id, "posts", a), releases.remove(id)])
-        expect(await failure(change)).toEqual({ code: "conflict", paths: [] })
+      // One at a time: started together, a refusal could land before anything awaits it.
+      const changes = [
+        () => releases.rename(id, { name: "X" }),
+        () => releases.addItem(id, item, by),
+        () => releases.removeItem(id, "posts", a),
+        () => releases.remove(id),
+      ]
+      for (const change of changes) expect(await failure(change())).toEqual({ code: "conflict", paths: [] })
     }
     await set("scheduled")
     expect((await releases.addItem(id, item, by)).items).toBe(2)
