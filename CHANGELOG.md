@@ -2,7 +2,7 @@
 
 All three packages (`powcket`, `@powcket/sdk` and `@powcket/schema`) are released together and share a version.
 
-## 0.1.0 (not released yet)
+## 0.1.0 (2026-12-15)
 
 The first version.
 
