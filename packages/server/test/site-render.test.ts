@@ -68,6 +68,11 @@ describe("what a path gives", () => {
     )
   })
 
+  test("a file in srcset, as in <picture> for small screens", async () => {
+    const html = await body(`<picture pw-each="post in posts"><source media="(max-width: 40rem)" srcset="{post.cover}"><img alt="" src="{post.cover}"></picture>`, posts(post(1, { cover }), post(2)))
+    expect(html).toBe(`<picture><source media="(max-width: 40rem)" srcset="${cover.url}"><img alt="" src="${cover.url}" width="640" height="480"></picture><picture><source media="(max-width: 40rem)"></picture>`)
+  })
+
   test("no image at all without a file", async () => {
     expect(await body(`<div pw-each="post in posts"><img class="c" src="{post.cover}"></div>`, posts(post(1)))).toBe("<div></div>")
   })

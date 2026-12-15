@@ -383,7 +383,7 @@ export function checkSite(site: SiteFiles, schema: ParsedSchema): { plan: SitePl
       let as: TemplateAttribute["as"] = name === "style" ? "css" : ADDRESS_ATTRIBUTES.has(name) ? "address" : "text"
       checkParts(parts, scope, () => place, (path, type) => {
         if (type.kind !== "file") return notText(path, type)
-        if (parts.length !== 1 || !(ADDRESS_ATTRIBUTES.has(name) || name === "content")) return `{${path.names.join(".")}} is a file, so it has to be the whole address.`
+        if (parts.length !== 1 || !(ADDRESS_ATTRIBUTES.has(name) || name === "content" || name === "srcset")) return `{${path.names.join(".")}} is a file, so it has to be the whole address.`
         as = "file"
         return null
       })
