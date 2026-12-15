@@ -378,6 +378,11 @@ export function checkSite(site: SiteFiles, schema: ParsedSchema): { plan: SitePl
         if (PATH_IN_SCRIPT.test(value)) report(place, `Content can't be used in ${name}. Use pw-json in a script.`)
         return [{ name, parts: [value], as: "text", place }]
       }
+      // The browser decodes a javascript: address before running it, so encoding content can't keep it text.
+      if (ADDRESS_ATTRIBUTES.has(name) && /^\s*javascript:/i.test(value)) {
+        if (PATH_IN_SCRIPT.test(value)) report(place, "Content can't be used in a javascript: address. Use pw-json in a script.")
+        return [{ name, parts: [value], as: "text", place }]
+      }
       // An empty value is kept, as in alt="", which isn't the same as no alt.
       const parts = value === "" ? [""] : parse(value, () => place)
       let as: TemplateAttribute["as"] = name === "style" ? "css" : ADDRESS_ATTRIBUTES.has(name) ? "address" : "text"
