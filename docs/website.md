@@ -239,7 +239,7 @@ A script that is in a page several times, such as through a component, is writte
 
 `pw-json` takes a collection, with the same options as a list, or a path such as `pw-json="post"`. Files come with
 their address, and relations as their id. **Every field of those entries is in the page,** where anyone can read it,
-also the fields the page doesn't show. Paths in `onclick` and other script attributes are a mistake: use `pw-json`.
+also the fields the page doesn't show. Paths in `onclick` and other script attributes, and in a `javascript:` address, are a mistake: use `pw-json`.
 
 ## SEO and AI answers
 
@@ -266,7 +266,8 @@ The build **warns** about a page without a title or description, two pages with 
 ## Old addresses
 
 `redirect-from="{post.oldAddress}"` writes a page at the old address that sends people and search engines on to the
-new one, on any host. It must start with `/`, and can't be the address of another page. Use it when you move a
+new one, on any host. It must start with `/`, and can't be the address of another page. It can be
+copied from the browser as it is, with its `%` codes. Use it when you move a
 website to powcket and want its old links to keep working. (`powcket dev` doesn't serve these pages. Look for them in
 the built website.)
 

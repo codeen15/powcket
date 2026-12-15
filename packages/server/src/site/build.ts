@@ -24,7 +24,18 @@ export const pathOf = (address: string): string =>
   address === "/" ? "index.html" : address === "/404" ? "404.html" : `${address.slice(1)}/index.html`
 
 /** Where a copied file goes, and its address on the website. */
-const copiedPath = (file: MediaFile) => `files/${file.id}/${decodeURIComponent(file.url.split("/").at(-1)!)}`
+/** Text with %-codes decoded, or undefined when a % isn't part of a code. */
+const decoded = (text: string): string | undefined => {
+  try {
+    return decodeURIComponent(text)
+  } catch {
+    return undefined
+  }
+}
+const copiedPath = (file: MediaFile) => {
+  const name = file.url.split("/").at(-1)!
+  return `files/${file.id}/${decoded(name) ?? name}`
+}
 
 /**
  * Builds the website into `out`, which is only replaced if everything worked, and with `strict`, if there are no
@@ -82,12 +93,15 @@ export async function buildSite(options: { siteDir: string; out: string; strict:
 
     const redirects = new Set<string>()
     for (const { page, rendered } of built) {
-      const from = rendered.redirectFrom
-      if (from === undefined) continue
-      if (!from.startsWith("/") || from.startsWith("//"))
-        errors.push({ ...page.place, message: `redirect-from has to be an address on this website, starting with /, and it is "${from}".` })
-      else if (from.split("/").some((part) => /^\.\.?$/.test(part) || /^(\.|%2e){1,2}$/i.test(part)))
-        errors.push({ ...page.place, message: `redirect-from can't have . or .. in it, and it is "${from}".` })
+      const written = rendered.redirectFrom
+      if (written === undefined) continue
+      // Copied from a browser, an old address is often %-encoded. Hosts decode it before looking for the file.
+      const from = decoded(written)
+      if (!written.startsWith("/") || written.startsWith("//"))
+        errors.push({ ...page.place, message: `redirect-from has to be an address on this website, starting with /, and it is "${written}".` })
+      else if (from === undefined) warn(page.place, `${written} has a % that isn't part of a code, so there is no page there.`)
+      else if (from.split("/").some((part) => part === "." || part === ".."))
+        errors.push({ ...page.place, message: `redirect-from can't have . or .. in it, and it is "${written}".` })
       else if (lowercase.has(from.toLowerCase()) || lowercase.has(from.replace(/\/+$/, "").toLowerCase() || "/"))
         errors.push({ ...page.place, message: `${from} is the address of a page, so it can't send people to ${rendered.address}.` })
       else if (NOT_IN_FILE_NAMES.test(from)) warn(page.place, `${from} can't be a file name on Windows, so there is no page there.`)

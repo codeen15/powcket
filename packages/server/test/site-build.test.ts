@@ -235,6 +235,13 @@ describe("addresses", () => {
     ])
   })
 
+  test("an old address copied from a browser, with %", async () => {
+    const folder = await project({ "pages/news/[slug].html": `<pw-page each="post in posts" title="{post.title}" description="d" redirect-from="{post.title}"><h1>a</h1></pw-page>` })
+    const result = await build(folder, fakeContent({ collections: { posts: [post("a", { title: "/%E6%97%A5%20b" }), post("b", { title: "/%E6%97%A5%" })] } }))
+    expect(await read(folder, "日 b/index.html")).toContain("url=/news/a")
+    expect(result.warnings.map(formatProblem)).toEqual(['site/pages/news/[slug].html:1:1  /%E6%97%A5% has a % that isn\'t part of a code, so there is no page there.'])
+  })
+
   test("an old address from content never leaves the website's folder", async () => {
     const folder = await project({ "pages/news/[slug].html": `<pw-page each="post in posts" title="{post.title}" description="d" redirect-from="{post.title}"><h1>a</h1></pw-page>` })
     await mkdir(join(folder, "victim"))
