@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
@@ -41,6 +41,7 @@ function entries(manifest: Record<string, any>): string[] {
 }
 
 let folder: string
+let unpacked: string | undefined
 let tarballs: Record<"schema" | "sdk" | "server", Tarball>
 
 beforeAll(async () => {
@@ -51,6 +52,7 @@ beforeAll(async () => {
 
 afterAll(() => {
   if (folder) rmSync(folder, { recursive: true, force: true })
+  if (unpacked) rmSync(unpacked, { recursive: true, force: true })
 })
 
 const all = () => Object.values(tarballs)
@@ -96,7 +98,12 @@ it("starts the CLI with node", () => {
 })
 
 it("finds its own files from dist", async () => {
-  const root = join(folder, "server")
+  // Unpacked inside the workspace's node_modules, so Node finds the dependencies there as it would after an install.
+  // A junction from a temporary folder to them failed on the Windows runner, where installing for real works.
+  const cache = fileURLToPath(new URL("../node_modules/.cache/", import.meta.url))
+  mkdirSync(cache, { recursive: true })
+  unpacked = mkdtempSync(join(cache, "powcket-pack-"))
+  const root = join(unpacked, "server")
   for (const [name, body] of tarballs.server.files) {
     mkdirSync(dirname(join(root, name)), { recursive: true })
     writeFileSync(join(root, name), body)
@@ -113,7 +120,6 @@ it("finds its own files from dist", async () => {
   expect(tarballs.server.files.has("admin/index.html")).toBe(true)
 
   // Run the compiled CLI with the workspace's dependencies standing in for an install.
-  symlinkSync(fileURLToPath(new URL("../node_modules", import.meta.url)), join(root, "node_modules"), "junction")
   const { stdout } = await promisify(execFile)(process.execPath, [join(root, "dist/bin.js"), "--version"])
   expect(stdout.trim()).toBe(VERSION)
 })

@@ -2,7 +2,7 @@ import { PGlite } from "@electric-sql/pglite"
 import { Kysely, PGliteDialect, sql, type LogConfig } from "kysely"
 import pg from "pg"
 import type { ParsedSchema } from "@powcket/schema/validate"
-import { afterAll, afterEach, describe } from "vitest"
+import { afterAll, afterEach, beforeAll, describe } from "vitest"
 import { openDatabase, type Db } from "../src/db/open.ts"
 import { createEntity } from "../src/db/tables.ts"
 
@@ -14,8 +14,11 @@ export type OpenDb = (options?: { log?: LogConfig }) => Promise<Db>
  * Only use one at a time: opening the next one empties the previous PGlite database.
  */
 export function describeEachDb(name: string, fn: (open: OpenDb) => void): void {
-  const run = (kind: string, open: OpenDb, cleanUp?: () => Promise<void>) =>
+  const run = (kind: string, open: OpenDb, hooks: { setUp?: () => Promise<void>; cleanUp?: () => Promise<void> } = {}) =>
     describe(`${name} (${kind})`, () => {
+      const { setUp, cleanUp } = hooks
+      // Its own time: starting PGlite on a busy CI runner took longer than a whole test may.
+      if (setUp) beforeAll(setUp, 120_000)
       let opened: Db[] = []
       afterEach(async () => {
         for (const db of opened) await db.close()
@@ -35,12 +38,17 @@ export function describeEachDb(name: string, fn: (open: OpenDb) => void): void {
   run(
     "pglite",
     async (options) => {
-      shared ??= new PGlite()
+      shared ??= await PGlite.create()
       await shared.exec("drop schema public cascade; create schema public")
       const kysely = new Kysely<any>({ dialect: new PGliteDialect({ pglite: shared }), log: options?.log })
       return { kysely, kind: "postgres", close: async () => {} }
     },
-    async () => shared?.close(),
+    {
+      setUp: async () => {
+        shared ??= await PGlite.create()
+      },
+      cleanUp: async () => shared?.close(),
+    },
   )
 
   const url = process.env.TEST_DATABASE_URL
