@@ -5,6 +5,7 @@ cached page. Drafts don't count. An owner adds webhooks under Settings, then Web
 
 **To rebuild a static website,** make a build hook (also called deploy hook) at your host, and add its address as the
 webhook. That is all: your host starts a build on any request, and needs nothing of what powcket sends with it.
+[The website builder](website.md#on-cloudflare-pages) shows this for Cloudflare Pages.
 
 **To refresh pages yourself,** receive the events in your website. The secret was shown when you added the webhook:
 

@@ -38,6 +38,9 @@ Every setting can be given as an option or as an environment variable. An option
 2. In CI, run `npx powcket check`. It fails if applying the schema file would be refused, and changes nothing.
 3. On the server, run `npx powcket start` with the options above. It applies the schema file to the database, then runs
    the server. It is safe to run on every deploy, because it refuses a change that would delete content.
+
+A website made with [the website builder](website.md) is deployed on its own, to any host for static websites. See
+[Build](website.md#build).
 4. Back up the database, and the files too if they are on disk: neither is complete without the other. See
    [Files](files.md#where-files-are-kept).
 5. If owners change content types in production, run `powcket pull` before the next deploy. See

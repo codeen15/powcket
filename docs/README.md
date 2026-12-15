@@ -9,6 +9,7 @@ Start with [Getting started](getting-started.md) if you haven't used powcket yet
   you change it.
 - [Changing content types](content-types.md): the builder in the admin, in development and in production.
 - [The SDK](sdk.md): the typed client, filters, relations, and `<Blocks>` for React.
+- [The website builder](website.md): pages in HTML next to the schema file, built into a static website.
 - [Preview](preview.md): show drafts on your website, inside the editor.
 - [Webhooks](webhooks.md): refresh your website when content changes.
 

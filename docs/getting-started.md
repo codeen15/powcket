@@ -99,9 +99,11 @@ typescript`. The client knows your collections and fields: `cms.posts.find({ whe
 
 ## Next
 
+- Let powcket build the website from HTML pages: [The website builder](website.md).
 - Use the client in your website: [The SDK](sdk.md), including `<Blocks>` for React.
 - Add pictures and files: [Files](files.md).
 - Show drafts on your website while editors type: [Preview](preview.md).
 - Refresh pages when content changes: [Webhooks](webhooks.md).
 - Put powcket on a server: [Hosting](hosting.md).
-- See a whole website that does all of this: [`examples/next-site`](../examples/next-site).
+- See a whole website that does all of this: [`examples/next-site`](../examples/next-site), or one made with the
+  website builder: [`examples/simple-site`](../examples/simple-site).

@@ -6,6 +6,12 @@ All three packages (`powcket`, `@powcket/sdk` and `@powcket/schema`) are release
 
 ### Added
 
+- **The website builder:** powcket can build your website itself, from HTML pages in a `site` folder next to the schema
+  file. Pages, layouts and components are filled with published content, with classes, your own scripts and libraries
+  from a CDN. `powcket dev` serves the website with live reload and shows drafts in the editor's preview,
+  `powcket build` writes a static website with a sitemap, structured data and tags for sharing, and
+  `powcket site init` makes one to start from. See [The website builder](docs/website.md) and
+  [`examples/simple-site`](examples/simple-site).
 - **Content releases:** publish or unpublish many entries at the same moment, right away or at a set time. If one of them
   can't be published, nothing goes live, and the release says what to fix. See
   [Content releases](docs/content-releases.md).

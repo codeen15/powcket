@@ -51,6 +51,8 @@ On a host's build server, build from your running powcket instead, with a token 
 
 Change `url` in `site/site.json` to your website's address first: search engines need it.
 
+The guide to all of it is [docs/website.md](../../docs/website.md).
+
 ## License
 
 MIT, like the SDK and the schema package. powcket itself is AGPL, and this website doesn't include any of it.

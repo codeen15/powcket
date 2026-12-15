@@ -48,6 +48,9 @@ visitors, because it only listens to powcket, and only inside its preview.
 
 ## A static website
 
+With [the website builder](website.md), preview works without any of this: `powcket dev` shows drafts on the
+website it serves. What follows is for a static website you build yourself.
+
 A static website has no page yet for an entry that was never published. Add one page that draws an entry in the
 browser, and use it as the preview page: `previewUrl: "/preview?slug={slug}"`. With a function as its second argument,
 `onPreviewChange` hands over a new key instead of loading the page again:
