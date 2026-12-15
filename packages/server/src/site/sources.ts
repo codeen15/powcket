@@ -5,7 +5,7 @@ import { CliError } from "../cli/output.ts"
 import type { EntryJson } from "../content/codec.ts"
 import { createStore, type Store } from "../content/store.ts"
 import { openExisting } from "../db/open.ts"
-import { usableFilesUrl } from "../files/domain.ts"
+import { CHECK_MS, checkDomain, usableFilesUrl } from "../files/domain.ts"
 import { openStorage, type Storage } from "../files/storage.ts"
 import { latestRevision } from "../migrate/revisions.ts"
 import type { Source, SourceQuery } from "./content.ts"
@@ -66,6 +66,22 @@ export async function contentFromDatabase(settings: { databaseUrl: string; files
 /** Published content from a running powcket, with a token that can read. */
 export async function contentFromServer(url: string, token: string): Promise<SiteContent> {
   const schema = parseSchema(await fetchSchema(url, token))
+  const server = new URL(url).origin
+  // Files are read only from this server, or from a files domain that shows the same id, as Settings checks when one is saved.
+  const checked = new Map<string, Promise<boolean>>()
+  let id: Promise<string> | undefined
+  const isThisPowcket = (origin: string) => {
+    id ??= fetch(`${server}/files/check`, { redirect: "error", signal: AbortSignal.timeout(CHECK_MS) }).then((answer) => answer.text())
+    return id.then((known) => checkDomain(origin, known.trim()))
+  }
+  async function checkFileUrl(file: MediaFile) {
+    const address = URL.canParse(file.url) ? new URL(file.url) : undefined
+    if (!address || !address.pathname.startsWith(`/files/${encodeURIComponent(file.id)}/`) || address.search !== "")
+      throw new CliError(`${file.url} isn't the address of a file, so it isn't read.`)
+    if (address.origin === server) return
+    if (!checked.has(address.origin)) checked.set(address.origin, isThisPowcket(address.origin))
+    if (!(await checked.get(address.origin))) throw new CliError(`${address.origin} isn't this powcket, so files aren't read from it.`)
+  }
   return {
     schema,
     source: {
@@ -75,7 +91,14 @@ export async function contentFromServer(url: string, token: string): Promise<Sit
         (await ask(url, `singletons/${encodeURIComponent(name)}?q=${encodeURIComponent(JSON.stringify({ include }))}`, token, "read")) as EntryJson | null,
     },
     async openFile(file) {
-      const response = await fetch(file.url, { redirect: "follow", signal: AbortSignal.timeout(5 * 60_000) })
+      await checkFileUrl(file)
+      let response: Response
+      try {
+        // powcket never sends a file elsewhere, so a redirect could only lead to what the build's computer can reach.
+        response = await fetch(file.url, { redirect: "error", signal: AbortSignal.timeout(5 * 60_000) })
+      } catch (error) {
+        throw new CliError(`Can't read ${file.url}: ${(error as Error).message}`)
+      }
       if (response.status === 404) return null
       if (!response.ok || !response.body) throw new CliError(`Can't read ${file.url}: ${response.status} ${response.statusText}`)
       return response.body

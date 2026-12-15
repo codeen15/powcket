@@ -335,6 +335,44 @@ describeEachDb("a database and a server", (open) => {
   })
 })
 
+describe("files read from a server", () => {
+  /** Serves `fetch` on this computer, and gives its address and the paths it was asked for. */
+  async function host(fetch: (request: Request) => Response | Promise<Response>) {
+    const asked: string[] = []
+    const server = serve({ fetch: (request) => (asked.push(new URL(request.url).pathname), fetch(request)), port: 0, hostname: "127.0.0.1" })
+    await new Promise((resolve) => server.once("listening", resolve))
+    onTestFinished(() => new Promise<void>((resolve) => server.close(() => resolve())))
+    return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, asked }
+  }
+  const text = async (stream: ReadableStream<Uint8Array> | null) => (stream ? new Response(stream).text() : null)
+
+  // The server's answer says where each file is, and a build can run where it reaches what the internet can't.
+  test("come only from the server, or from a files domain that is the same powcket, without redirects", async () => {
+    const app = await openContentApp(openDatabase(":memory:"), blogSchema)
+    const record = await app.files.upload({ originalName: "a.txt", size: 2, body: new Blob(["hi"]).stream(), by: { kind: "user", id: "x" } })
+    const powcket = await host(app.app.fetch)
+    const id = await (await fetch(`${powcket.url}/files/check`)).text()
+    const file = (url: string): MediaFile => ({ ...cover, id: record.id, url: `${url}/files/${record.id}/a.txt`, name: "a.txt", type: "text/plain" })
+    const content = await contentFromServer(powcket.url, app.tokens.read)
+
+    expect(await text(await content.openFile(file(powcket.url)))).toBe("hi")
+    // A files domain is a proxy to the same powcket, which shows its id.
+    const domain = await host((request) => app.app.fetch(new Request(new URL(new URL(request.url).pathname, powcket.url))))
+    expect(await text(await content.openFile(file(domain.url)))).toBe("hi")
+
+    const inside = await host(() => new Response("secret"))
+    await expect(content.openFile(file(inside.url))).rejects.toThrow(`${inside.url} isn't this powcket, so files aren't read from it.`)
+    expect(inside.asked).toEqual(["/files/check"])
+
+    const elsewhere = await host((request) =>
+      new URL(request.url).pathname === "/files/check" ? new Response(id) : Response.redirect(`${inside.url}/latest/meta-data`, 302),
+    )
+    await expect(content.openFile(file(elsewhere.url))).rejects.toThrow(`Can't read ${elsewhere.url}/files/${record.id}/a.txt`)
+    await expect(content.openFile({ ...file(powcket.url), url: `${powcket.url}/api/health` })).rejects.toThrow("isn't the address of a file")
+    expect(inside.asked).toEqual(["/files/check"])
+  })
+})
+
 async function addContent({ store }: Pick<ContentApp, "store">) {
   const author = await store.create("authors", { name: "Aisyah" })
   await store.publish("authors", author.id)

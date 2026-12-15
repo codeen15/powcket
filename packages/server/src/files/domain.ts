@@ -5,7 +5,7 @@ import { readSetting, saveSetting, settingOnce } from "../settings.ts"
 
 const FILES_URL = "filesUrl"
 const INSTANCE_ID = "instanceId"
-const CHECK_MS = 5000
+export const CHECK_MS = 5000
 
 /** A random id of this powcket, the same for every copy of its server. A files domain shows it to prove where it leads. */
 export const instanceId = (db: Db): Promise<string> => settingOnce(db.kysely, INSTANCE_ID, () => crypto.randomUUID())
