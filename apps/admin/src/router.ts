@@ -1,4 +1,4 @@
-import type { QueryClient } from "@tanstack/react-query"
+import { hashKey, type QueryClient } from "@tanstack/react-query"
 import { createRouter, type RouterHistory } from "@tanstack/react-router"
 import { onUnauthorized } from "./api/client.ts"
 import { authQuery } from "./api/queries.ts"
@@ -33,10 +33,23 @@ declare module "@tanstack/react-router" {
   }
 }
 
-/** When the server says the session is gone, forget who was logged in and let the root route send the visitor to login. */
+/**
+ * When the server says the session is gone, forget who was logged in and let the root route send the visitor to login.
+ * The rest of the cache is kept for the same person, as an editor's unsaved changes are, but it is theirs: when someone
+ * else logs in on this tab, it is dropped.
+ */
 export function watchSession(router: AppRouter, queryClient: QueryClient): void {
   onUnauthorized(() => {
     queryClient.removeQueries({ queryKey: authQuery.queryKey })
     void router.invalidate()
+  })
+  const auth = hashKey(authQuery.queryKey)
+  let last: string | undefined
+  queryClient.getQueryCache().subscribe((event) => {
+    if (event.type !== "updated" || event.query.queryHash !== auth) return
+    const id = (event.query.state.data as { user?: { id: string } | null } | undefined)?.user?.id
+    if (id === undefined) return
+    if (last !== undefined && id !== last) queryClient.removeQueries({ predicate: (query) => query.queryHash !== auth })
+    last = id
   })
 }
