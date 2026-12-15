@@ -37,7 +37,9 @@ export class SchemaError extends Error {
   }
 }
 
-const label = z.string().min(1).max(60).optional()
+/** Text the admin and the CLI show. A terminal runs what a control character starts, so none can be in it. */
+const shown = () => z.string().regex(/^[^\u0000-\u001f\u007f-\u009f]*$/, "can't have control characters")
+const label = shown().min(1).max(60).optional()
 const common = { id: z.string().optional(), label, required: z.boolean().optional() }
 const unique = z.boolean().optional()
 const simpleFields = [
@@ -53,14 +55,14 @@ const blocksField = z.strictObject({ ...common, type: z.literal("blocks"), allow
 const entityShape = z.strictObject({
   id: z.string().optional(),
   label,
-  icon: z.string().optional(),
+  icon: shown().optional(),
   previewUrl: z.string().optional(),
   fields: z.record(z.string(), z.discriminatedUnion("type", [...simpleFields, blocksField])),
 })
 const blockShape = z.strictObject({
   id: z.string().optional(),
   label,
-  icon: z.string().optional(),
+  icon: shown().optional(),
   fields: z.record(z.string(), z.discriminatedUnion("type", simpleFields)),
 })
 const schemaShape = z.strictObject({
@@ -68,7 +70,7 @@ const schemaShape = z.strictObject({
   collections: z.record(z.string(), entityShape),
   singletons: z.record(z.string(), entityShape).optional(),
   blocks: z.record(z.string(), blockShape).optional(),
-  menu: z.array(z.strictObject({ label: z.string().max(60), icon: z.string().optional(), items: z.array(z.string()) })).optional(),
+  menu: z.array(z.strictObject({ label: shown().max(60), icon: shown().optional(), items: z.array(z.string()) })).optional(),
 })
 
 // Short enough that "<entity>__<field>" fits Postgres's 63-byte limit on names.

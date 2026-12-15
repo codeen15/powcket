@@ -128,7 +128,8 @@ Options
   --help, --version`
 
 /** Runs one command and returns its exit code: 0 for success, 1 if it failed, 2 if it was called wrongly. */
-export async function runCli(args: string[], io: Io): Promise<number> {
+export async function runCli(args: string[], terminal: Io): Promise<number> {
+  const io = withoutControls(terminal)
   const [name = "--help", ...rest] = args
   if (name === "help" || name === "--help" || name === "-h" || rest.includes("--help")) {
     io.out(USAGE)
@@ -151,6 +152,21 @@ export async function runCli(args: string[], io: Io): Promise<number> {
     }
     io.error(describeError(error))
     return 1
+  }
+}
+
+/**
+ * What a command prints can hold text from elsewhere, such as another server's answer or a schema's labels, and a
+ * terminal runs what a control character starts. powcket prints none of its own, so all but new lines and tabs go.
+ */
+function withoutControls(io: Io): Io {
+  const clean = (text: string) => text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, "")
+  const { confirm } = io
+  return {
+    ...io,
+    out: (text) => io.out(clean(text)),
+    error: (text) => io.error(clean(text)),
+    ...(confirm && { confirm: (question: string, signal: AbortSignal) => confirm(clean(question), signal) }),
   }
 }
 

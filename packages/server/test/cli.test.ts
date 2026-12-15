@@ -549,6 +549,15 @@ test("each problem with the address or token gives one clear message", async () 
   expect((await raw("types", "--schema", path, "--url", url)).code).toBe(0) // a read token is enough for this
 })
 
+test("text from another server can't send the terminal control characters", async () => {
+  vi.stubEnv("POWCKET_TOKEN", "powcket_x")
+  const message = "no\u001b]0;pwned\u0007 \u009b2J\u001b[2Jway\r"
+  const other = await serveFake((_request, response) => response.writeHead(400).end(JSON.stringify({ error: { code: "invalid", message } })))
+  const { code, output } = await raw("types", "--schema", join(folder, "cms.ts"), "--url", other)
+  expect(code).toBe(1)
+  expect(output).toBe(`${other} refused this: no]0;pwned 2J[2Jway\n`)
+})
+
 test("an answer that isn't a valid schema is never written", async () => {
   vi.stubEnv("POWCKET_TOKEN", "powcket_x")
   const path = join(folder, "cms.ts")

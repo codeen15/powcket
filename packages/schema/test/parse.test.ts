@@ -54,6 +54,22 @@ test("rejects empty and long labels", () => {
   expect(issuesOf(withLabel("x".repeat(60)))).toEqual([])
 })
 
+// The CLI prints labels, as in `powcket pull`, and a terminal runs what a control character starts.
+test("rejects control characters in labels, icons and menu groups", () => {
+  const clear = "Posts\u001b]52;c;cHduZWQ=\u0007"
+  const schema = {
+    collections: { posts: { id: "c_posts", label: clear, icon: "a\u009b2J", fields: { title: { id: "f_title", type: "text", label: "a\u0000" } } } },
+    menu: [{ label: "Blog\u001b[2J", items: ["posts"] }],
+  }
+  expect(issuesOf(schema).map((issue) => issue.path).toSorted()).toEqual([
+    "collections.posts.fields.title.label",
+    "collections.posts.icon",
+    "collections.posts.label",
+    "menu.0.label",
+  ])
+  expect(issuesOf({ collections: { posts: { id: "c_posts", label: "Café ☕ — news", fields: {} } } })).toEqual([])
+})
+
 const posts = "collections.posts"
 const cases: [string, (s: any) => void, string][] = [
   ["missing id", (s) => delete s.collections.posts.id, `${posts}.id`],
