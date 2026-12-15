@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs"
 import { parseArgs, type ParseArgsOptionsConfig } from "node:util"
 import type { Role, Scope } from "./auth/permissions.ts"
 import { apply } from "./cli/apply.ts"
+import { build } from "./cli/build.ts"
 import { check } from "./cli/check.ts"
 import { dev } from "./cli/dev.ts"
 import { invite } from "./cli/invite.ts"
@@ -39,6 +40,9 @@ export type Settings = {
   allowDestructive: boolean
   scope: Scope | undefined
   role: Role | undefined
+  /** build: where the website goes, and whether warnings fail it. */
+  out: string
+  strict: boolean
   /** What was given besides options. */
   words: string[]
 }
@@ -49,6 +53,8 @@ type Command = {
   positionals?: number
   /** Whether `--url` and POWCKET_PUBLIC_URL are the address to link to, next to a database. Otherwise `--url` replaces the database. */
   urlIsLink?: boolean
+  /** Whether it reads files and links to them, so POWCKET_FILES and POWCKET_PUBLIC_URL count for it. */
+  readsFiles?: boolean
 }
 
 const SERVER_OPTIONS = {
@@ -69,6 +75,11 @@ const COMMANDS: Record<string, Command> = {
   types: { run: types, options: { url: { type: "string" } } },
   token: { run: token, options: { scope: { type: "string" } }, positionals: 2 },
   invite: { run: invite, options: { role: { type: "string" }, url: { type: "string" } }, urlIsLink: true },
+  build: {
+    run: build,
+    options: { out: { type: "string" }, strict: { type: "boolean" }, url: { type: "string" }, files: { type: "string" }, "public-url": { type: "string" } },
+    readsFiles: true,
+  },
 }
 
 const USAGE = `Usage: powcket <command> [options]
@@ -82,6 +93,7 @@ Commands
   powcket types   Write the schema of a running server to a file, for a website in another repo
   powcket token   Manage API tokens: create <name>, list, or remove <id>
   powcket invite  Make a code and a link that create an account
+  powcket build   Write the website in site/ with published content, for any static host
 
 Options
   --schema <path>           The schema file (default: ./powcket.schema.ts)
@@ -90,23 +102,26 @@ Options
   --port <number>           dev, start: the port to listen on (default: 4400)
   --host <address>          dev, start: the address to listen on, such as 0.0.0.0 for
                             every network (default: POWCKET_HOST, then 127.0.0.1)
-  --public-url <address>    dev, start: the address people use, such as
+  --public-url <address>    dev, start, build: the address people use, such as
                             https://cms.example.com (default: POWCKET_PUBLIC_URL)
   --trust-proxy             dev, start: tell visitors apart by X-Forwarded-For. Only use it
                             behind a proxy that sets it (or POWCKET_TRUST_PROXY=1)
-  --files <place>           dev, start: a folder, or s3://bucket/folder with its keys in AWS_*
+  --files <place>           dev, start, build: a folder, or s3://bucket/folder with its keys in AWS_*
                             variables (default: POWCKET_FILES, then next to the database)
   --max-upload <MB>         dev, start: the largest file people can upload
                             (default: POWCKET_MAX_UPLOAD, then 50)
   --allow-destructive       apply: delete content the schema has no place for
   --prefer <live|local>     pull: which side wins where both changed the same thing
-  --url <address>           pull, types: a running server to use instead of a database. Needs a
-                            token in POWCKET_TOKEN, with the scope drafts (pull) or read (types)
+  --url <address>           pull, types, build: a running server to use instead of a database. Needs a
+                            token in POWCKET_TOKEN, with the scope drafts (pull) or read (types, build)
                             invite: the address people use, to print a link to join (default:
                             POWCKET_PUBLIC_URL, otherwise only the code is printed)
   --scope <name>            token create: read for published content, drafts to include
                             drafts, or write to change content (default: read)
   --role <owner|editor>     invite: what the account can do (default: editor)
+  --out <folder>            build: where the website goes (default: dist). Only a folder that is
+                            empty or that build made is replaced
+  --strict                  build: fail when there are warnings, such as for CI
   --help, --version`
 
 /** Runs one command and returns its exit code: 0 for success, 1 if it failed, 2 if it was called wrongly. */
@@ -136,7 +151,7 @@ export async function runCli(args: string[], io: Io): Promise<number> {
   }
 }
 
-function readSettings(args: string[], { options = {}, positionals = 0, urlIsLink = false }: Command): Settings {
+function readSettings(args: string[], { options = {}, positionals = 0, urlIsLink = false, readsFiles = false }: Command): Settings {
   let values: Record<string, unknown>
   let words: string[]
   try {
@@ -158,10 +173,13 @@ function readSettings(args: string[], { options = {}, positionals = 0, urlIsLink
   if (role !== undefined && role !== "owner" && role !== "editor")
     throw new UsageError('--role must be "owner" or "editor".')
   if (!urlIsLink && values.url !== undefined && database !== undefined) throw new UsageError("Use either --url or --database.")
-  // Only commands that run a server look at its environment variables.
+  if (readsFiles && values.url !== undefined && (values.files !== undefined || values["public-url"] !== undefined))
+    throw new UsageError("--files and --public-url only work with a database. With --url, files have the addresses that server gives them.")
+  // Only commands that run a server, or read its files, look at its environment variables.
   const isServer = "host" in options
-  const fromEnv = (name: string) => (isServer ? process.env[name] : undefined)
-  const publicUrlFromEnv = isServer || urlIsLink ? process.env.POWCKET_PUBLIC_URL : undefined
+  const readsFilesHere = readsFiles && values.url === undefined
+  const fromEnv = (name: string) => (isServer || (readsFilesHere && name === "POWCKET_FILES") ? process.env[name] : undefined)
+  const publicUrlFromEnv = isServer || urlIsLink || readsFilesHere ? process.env.POWCKET_PUBLIC_URL : undefined
   const publicUrl = (values["public-url"] as string | undefined) || publicUrlFromEnv || undefined
   return {
     schemaPath: (schema as string | undefined) || "powcket.schema.ts",
@@ -175,6 +193,8 @@ function readSettings(args: string[], { options = {}, positionals = 0, urlIsLink
     trustProxy: values["trust-proxy"] === true || readSwitch("POWCKET_TRUST_PROXY", fromEnv("POWCKET_TRUST_PROXY")),
     prefer,
     allowDestructive: allowDestructive === true,
+    out: (values.out as string | undefined) || "dist",
+    strict: values.strict === true,
     scope,
     role,
     words,

@@ -201,6 +201,19 @@ Looking for events to send, every 30 seconds and after each change, adds nothing
 | Webhooks settings | Opening it | 6.6 kB | 2.7 kB | |
 | Preview settings | Opening it | 1.9 kB | 1.0 kB | |
 
+## 2026-12-15, website builder
+
+`buildSite` on the same computer with Node 26.13.1, from a SQLite file with 500 published posts. Each post has
+a cover, an author, three tags and a paragraph of formatted text. Files are linked, not copied. The website has a
+layout, a component, a home page with 10 posts, a list of all 500, and a page for each post: 502 pages.
+
+| Run | Time to build |
+|---|---|
+| First, while Node loads the code | 2.5 s |
+| Second and third | 1.0 s |
+
+The plan's limit was 5 seconds.
+
 ## Budgets
 
 Measured on the CI runners per operating system, with room to spare. `node scripts/smoke.ts` packs the three

@@ -4,6 +4,7 @@ import { countEntries, describeLoss, MigrationError } from "../migrate/apply.ts"
 import type { MigrationPlan } from "../migrate/plan.ts"
 import { loadSchemaFile, type SchemaFile } from "../schema-file/file.ts"
 import { SchemaFileError } from "../schema-file/read.ts"
+import { SiteError } from "../site/problems.ts"
 
 /** An expected problem. Its message is all there is to say. */
 export class CliError extends Error {}
@@ -56,7 +57,7 @@ export function describeError(error: unknown): string {
 
 function describe(error: unknown): string {
   if (error instanceof CliError || error instanceof SchemaError) return error.message
-  if (error instanceof SchemaFileError || error instanceof MigrationError) return error.message
+  if (error instanceof SchemaFileError || error instanceof MigrationError || error instanceof SiteError) return error.message
   if (error instanceof AggregateError && error.errors.length > 0) return describe(error.errors[0])
   if (!(error instanceof Error)) return String(error)
   const { code, port } = error as NodeJS.ErrnoException & { port?: number }
