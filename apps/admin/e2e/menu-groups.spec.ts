@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test"
 import { readFileSync } from "node:fs"
 import { check } from "./check.ts"
-import { ownerState, setting, tabTo } from "./support.ts"
+import { ownerState, setting, pickUp, tabTo } from "./support.ts"
 
 // Each test builds on the one before: groups are made, moved and used, and the last one takes them away again, so the
 // other files find the menu they expect.
@@ -75,8 +75,7 @@ test("moves a group by dragging, and a type with the keyboard", async ({ page })
   await expect.poll(() => groupNames(page)).toEqual(["Newsroom", "Site"])
 
   await tabTo(page, page.getByRole("button", { name: "Move Authors" }))
-  await page.keyboard.press("Space")
-  await expect(page.getByTestId("move-hint")).toContainText("position 2 of 2")
+  await pickUp(page, "position 2 of 2")
   await page.keyboard.press("ArrowUp")
   await expect(page.getByTestId("move-hint")).toContainText("position 1 of 2")
   await page.keyboard.press("Space")

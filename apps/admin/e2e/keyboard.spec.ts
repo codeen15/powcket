@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test"
-import { ownerState, powcket, readDrafts, tabTo } from "./support.ts"
+import { ownerState, powcket, readDrafts, pickUp, tabTo } from "./support.ts"
 
 // After each page is opened, everything here is done with the keyboard alone: no clicks, no filling in.
 test.use({ storageState: async ({}, use) => use(ownerState()) })
@@ -58,8 +58,7 @@ test("builds a page from three blocks and moves the last to the top with only th
 
   // Pick up the last block by its handle, carry it two places up, and drop it.
   await tabTo(page, page.getByRole("button", { name: "Move Latest news" }), { back: true })
-  await page.keyboard.press("Space")
-  await expect(page.getByTestId("move-hint")).toContainText("position 3 of 3")
+  await pickUp(page, "position 3 of 3")
   await page.keyboard.press("ArrowUp")
   await expect(page.getByTestId("move-hint")).toContainText("position 2 of 3")
   await page.keyboard.press("ArrowUp")

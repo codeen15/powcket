@@ -137,6 +137,18 @@ export async function tabTo(page: Page, target: Locator, { back = false, limit =
   await expect(target).toBeFocused()
 }
 
+/**
+ * Picks up the focused drag handle with Space and waits until the arrow keys move it. dnd-kit's keyboard sensor shows
+ * the drag at once but only listens for keys in a setTimeout, so on a busy CI runner an arrow pressed straight after
+ * the hint appeared was lost.
+ */
+export async function pickUp(page: Page, position: string): Promise<void> {
+  await page.keyboard.press("Space")
+  await expect(page.getByTestId("move-hint")).toContainText(position)
+  // Timers with the same delay run in the order they were set, so this one runs after dnd-kit's.
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve)))
+}
+
 /** Reads a collection's drafts through the API, as a website with a token would. */
 export async function readDrafts(collection: string, token: string): Promise<Array<Record<string, unknown>>> {
   const query = encodeURIComponent(JSON.stringify({ stage: "draft" }))

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test"
 import { readFileSync } from "node:fs"
-import { ownerState, setting, tabTo } from "./support.ts"
+import { ownerState, setting, pickUp, tabTo } from "./support.ts"
 
 // Each test builds on the one before: the field is added, renamed, then moved. `powcket dev` runs on a copy of the
 // test schema, so the committed file never changes.
@@ -80,8 +80,7 @@ test("moves a field with the keyboard, and the schema file's order follows", asy
 
   // Pick up Abstract by its handle, carry it one place up, and drop it
   await tabTo(page, page.getByRole("button", { name: "Move Abstract" }))
-  await page.keyboard.press("Space")
-  await expect(page.getByTestId("move-hint")).toContainText("position 6 of 6")
+  await pickUp(page, "position 6 of 6")
   await page.keyboard.press("ArrowUp")
   await expect(page.getByTestId("move-hint")).toContainText("position 5 of 6")
   await page.keyboard.press("Space")
