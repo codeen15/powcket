@@ -24,7 +24,8 @@ export async function POST(request: Request): Promise<Response> {
 }
 ```
 
-`readWebhook` throws if the request isn't from powcket, was changed, or is more than 5 minutes old. Requests follow
+`readWebhook` throws if the request isn't from powcket, was changed, or is more than 5 minutes old. It reads at most
+1 MB of a request, far more than powcket sends, so a request from someone else can't fill the memory. Requests follow
 [Standard Webhooks](https://www.standardwebhooks.com), which has libraries for other languages.
 
 | Event | When |

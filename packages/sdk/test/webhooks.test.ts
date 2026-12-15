@@ -44,6 +44,29 @@ test.each(refused)("refuses %s", async (_, make, key = secret) => {
   await expect(readWebhook(make(), key)).rejects.toThrow(WebhookError)
 })
 
+// Anyone can send to a webhook's address, and all this happens before the signature is known to be right.
+test("refuses a body over 1 MB, and reads no more of it", async () => {
+  const declared = request({ headers: { "content-length": String(1024 * 1024 + 1) } })
+  await expect(readWebhook(declared, secret)).rejects.toThrow("The webhook request is larger than powcket sends")
+  expect(declared.bodyUsed).toBe(false)
+  let pulled = 0
+  const endless = new ReadableStream({ pull: (controller) => void (pulled++, controller.enqueue(new Uint8Array(64 * 1024))) })
+  const { headers } = request()
+  const streamed = new Request("https://www.example.com/hook", { method: "POST", body: endless, headers, duplex: "half" } as RequestInit)
+  await expect(readWebhook(streamed, secret)).rejects.toThrow("The webhook request is larger than powcket sends")
+  expect(pulled).toBeLessThanOrEqual(18)
+  const largest = JSON.stringify({ events: Array.from({ length: 100 }, (_, n) => ({ ...events[0], id: String(n) })) })
+  expect(await readWebhook(request({ body: largest }), secret)).toHaveLength(100)
+})
+
+test("checks at most 5 signatures", async () => {
+  const right = request().headers.get("webhook-signature")!
+  const wrong = `v1,${btoa("x".repeat(32))}`
+  const signatures = (count: number) => [...Array.from({ length: count - 1 }, () => wrong), right].join(" ")
+  expect(await readWebhook(request({ headers: { "webhook-signature": signatures(5) } }), secret)).toEqual(events)
+  await expect(readWebhook(request({ headers: { "webhook-signature": signatures(6) } }), secret)).rejects.toThrow("The webhook request has more signatures than powcket sends")
+})
+
 test.each([undefined, "", "whsec_", "whsec_%%%", "secret"])("says when the secret is %j", async (key) => {
   await expect(readWebhook(request(), key)).rejects.toThrow(/secret.*whsec_/)
 })
