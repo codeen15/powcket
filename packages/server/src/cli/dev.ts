@@ -7,7 +7,9 @@ import { MigrationError } from "../migrate/apply.ts"
 import { parseSchemaFile, readSchemaText, saveSchemaFile, type SchemaFile } from "../schema-file/file.ts"
 import { STARTER_FILE } from "../schema-file/write.ts"
 import type { SchemaFileLink } from "../schema-control.ts"
-import { startServer } from "../server.ts"
+import { startServer, type RunningServer } from "../server.ts"
+import { siteDirOf } from "../site/read.ts"
+import { serveSite, type SiteServer } from "../site/serve.ts"
 import { forWriting, withDatabase } from "./database.ts"
 import { describeError, describeRefusal, formatPlan } from "./output.ts"
 import { behindLiveReminder, describeAccess, stopped } from "./start.ts"
@@ -44,20 +46,45 @@ export async function dev({ schemaPath, databaseUrl, port, host, publicUrl, trus
       appliedText = written
     },
   }
-  const options = { schema: file.schema, databaseUrl, port, host, publicUrl, trustProxy, files, maxUpload, schemaFile }
-  const server = await confirmLosses(
-    (allowDestructive) => startServer({ ...options, allowDestructive }),
-    schemaPath,
-    io,
-    io.signal,
-  )
+  // The website starts first, because the server links to it.
+  const siteDir = siteDirOf(schemaPath)
+  let running: RunningServer | undefined
+  let website: SiteServer | undefined
+  if (siteDir)
+    website = await serveSite({
+      siteDir,
+      firstPort: port === 0 ? 0 : (port ?? 4400) + 1,
+      adminPort: () => Number(new URL(running!.url).port),
+      content: () => {
+        if (!running) throw new Error("powcket is starting")
+        return running.content()
+      },
+      auth: () => running!.auth,
+    })
+  const site = website
+  const options = {
+    schema: file.schema, databaseUrl, port, host, publicUrl, trustProxy, files, maxUpload, schemaFile,
+    ...(site && { websiteFor: (adminHost: string) => site.addressFor(adminHost), onLiveChange: () => site.changed() }),
+  }
+  let server: RunningServer | undefined
+  try {
+    server = await confirmLosses(
+      (allowDestructive) => startServer({ ...options, allowDestructive }),
+      schemaPath,
+      io,
+      io.signal,
+    )
+  } finally {
+    if (!server) await site?.close()
+  }
   if (!server) return 1
+  running = server
   if (server.applied.changes.length > 0) io.out(`${formatPlan(server.applied, true)}\n`)
   if (server.behindLive) io.error(behindLiveReminder(schemaPath))
   io.out(`powcket is running at ${publicUrl ?? server.url}
   Database  ${isPostgres(databaseUrl) ? "PostgreSQL" : `SQLite, ${databaseUrl}`}
   Files     ${server.storage.label}
-  Schema    ${schemaPath}
+  Schema    ${schemaPath}${site ? `\n  Website   ${site.addressFor(new URL(publicUrl ?? server.url).host)}` : ""}
 
 Save the schema file to change the database. Press Ctrl+C to stop.`)
   describeAccess(server, { publicUrl, trustProxy }, io)
@@ -82,6 +109,7 @@ Save the schema file to change the database. Press Ctrl+C to stop.`)
       )
       if (plan) {
         appliedText = changed.text
+        site?.changed()
         io.out(formatPlan(plan, true))
       } else if (!signal.aborted && !io.signal.aborted) io.out("The server still uses the previous schema.")
     } catch (error) {
@@ -111,6 +139,7 @@ Save the schema file to change the database. Press Ctrl+C to stop.`)
   clearTimeout(timer)
   watcher.close()
   await queue
+  await site?.close()
   await server.close()
   return 0
 }

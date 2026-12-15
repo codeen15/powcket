@@ -8,10 +8,17 @@ import { hostOf, parseOrigin, wrongUrl } from "../files/domain.ts"
 import { previewOf, readWebsiteUrl, saveWebsiteUrl } from "../preview.ts"
 import { bodyOf, type AddRoute, type Env } from "./access.ts"
 
-export type PreviewRouteOptions = { db: Db; store: Store; schema: ParsedSchema; auth: Auth; publicUrl: string | undefined }
+export type PreviewRouteOptions = {
+  db: Db
+  store: Store
+  schema: ParsedSchema
+  auth: Auth
+  publicUrl: string | undefined
+  websiteFor?: ((adminHost: string) => string | undefined) | undefined
+}
 
 /** Where entries can be previewed, and the address of one. */
-export function addPreviewRoutes(route: AddRoute, { db, store, schema, auth, publicUrl }: PreviewRouteOptions): void {
+export function addPreviewRoutes(route: AddRoute, { db, store, schema, auth, publicUrl, websiteFor }: PreviewRouteOptions): void {
   const answer = async (c: Context<Env>) => c.json({ data: { url: await readWebsiteUrl(db) } })
   route("GET", "/api/settings/preview", "manage", answer)
   route("PUT", "/api/settings/preview", "manage", async (c) => {
@@ -33,6 +40,7 @@ export function addPreviewRoutes(route: AddRoute, { db, store, schema, auth, pub
     const entity = typeof type === "string" ? schema.entities.get(type) : undefined
     if (!entity) throw new ApiError("not_found", "There is no collection or singleton with this name")
     const { id: userId } = c.get("access")
-    return c.json({ data: await previewOf({ db, store }, entity, isStorableText(id) ? id : undefined, () => auth.createPreviewKey(userId)) })
+    const fallback = websiteFor?.(new URL(c.req.url).host)
+    return c.json({ data: await previewOf({ db, store }, entity, isStorableText(id) ? id : undefined, () => auth.createPreviewKey(userId), fallback) })
   })
 }

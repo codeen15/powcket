@@ -2,16 +2,17 @@ import { serve } from "@hono/node-server"
 import type { IncomingMessage, Server, ServerResponse } from "node:http"
 import type { Socket } from "node:net"
 import type { SchemaDef } from "@powcket/schema"
-import { parseSchema, sameSchema } from "@powcket/schema/validate"
+import { parseSchema, sameSchema, type ParsedSchema } from "@powcket/schema/validate"
 import { Hono } from "hono"
 import { createApp } from "./api/app.ts"
 import { createAuth, type Auth } from "./auth/auth.ts"
 import { createLimiter } from "./auth/limiter.ts"
 import { createAuthTables } from "./auth/tables.ts"
-import { createStore } from "./content/store.ts"
+import { createStore, type Store } from "./content/store.ts"
 import { defaultDatabaseUrl, openDatabase } from "./db/open.ts"
 import { createFiles } from "./files/files.ts"
-import { openStorage, storageProblem } from "./files/storage.ts"
+import { filesBase } from "./files/domain.ts"
+import { openStorage, storageProblem, type Storage } from "./files/storage.ts"
 import { applySchema, startSchema } from "./migrate/apply.ts"
 import type { MigrationPlan } from "./migrate/plan.ts"
 import { latestRevision } from "./migrate/revisions.ts"
@@ -49,6 +50,10 @@ export type ServerOptions = {
   closeMs?: number
   /** How long, in milliseconds, changes are collected before webhooks hear of them. Defaults to 2000. */
   webhookMs?: number | undefined
+  /** In dev: the website's address for someone who has the admin open at this host, when Settings has none. */
+  websiteFor?: (adminHost: string) => string | undefined
+  /** Called shortly after something live changed. */
+  onLiveChange?: () => void
 }
 export type RunningServer = {
   url: string
@@ -64,6 +69,8 @@ export type RunningServer = {
   setupCode: string | null
   /** Switches to a changed schema. If that fails, the server keeps using the old one. */
   reload(schema: SchemaDef, options?: { allowDestructive?: boolean }): Promise<MigrationPlan>
+  /** What the content is now, also after a reload. */
+  content(): { store: Store; schema: ParsedSchema; filesBase(): Promise<string>; storage: Storage }
   close(): Promise<void>
 }
 
@@ -80,7 +87,15 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   const db = openDatabase(databaseUrl)
   let sender: Sender | undefined
   let scheduler: Scheduler | undefined
-  const record = createRecorder(() => sender?.wake())
+  const toWebhooks = createRecorder(() => sender?.wake())
+  // A change is recorded inside its transaction, so whoever hears of it waits until that has ended.
+  let liveTimer: NodeJS.Timeout | undefined
+  const record: typeof toWebhooks = async (trx, event) => {
+    await toWebhooks(trx, event)
+    if (!options.onLiveChange) return
+    clearTimeout(liveTimer)
+    liveTimer = setTimeout(() => options.onLiveChange?.(), 100)
+  }
   const files = createFiles(db, storage, (options.maxUpload ?? 50) * 1024 * 1024, { record })
   try {
     const auth = createAuth(db)
@@ -96,6 +111,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
 
     let served = started.schema
     let current!: Hono
+    let currentContent!: { store: Store; schema: ParsedSchema }
     let releases!: Releases
     // The revision this copy serves, to tell when another copy has written a newer one.
     // Only when the newest revision holds the schema being served. Another copy may have written one since it
@@ -113,8 +129,10 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       const store = createStore(db, schema, { record, leaveRelease: (trx, entity, id) => own.leave(trx, entity, id) })
       const own = createReleases(db, schema, store)
       releases = own
+      currentContent = { store, schema }
       current = createApp({
         db, store, def, schema, files, webhooks, schemaControl, auth, limiter, publicUrl, trustProxy,
+        websiteFor: options.websiteFor,
         releases: own,
         onScheduleChange: () => scheduler?.wake(),
       })
@@ -170,8 +188,9 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     }
     const address = server.address()
     const actualPort = typeof address === "object" && address ? address.port : port
+    const url = `http://${host.includes(":") ? `[${host}]` : host}:${actualPort}`
     return {
-      url: `http://${host.includes(":") ? `[${host}]` : host}:${actualPort}`,
+      url,
       storage: { label: storage.label, problem },
       applied: started.plan,
       behindLive: started.behindLive,
@@ -182,8 +201,10 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         switchTo(schema)
         return plan
       },
+      content: () => ({ ...currentContent, filesBase: () => filesBase(db, publicUrl, url), storage }),
       async close() {
         stopped = true
+        clearTimeout(liveTimer)
         clearTimeout(timer)
         await following // a check that is running finishes before the database closes
         // A visitor can hold a download open for as long as they like, such as a paused video.

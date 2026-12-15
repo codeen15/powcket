@@ -22,6 +22,8 @@ export async function previewOf(
   entity: ParsedEntity,
   id: string | undefined,
   makeKey: () => Promise<string>,
+  /** The website to use when Settings has none, as `powcket dev` gives it. */
+  fallback?: string,
 ): Promise<Preview> {
   const entry =
     entity.kind === "singleton"
@@ -30,7 +32,7 @@ export async function previewOf(
   if (!entry) throw new ApiError("not_found", "There is no entry with this id")
 
   if (entity.previewUrl === undefined) return { needs: "page" }
-  const website = entity.previewUrl.startsWith("/") ? await readWebsiteUrl(db) : undefined
+  const website = entity.previewUrl.startsWith("/") ? ((await readWebsiteUrl(db)) ?? fallback ?? null) : undefined
   if (website === null) return { needs: "website" }
   const filled = fillPreviewUrl(entity.previewUrl, entry)
   if ("missing" in filled) return { needs: "values", fields: filled.missing }
@@ -41,10 +43,10 @@ export async function previewOf(
 }
 
 /** The websites that the admin may show in a frame. */
-export async function frameOrigins(db: Db, schema: ParsedSchema): Promise<string[]> {
+export async function frameOrigins(db: Db, schema: ParsedSchema, extra: string[] = []): Promise<string[]> {
   const website = await readWebsiteUrl(db)
   const complete = [...schema.entities.values()].flatMap(({ previewUrl }) =>
     previewUrl === undefined || previewUrl.startsWith("/") ? [] : [new URL(previewUrl).origin],
   )
-  return [...new Set([...(website === null ? [] : [website]), ...complete])]
+  return [...new Set([...(website === null ? [] : [website]), ...complete, ...extra])]
 }

@@ -42,6 +42,8 @@ export type AppOptions = AuthRouteOptions & {
   schemaControl: SchemaControl
   /** The built admin. Defaults to `admin/` in this package. */
   adminDir?: string
+  /** In dev: the website's address for someone who has the admin open at this host, when Settings has none. */
+  websiteFor?: ((adminHost: string) => string | undefined) | undefined
 }
 
 /**
@@ -114,9 +116,11 @@ export function createApp(options: AppOptions): Hono {
   addSchemaRoutes(route, db, def, options.schemaControl)
   addFileSettings(app, route, { db, files, publicUrl })
   addFileRoutes(app, route, { files, baseOf, usageOf: (id) => findUsage(db, schema, id) })
-  addPreviewRoutes(route, { db, store, schema, auth, publicUrl })
+  addPreviewRoutes(route, { db, store, schema, auth, publicUrl, websiteFor: options.websiteFor })
   addWebhookRoutes(route, options.webhooks)
   addReleaseRoutes(route, options.releases, options.onScheduleChange)
-  addAdminRoutes(app, options.adminDir ?? ADMIN_DIR, () => frameOrigins(db, schema))
+  // The website in dev answers at both names, and the admin may be open at either.
+  const devWebsites = ["127.0.0.1", "localhost"].flatMap((host) => options.websiteFor?.(host) ?? [])
+  addAdminRoutes(app, options.adminDir ?? ADMIN_DIR, () => frameOrigins(db, schema, devWebsites))
   return app as unknown as Hono
 }

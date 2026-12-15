@@ -207,3 +207,14 @@ test("leaves the API alone", async () => {
   expect(health.status).toBe(200)
   expect(health.headers.get("cache-control")).toBe("no-store")
 })
+
+test("in dev, the admin may show the website at both of its names", async () => {
+  const adminDir = join(root, "admin")
+  await mkdir(adminDir, { recursive: true })
+  await writeFile(join(adminDir, "index.html"), "<p>")
+  const { options } = await openContentApp(db, blogSchema)
+  const websiteFor = (host: string) => `http://${host.startsWith("localhost") ? "127.0.0.1" : "localhost"}:4401`
+  const app = createApp({ ...options, adminDir, websiteFor })
+  const policy = (await app.request("/admin/")).headers.get("content-security-policy")!
+  expect(/frame-src ([^;]*)/.exec(policy)![1]).toBe("http://localhost:4401 http://127.0.0.1:4401")
+})
